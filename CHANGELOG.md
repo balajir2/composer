@@ -8,6 +8,12 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Fixed — the AI Builder was told `transform` runs Python (2026-11-28)
+
+- **What happened:** the node catalog in the Builder's system prompt (`src/builder/node_catalog.py`) described `transform` as "run sandboxed Python (E2B) to transform state". The node actually evaluates one `simpleeval` expression over `variables` / `lastOutput` / `node_results`; no node calls E2B. A model that believed the catalog could write Python statements into `transformScript`, producing a flow that fails at run time. Found by the documentation audit.
+- **Fix:** `transform` is now described as one safe expression (no statements, imports or loops), with where its result goes. `join` now says it waits for every parallel path and runs once, and passes alternative branches straight through, instead of just "converge multiple branches". The stale "E2B Python SDK" section comment in `src/engine/workflow.py` was corrected.
+- **Tests:** `tests/unit/builder/test_node_catalog.py` asserts the `transform` purpose names an expression and never Python, E2B or a sandbox, and that the `join` purpose says it waits for parallel paths and runs once. Both failed before the fix.
+
 ### Changed — documentation audit against the live system (2026-11-28)
 
 - Every current-state document was re-checked against the code at `882cdb1`: the guides, operations runbooks, API reference, SaaS and telemetry docs, and the docs index. Remaining Prisma-era instructions were replaced with their Alembic and SQLAlchemy equivalents, along with descriptions of the old checkpoint tables and old version numbers. Behaviour shipped since the previous audit (the Join barrier, warn-on-save and block-on-run validation, failure codes, the email From fallback, the `composer watch` back-off) is now documented where users and operators look for it.
@@ -23,7 +29,7 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
   - the designer guide had no `join` entry.
 - **New [docs/operations/configuration-reference.md](docs/operations/configuration-reference.md):** all 110 backend settings, generated from `src/config.py` with defaults and purpose, plus the variables read outside `Settings` and the frontend's. 52 settings were documented nowhere before. `tests/unit/test_configuration_reference.py` fails when a setting is added or removed without updating the page.
 - Decision records, backlogs, and dated specs and plans keep their original text. Each gained a dated status line, and ADR-0031 (stay on Prisma) is marked superseded by ADR-0035.
-- **Code and configuration issues found** (recorded in the audit report, not fixed here): Azure SSO can't be enabled on a Cloud Run frontend build, re-running `gcp-bootstrap.ps1` against the live service would wipe its environment, the AI Builder describes `transform` as Python, CI doesn't run ESLint, and `deploy-gcp.yml` never updates the collector sidecar.
+- **Code and configuration issues found** (recorded in the audit report): Azure SSO cannot be enabled on a Cloud Run frontend build (accepted; SSO is not used); re-running `gcp-bootstrap.ps1` against the live service would replace its environment (kept as the from-zero rebuild record, never run against live); the AI Builder described `transform` as Python (fixed, see above); CI does not run ESLint; `deploy-gcp.yml` never updates the collector sidecar.
 - The full per-document checklist is in [docs/documentation-audit-2026-11-28.md](docs/documentation-audit-2026-11-28.md).
 - This CHANGELOG now separates unreleased work from what is live, fills in two `2026-11-xx` dates, and records the frontend image's move to Node 22, which shipped in PR #58 without an entry.
 

@@ -23,7 +23,11 @@ NODE_PURPOSES: dict[str, str] = {
     "mcp": "call tools from a configured MCP server (agent or single-call mode)",
     "http": "call an external HTTP API with method/headers/body",
     "extract": "single-shot structured extraction into a JSON schema",
-    "transform": "run sandboxed Python (E2B) to transform state",
+    "transform": (
+        "evaluate one safe expression (simpleeval: no statements, imports or loops) over "
+        "variables / lastOutput / node_results; result goes to lastOutput and optionally a "
+        "named variable"
+    ),
     "data-transform": "map/filter/reduce over a collection via expressions",
     "set-state": "write a literal or expression value into a variable",
     "if-else": "branch on a boolean expression (true/false)",
@@ -39,7 +43,10 @@ NODE_PURPOSES: dict[str, str] = {
     "jira": "create/search/update/transition/comment Jira issues",
     "confluence": "create/update/get Confluence pages and properties",
     "download-pdf": "render HTML/Markdown to PDF and write via a storage provider",
-    "join": "converge multiple branches into one downstream path",
+    "join": (
+        "merge point: when fed by parallel paths it waits for every path and runs once; "
+        "when fed by alternative branches (if-else, decision) it just passes through"
+    ),
 }
 
 NODE_CREDENTIALS: dict[str, list[str]] = {

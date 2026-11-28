@@ -111,3 +111,23 @@ def test_system_prompt_tells_builder_to_leave_email_from_empty() -> None:
     assert "emailFrom" in prompt
     assert "empty" in prompt.split("emailFrom", 1)[1].split("\n\n", 1)[0]
     assert "never invent" in prompt.lower()
+
+
+def test_transform_purpose_describes_a_safe_expression_not_python() -> None:
+    """2026-11-28 docs audit: the catalog told the builder `transform` runs sandboxed
+    Python (E2B). It evaluates one simpleeval expression over state, so a model that
+    believed the catalog wrote Python statements into `transformScript` that cannot run."""
+    purpose = NODE_PURPOSES["transform"].lower()
+    assert "expression" in purpose
+    assert "python" not in purpose
+    assert "e2b" not in purpose
+    assert "sandboxed" not in purpose
+
+
+def test_join_purpose_says_it_waits_for_parallel_paths() -> None:
+    """A Join fed by parallel paths is a barrier that runs once when every path arrives;
+    the builder needs that to place it, not just "converge branches"."""
+    purpose = NODE_PURPOSES["join"].lower()
+    assert "wait" in purpose
+    assert "parallel" in purpose
+    assert "once" in purpose
