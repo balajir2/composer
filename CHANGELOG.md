@@ -4,7 +4,46 @@ All notable changes to Composer will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+Composer is deployed continuously: every merge to `main` runs `.github/workflows/deploy-gcp.yml`, which applies Alembic migrations and then rolls out both the backend (`composer-backend`) and the frontend (`composer-frontend`) to Cloud Run. There are no numbered releases; the app reports version `0.1.0`. Entries under **[Unreleased]** are merged on a branch but not yet live. When a branch merges, its entries move under the **Live in production** heading and that heading's commit and date are updated.
+
 ## [Unreleased]
+
+### Changed — documentation audit against the live system (2026-11-28)
+
+- Every current-state document was re-checked against the code at `882cdb1`: the guides, operations runbooks, API reference, SaaS and telemetry docs, and the docs index. Remaining Prisma-era instructions were replaced with their Alembic and SQLAlchemy equivalents, along with descriptions of the old checkpoint tables and old version numbers. Behaviour shipped since the previous audit (the Join barrier, warn-on-save and block-on-run validation, failure codes, the email From fallback, the `composer watch` back-off) is now documented where users and operators look for it.
+- **Corrected claims that were wrong, not just out of date:**
+  - the README and overview advertised "E2B sandboxed code execution", but no node calls E2B;
+  - rate limiting was described as in memory, but it has been in Postgres since ADR-0033, and the API reference listed only 10 of the 15 limits;
+  - the backend SSO variables were given as `AUTH_AZURE_AD_*`, but the code reads `SSO_*`;
+  - the access-token TTL was given as 1 h, but it is 8 h;
+  - the `telemetry-slos.md` alert import command could not work;
+  - observability docs said no JSON log formatter or OpenTelemetry exists;
+  - LLM-key docs listed 11 providers, but there are 14;
+  - the Arcade key was said to be set in the admin UI, but it is the `ARCADE_API_KEY` env var;
+  - the designer guide had no `join` entry.
+- **New [docs/operations/configuration-reference.md](docs/operations/configuration-reference.md):** all 110 backend settings, generated from `src/config.py` with defaults and purpose, plus the variables read outside `Settings` and the frontend's. 52 settings were documented nowhere before. `tests/unit/test_configuration_reference.py` fails when a setting is added or removed without updating the page.
+- Decision records, backlogs, and dated specs and plans keep their original text. Each gained a dated status line, and ADR-0031 (stay on Prisma) is marked superseded by ADR-0035.
+- **Code and configuration issues found** (recorded in the audit report, not fixed here): Azure SSO can't be enabled on a Cloud Run frontend build, re-running `gcp-bootstrap.ps1` against the live service would wipe its environment, the AI Builder describes `transform` as Python, CI doesn't run ESLint, and `deploy-gcp.yml` never updates the collector sidecar.
+- The full per-document checklist is in [docs/documentation-audit-2026-11-28.md](docs/documentation-audit-2026-11-28.md).
+- This CHANGELOG now separates unreleased work from what is live, fills in two `2026-11-xx` dates, and records the frontend image's move to Node 22, which shipped in PR #58 without an entry.
+
+## Live in production — `main` at `882cdb1` (deployed 2026-11-28)
+
+Everything below this heading is running in production. Recent deploys:
+
+| PR | Merge commit | Deployed | What it carried |
+|---|---|---|---|
+| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
+| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
+| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
+| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
+| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
+
+Production database schema: Alembic head `0006_drop_legacy_tables`.
+
+### Changed — the frontend image runs on Node 22 (2026-11-28)
+
+- `frontend/Dockerfile` moved all three stages from `node:20-alpine` to `node:22-alpine`, pinned by digest (`sha256:1314fb30…`), in commit `63113d5` (PR #58). Node 20 is past upstream end of life. CI and local development already used Node 22, and jest-dom 8 and Vitest 5 declare Node 22 or later. This resolves the Node 20 notes in the Dependabot entry below and in the 2026-11-02 security entry.
 
 ### Removed — SQLAlchemy migration phase 7: old checkpoint tables, `_prisma_migrations` and the checkpoint bridge (2026-11-28)
 
@@ -28,7 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - **langchain-anthropic 1.7.12 (in #52):** stays 1.6.1 (cap `<1.7`): 1.7+ pulls the anthropic SDK 2.x and API version 2026-10-21, which rejects temperature/top_p/top_k. The Anthropic API stays on 2023-06-01 until the deliberate migration.
   - **python 3.15-slim (#15):** Python stays 3.12.
 - **Dockerfile:** `SECURITY_REFRESH` bumped to 2026-11-28 to refresh the apt layer; mechanics unchanged.
-- **Note:** the frontend Dockerfile still builds on node:20. jest-dom 8 and vitest 5 declare Node >=22; they are dev/test-only and not run in that image (CI and local use Node 22), but moving the frontend image to Node 22 is advisable.
+- **Note:** at the time of this entry the frontend Dockerfile still built on node:20. jest-dom 8 and vitest 5 declare Node >=22; they are dev/test-only and not run in that image (CI and local use Node 22), so the image was moved to Node 22 in the same PR (see "the frontend image runs on Node 22" above).
 
 ### Changed — `composer watch` backs off per workflow after a 422 (2026-11-28)
 
@@ -88,7 +127,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Tests:** unit (rule, agreement with `_branch_mapping`, End rule, Builder repair round, poller), integration (save warns, run/publish/promote/external invoke refused with no execution row, complete workflow still runs, shared End runs to completion on approve and reject), vitest (node badge, save summary, Run and Publish refusals).
 - **Also fixed (email node sender, same branch):** a workflow's email node had a From on `flowcomposer.com`, which is not verified in the platform's Resend account, and the run failed with a raw `Resend API error 403 ... domain is not verified`. An empty or whitespace-only From (after substitution) now sends from `settings.resend_from_email`, the sender approval and transactional emails already use; a non-empty value is validated as before, and both empty still raises. A Resend 403 `validation_error` saying a domain is not verified now raises an `EmailNodeError` that names the domain and says to verify it in Resend (Domains) or clear the node's From (status code kept, no key or headers; other Resend errors unchanged; `ResendEmailProviderError` now carries `status_code`/`body`). The AI Builder prompt tells it to leave `emailFrom` empty unless the user gives an address (completeness never flagged an empty From). The Designer's From field says an empty value uses the platform's verified sender (generic wording; no endpoint exposes the address). Tests: executor unit tests, builder prompt and completeness tests, vitest for the panel.
 
-### Removed — SQLAlchemy migration phase 6: Prisma, asyncpg and Node.js (2026-11-xx)
+### Removed — SQLAlchemy migration phase 6: Prisma, asyncpg and Node.js (2026-11-27, PR #56)
 
 - **Packages out:** `prisma`, `asyncpg` and `asyncpg-stubs` leave `pyproject.toml` and `uv.lock`, together with the two transitive packages only Prisma needed (`jinja2`, `tomlkit`). No other locked version moved. `tests/unit/db/test_prisma_import_boundary.py` now scans `src`, `tests`, `scripts` and `frontend/scripts`, and fails if either package is importable or if a test assigns `app.state.db`.
 - **`prisma/` deleted** (the schema and the 20 migrations), with the two tests that pinned it (`test_prisma_frozen.py`, `test_prisma_execution_schema.py`). The history stays in git.
@@ -118,7 +157,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **New settings:** `CHECKPOINTER_POOL_MIN_SIZE`, `CHECKPOINTER_POOL_MAX_SIZE`, `CHECKPOINTER_POOL_TIMEOUT_SECONDS`, `CHECKPOINTER_USE_DIRECT_ENDPOINT`, `DATABASE_DIRECT_URL` (optional; derived by stripping `-pooler`), `EVENT_LISTENER_IDLE_CLOSE_SECONDS`.
 - **Tests:** cleanup of every test that runs a graph now clears all five checkpoint tables, so the Alembic down-revision tests no longer see leftover saver rows when the whole suite shares one database.
 
-### Changed — telemetry phase 5 completion: execution observability, hardened attempt history, fail-fast decision-less resume (2026-11-xx)
+### Changed — telemetry phase 5 completion: execution observability, hardened attempt history, fail-fast decision-less resume (2026-11-27, PR #57)
 
 - **Observability API and UI.** Two read-only endpoints, `GET /executions/{id}/observability` and `GET /executions/{id}/attempts`, expose an execution's lifecycle and attempt history. The runner and admins can read them; everyone else gets 404. Owners get a safe projection (status, timing, attempt count, results, fixed failure guidance); admins add thread ID, failure code, delivery attempts and lease detail. Failed executions are `assessment_required` and canceled ones `ineligible_canceled`; there is no recovery action. The run-history page gains a status filter, and the execution page shows a lifecycle summary, an attempt timeline and (admins only) diagnostics, refreshed by its one progress socket (workflow and approval events, 300 ms debounce) with polling as a fallback. The timeline says "Showing N of M attempts" when history exceeds one page.
 - **Behaviour change: a resume claim without `_resume_decision` now fails the row at once.** `POST /internal/claim-and-run` (kind `resume`) used to answer 422 and leave the row running and leased, with its attempt open, until the lease sweeper failed it minutes later. It now marks the row failed (`failure_code` `execution_error`, attempt closed) and then returns the same 422; a failed write there is logged and never masks the 422. This closes the phase 4a "D9 (kept)" parity pin and the phase 4b "4a D9 leftover" follow-up.
@@ -382,7 +421,7 @@ Work through `docs/claude-system-audit-fix-list.md`, done on branch `audit/p0-p2
 - `TRUSTED_PROXY_HOPS=1` rests on Cloud Run's documented behavior and the domain-mapping topology; after deploying, confirm that `request.client.host` in a rate-limited route is the real client address and that two different clients are not collapsing into one rate-limit bucket.
 - The full Playwright suite beyond the 6-test smoke set, authenticated sessions through the Next 15 middleware, and the report-only CSP in a real browser (Drive Picker most likely to report violations) were not exercised.
 - SBOM/provenance attestations on pushed images and Cloud Run's handling of them were not exercised (BuildKit already attached provenance by default, so the mechanism is not new).
-- Node 20 is past end-of-life upstream; the images stay on `node:20-alpine` (the major was out of scope) and should move to a supported LTS.
+- Node 20 is past end-of-life upstream; the images stay on `node:20-alpine` (the major was out of scope) and should move to a supported LTS. *(Resolved 2026-11-28: the frontend image runs on `node:22-alpine` (PR #58); the backend image no longer contains Node.js since phase 6.)*
 
 ### Security — `/internal/*` authentication now fails closed (audit P0-1, 2026-11-02)
 

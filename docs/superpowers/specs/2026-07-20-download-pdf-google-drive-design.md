@@ -1,5 +1,7 @@
 # Design: Google Drive write support for `download-pdf`
 
+> **Status (2026-11-28):** Implemented 2026-07-20 (plan: `docs/superpowers/plans/2026-07-20-download-pdf-google-drive.md`); the "plan not yet written" status below is out of date.
+
 **Date:** 2026-07-20
 **Status:** Approved (design phase) — implementation plan not yet written
 **Origin:** Raised while testing a customer's executive-report workflow — `download-pdf`

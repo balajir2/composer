@@ -1,5 +1,7 @@
 # Handoff: telemetry roadmap Phase 5 on the merged execution repositories
 
+> **Status (2026-11-28):** Historical handoff. The work it prepared shipped as telemetry phase 5 (durable execution attempts, `execution_attempts`, Alembic `0005_execution_attempts`) in PR #57, merged 2026-11-27, after SQLAlchemy phases 4 to 6.
+
 Date: 2026-11-25 (updated after SQLAlchemy phase 5). Applies once the combined SQLAlchemy phase 4 PR (4a + 4b) and the phase 5 PR are merged. Read `docs/superpowers/plans/2026-11-20-telemetry-roadmap.md` Phase 5 first; this note names the exact paths to build on. Do not revive Prisma paths from older commits.
 
 ## Build on these

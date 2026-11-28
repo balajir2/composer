@@ -12,6 +12,8 @@ Append-only log of material engineering decisions. Every decision that isn't sel
 
 Entries are numbered sequentially and never renumbered. Superseding decisions get a new number and link back.
 
+> **Note (2026-11-28):** Prisma Python was removed from Composer (ADR-0035, ADR-0037; migration complete at Alembic revision `0006_drop_legacy_tables`). Mentions of Prisma, `schema.prisma`, `prisma migrate`, `PrismaCheckpointSaver` and the old checkpoint tables in ADR-0001 to ADR-0034 describe the stack as it was when each decision was made and are kept as history. Today's persistence is SQLAlchemy 2.x async + Alembic on psycopg 3, and checkpoints live in the official LangGraph saver tables.
+
 ---
 
 ## ADR-0001: LangGraph checkpointer — Prisma owns schema, thin custom saver
@@ -857,7 +859,9 @@ Two rounds of security hardening followed the initial implementation, both becau
 
 ## ADR-0031: Persistence stack — stay on Prisma Python, don't migrate to SQLAlchemy 2 (yet)
 
-**Status.** Accepted 2026-07-13.
+**Status.** Superseded by ADR-0035 (2026-11-20). Originally accepted 2026-07-13.
+
+> **Status note (2026-11-28):** The "stay on Prisma" decision was reversed by ADR-0035; Prisma is fully removed (ADR-0037) and the row-locking POC script named below was deleted. The text below is the 2026-07-13 reasoning, kept as history.
 
 **Context.** `docs/claude-improvement-backlog.md` §P3-1 flagged Prisma Client Python as the highest structural risk in the backend stack: its upstream GitHub repository was reported archived. The item explicitly scopes itself as "an ADR and proof-of-concept task first — not authorization for a repository-wide ORM rewrite," and lists eight things to evaluate before any migration decision: maintenance/ecosystem risk, async support, type safety/schema generation, transactions/row-locking/leases/worker-claims, migration tooling, LangGraph checkpoint integration, an incremental migration strategy, and regression risk/operational cost. This ADR reports findings against each, backed by direct verification rather than accepting the audit's claims at face value, per the audit doc's own "validate the backlog against the code rather than accepting it blindly" instruction.
 
@@ -1002,6 +1006,8 @@ All commits originated on branch `feat/durable-execution-cloud-tasks` (forked fr
 
 **Status.** Accepted 2026-11-17; lifecycle implementation and release documentation completed 2026-11-18. Real-Postgres validation remains a release prerequisite: Task 7's configured test credentials returned `InvalidPasswordError`, and Task 8's bounded integration attempt timed out before establishing a test result. The new races are collected integration tests, not verified database successes.
 
+> **Status note (2026-11-28):** Still in force. The rollout step naming a Prisma migration (`20261117000000_execution_attempt_timing`) is historical: the schema is now owned by Alembic and the attempt-timing columns arrive through the Alembic chain (`0001_baseline` includes that Prisma migration; `0005_execution_attempts` adds the `execution_attempts` table). Deploys run `alembic upgrade head`.
+
 **Context.** A workflow's elapsed lifetime is different from its active processing time. Approval may arrive months later, while an HTTP delivery and its worker must have a bounded lifetime. Measuring recovery from the original `startedAt` can falsely fail a healthy resumed attempt. Replaying an expired lease can repeat a Jira ticket, email, or other external effect whose original outcome is unknown. A user cancellation must also remain authoritative when it races completion, failure, or an approval pause.
 
 **Decision.** Keep the existing Cloud Tasks HTTP delivery and durable Postgres/LangGraph thread, with a bounded active attempt. `EXECUTION_MAX_RUNTIME_SECONDS` defaults to 1740 (29 minutes), and `EXECUTION_SHUTDOWN_GRACE_SECONDS` defaults to 30 (allowed range 1–60). Runtime must be positive and runtime plus grace must not exceed 1800 seconds. Dispatch deadline and processing lease derive from that sum, rather than independent settings. `ORPHANED_RUNNING_GRACE_SECONDS` defaults to 120 and must be positive: it covers a new running attempt that has not acquired a lease, using its fresh `runningSince`. A valid live lease protects a healthy attempt regardless of thread age. Completion, failure, and approval pause release attempt ownership; approval resumes stamp fresh attempt timing.
@@ -1027,7 +1033,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0035: Replace Prisma Python with SQLAlchemy 2.x + Alembic on psycopg 3
 
-**Date.** 2026-11-20. **Supersedes** ADR-0001 (custom Prisma checkpointer) once phase 5 ships.
+**Date.** 2026-11-20. **Status.** Accepted; implemented and complete (2026-11-28). **Supersedes** ADR-0001 (custom Prisma checkpointer), which phase 5 (ADR-0036) did.
 
 **Context.** Prisma Client Python was archived by its maintainer in March 2025 (no releases since 0.15.0, August 2024; supports Python up to 3.12). It sits under 234 query call sites and ties the backend image to Node.js. Nothing is broken today, but nothing upstream will fix it.
 
@@ -1043,7 +1049,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0036: Official LangGraph checkpointer — Alembic-owned tables, split connections, legacy bridge
 
-**Date.** 2026-11-25. **Status.** Accepted. Implements phase 5 of ADR-0035; supersedes ADR-0001.
+**Date.** 2026-11-25. **Status.** Accepted; the checkpointer decisions (D3, D4, D7) are in force, the legacy-bridge part (D9) is historical as of 2026-11-28 (see the phase 7 note below). Implements phase 5 of ADR-0035; supersedes ADR-0001.
 
 **Context.** Phase 5 replaces the custom Prisma checkpointer with `langgraph-checkpoint-postgres`. The official saver wants its own autocommit, pipelined psycopg connections and creates its own tables, while the rest of the app is SQLAlchemy on a pooled Neon endpoint, and production has runs paused on the old tables.
 
@@ -1061,7 +1067,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0037: Prisma removed; Alembic builds the base schema
 
-**Date.** 2026-11 (merge date recorded in the CHANGELOG). **Status.** Accepted. Implements phase 6 of ADR-0035.
+**Date.** 2026-11 (merge date recorded in the CHANGELOG). **Status.** Accepted; implemented. Its "stays until phase 7" items (`_prisma_migrations`, the old checkpoint tables) were dropped by `0006_drop_legacy_tables` on 2026-11-28. Implements phase 6 of ADR-0035.
 
 **Context.** After phase 5 nothing in `src` imported Prisma or asyncpg, but the packages, the `prisma/` directory (schema plus 20 migrations), `prisma generate` / `migrate deploy` in the Dockerfile and the workflows, Node.js in the image build, and Prisma-shaped test code were still there. `0001_baseline` was empty because `prisma migrate deploy` built the base schema, so a fresh database still needed Prisma. Production's `alembic_version` was `0004_langgraph_saver_tables`, and Neon branches and dev databases could sit at 0001 to 0003.
 

@@ -30,7 +30,7 @@ Detection happens via:
 
 | Channel | Latency | Coverage |
 |---|---|---|
-| External uptime monitor | ~1 min | `/health` endpoint reachability |
+| External uptime monitor | ~1 min | `/health` (process liveness) and `/ready` (database, schema, runtime) reachability |
 | LangSmith trace volume alert | ~5 min | Real workflow throughput |
 | Customer ticket | minutes to hours | Customer-visible symptoms |
 | Backend log error rate | ~1 min | Internal exceptions, 5xx counts |
@@ -115,7 +115,7 @@ Common mitigations by failure class:
 ### Backend won't start / crashes
 
 ```
-1. Roll back to the previous container image / Vercel deployment
+1. Roll back to the previous Cloud Run revision (`gcloud run services update-traffic`, see gcp-cloud-run-setup.md) or Vercel deployment. If the bad release applied a migration, read "Rollback" in production-deployment.md first: an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap, and `/ready` reports `schema: mismatch` (503) on an older image while it still serves traffic
 2. If rollback is unavailable, scale the failing replicas to 0 — this returns 502 honestly instead of intermittent timeouts
 3. Investigate the failing image offline
 ```
@@ -149,7 +149,7 @@ gcloud scheduler jobs run composer-sweep --location=<region> --project=<project>
 
 If deliveries return 401, compare `CLOUD_TASKS_SERVICE_ACCOUNT` and `BACKEND_PUBLIC_URL` with the job's `--oidc-service-account-email` and `--oidc-token-audience` and the checks in `src/api/internal.py`. A successful `/internal/sweep` response reports `orphaned_running`, `approvals_expired`, `leases_expired`, and `events_deleted`; a component returning `null` failed even if the HTTP status is 200.
 
-If Scheduler cannot deliver, run the current sweep functions from an administrative environment using the deployed release's code, migrated schema, and settings. Save this as `sweep_incident.py` in the repository root and run `uv run python sweep_incident.py`. It performs the same four maintenance operations without creating a replacement execution:
+If Scheduler cannot deliver, run the current sweep functions from an administrative environment using the deployed release's code, migrated schema, and settings. Save this as `sweep_incident.py` in the repository root and run `uv run python sweep_incident.py`. It performs the same maintenance operations as `/internal/sweep` (the four counted ones plus the open-attempt reconciliation) without creating a replacement execution:
 
 ```python
 import asyncio
@@ -163,6 +163,7 @@ from src.maintenance.execution_sweeper import (
     sweep_expired_leases,
     sweep_old_execution_events,
     sweep_orphaned_running,
+    sweep_terminal_open_attempts,
 )
 
 
@@ -181,6 +182,7 @@ async def main() -> None:
             sessionmaker, timeout_hours=settings.approval_wait_timeout_hours, now=now
         )
         leases = await sweep_expired_leases(sessionmaker, now=now)
+        await sweep_terminal_open_attempts(sessionmaker, now=now)  # closes attempts left open by a rolled-back image
         events_deleted = await sweep_old_execution_events(
             sessionmaker, retention_days=settings.execution_events_retention_days, now=now
         )
@@ -263,10 +265,10 @@ On a non-Cloud-Run host with `EXECUTION_SWEEPER_INTERVAL_SECONDS > 0`, expect `e
 ### Auth misconfigured (no one can sign in)
 
 ```
-1. Check that ENVIRONMENT, JWT_SECRET, AUTH_SECRET, and the Azure AD env vars are set on the backend
-2. If JWT_SECRET was rotated without invalidating sessions: roll back the env change and notify users to sign in again
+1. Check that ENVIRONMENT, JWT_SECRET and ENCRYPTION_KEY are set on the backend, NEXTAUTH_SECRET and NEXTAUTH_URL on the frontend, and (for SSO) SSO_ENABLED, SSO_AZURE_AD_TENANT_ID, SSO_AZURE_AD_EXPECTED_AUDIENCE on the backend and AZURE_AD_* on the frontend
+2. If JWT_SECRET was rotated unintentionally: roll back to the previous secret version (all sessions signed with the new one are lost either way) and tell users to sign in again
 3. If Azure AD app misconfigured: validate the reply URL matches the deployment's hostname exactly; redeploy if needed
-4. If the standalone fallback is needed in an SSO-only environment: temporarily set ENVIRONMENT=development to enable dev-mode auth (only for emergency admin sign-in; revert immediately after)
+4. Do NOT set ENVIRONMENT=development on a public deployment as an emergency sign-in: it turns on the dev-mode fallback (ADR-0015), under which a request without a token is treated as the `dev` user, and it switches off the production configuration checks. Standalone email + password sign-in still works when SSO is broken; for a locked-out admin, use the SQL promotion in admin-operations.md or a password reset
 ```
 
 ## 5. Resolve
@@ -314,6 +316,24 @@ Mitigation:
 2. Verify it again to confirm it's still unavailable
 3. If a replacement model exists (e.g., Google retired `gemini-2.0-flash` → switch to `gemini-2.5-flash`), enable the replacement
 4. The agent panel surfaces "(unavailable — pick a replacement)" for affected workflows; designers can swap in the replacement and re-publish
+
+### A run shows a failure code
+
+The execution history API maps `failure_code` to the guidance users see (`src/api/execution_observability.py`). What each code means and what to do:
+
+| `failure_code` | Meaning | Action |
+|---|---|---|
+| `execution_error` | An executor raised while the graph ran | Read the run's event history and the node error; fix the workflow or provider; user starts a new run |
+| `execution_timeout` | The attempt exceeded `EXECUTION_MAX_RUNTIME_SECONDS` (default 1740 s) | Shorten or split the workflow; do not raise the runtime above the 1800 s Cloud Tasks ceiling (runtime plus `EXECUTION_SHUTDOWN_GRACE_SECONDS` must be at most 1800) |
+| `lease_expired` | The worker's lease ran out (instance died or stalled); set by `/internal/sweep` | Check Cloud Run restarts/OOM around the time; review external effects before starting a replacement; nothing is replayed automatically |
+| `orphaned_running` | A running row with no lease and an old `running_since` | Same as `lease_expired` |
+| `checkpoint_missing` | A resume found no saved state | Check the saver tables for the run's `thread_id`; the run failed closed, so the user starts a new run |
+| `checkpoint_sync_failed` | Saved state could not be read at the start of a resume; the graph did not run and the state is intact | Fix database reachability, then the user starts a new run (a failed run cannot be resumed or re-queued) |
+| `checkpoint_incompatible` | The workflow was edited while paused and the edit changed which paths a Join waits for | None to recover; the user starts a new run (reordering edges alone does not cause this) |
+
+Attempt rows can also carry `closed_by_reconciliation` (a sweep closed an attempt left open by a rolled-back image; informational).
+
+Separately, a run, publish, admin promote, external invoke or resume can be refused with HTTP 422 before anything runs: a workflow with a missing required branch (for example an approval without a `rejected` edge) or a Join problem (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`) is only a warning on save but a refusal there. The fix is in the workflow, not the platform. A scheduled `composer watch` backs off per workflow after a 422 (doubling, capped at 900 s), so a refused workflow does not hammer the API.
 
 ### "Stuck running" execution rows
 

@@ -1,5 +1,7 @@
 # Prisma → SQLAlchemy migration — design
 
+> **Status (2026-11-28):** Implemented and complete: phases 0 to 7 shipped (PRs #25 to #58), ending with Alembic `0006_drop_legacy_tables` on 2026-11-28. The "Draft for review" status below is out of date.
+
 **Date:** 2026-11-20
 **Status:** Draft for review
 **Supersedes:** ADR-0001 (custom Prisma checkpointer) and the "ORM: Prisma Python" entry in CLAUDE.md's stack table, once approved

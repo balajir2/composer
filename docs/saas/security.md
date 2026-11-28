@@ -21,7 +21,7 @@ Composer includes meaningful security foundations: encrypted LLM keys, OAuth tok
 | Per-user API keys (`ck_...`) | High — authorise external invocations of published workflows | Postgres `api_keys` (bcrypt-hashed; plaintext shown once at creation) |
 | User passwords (standalone mode only) | High | Postgres `users.password_hash` (bcrypt) |
 | Workflow definitions | Medium — may encode business logic | Postgres `workflows` (plaintext; not customer secrets) |
-| Execution inputs / outputs | Variable — depends on what the workflow processes | Postgres `workflow_executions`, `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`; LangSmith if tracing enabled |
+| Execution inputs / outputs | Variable — depends on what the workflow processes | Postgres `workflow_executions`, `execution_events`, `execution_attempts`, and the LangGraph saver tables `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`; LangSmith if tracing enabled |
 | Audit log of executions, approvals, key usage | Medium — disclosure shows operational pattern | Postgres |
 | Customer documents uploaded for extraction | Low (transient) | **Never persisted** — read in memory, text extracted, bytes released |
 | Source code of Composer | Public — repo `balajir2/composer` | n/a |
@@ -31,7 +31,7 @@ Composer includes meaningful security foundations: encrypted LLM keys, OAuth tok
 1. **External attacker without credentials.** Cannot reach private workflows or executions; cannot enumerate users; cannot brute-force passwords (bcrypt cost factor + rate limits). Public workflows are world-readable by design.
 2. **External attacker with stolen credentials (one user).** Can do what that user can do — read/write their own workflows, run published workflows their key authorises. Cannot escalate to admin without a second credential set. The blast radius is one user's data; admin operations remain protected.
 3. **Authenticated member targeting another member's data.** Returns **404, not 403**, on any cross-user read so existence isn't leaked. Admin overrides exist for incident response (see [admin-guide.md](../admin-guide.md)) but are owner-only on **delete** specifically — even an admin can't accidentally erase another user's workflow.
-4. **Malicious workflow author.** `simpleeval` rejects dunders, imports, and direct `eval`/`exec`; code execution uses the external E2B sandbox. The HTTP node is intentionally powerful, so it carries an application-level SSRF guard ([src/security/ssrf.py](../../src/security/ssrf.py)): IP-literal, DNS-resolution, and cloud-metadata-hostname blocking (including `169.254.169.254`), a response-size cap, and URL redaction (credentials and sensitive query parameters are stripped before appearing in errors or `node_results`). Deployment-level egress controls remain a good defense-in-depth layer, but are no longer the only line of defense.
+4. **Malicious workflow author.** `simpleeval` rejects dunders, imports, and direct `eval`/`exec`; there is no arbitrary-code node: `transform` and `data-transform` run `simpleeval` expressions only (the `e2b_code_interpreter` dependency is declared, but no shipped node calls it). The HTTP node is intentionally powerful, so it carries an application-level SSRF guard ([src/security/ssrf.py](../../src/security/ssrf.py)): IP-literal, DNS-resolution, and cloud-metadata-hostname blocking (including `169.254.169.254`), a response-size cap, and URL redaction (credentials and sensitive query parameters are stripped before appearing in errors or `node_results`). Deployment-level egress controls remain a good defense-in-depth layer, but are no longer the only line of defense.
 5. **Malicious MCP server.** MCP output is treated as untrusted model input. The base64 blob sanitiser ([src/mcp/sanitize.py](../../src/mcp/sanitize.py)) removes a known class of oversized embedded binary payload; broader response-size and tool-result policies remain hardening work.
 6. **Compromised LLM provider returning malicious tool calls.** Tool calls are validated against the registered tool's JSON schema before execution; the executor only invokes tools the workflow explicitly enables; HTTP nodes use the customer's tools, not the model's free will.
 7. **Operator with database access.** Sees encrypted secrets, plaintext workflow definitions, plaintext execution logs (LangSmith too). For deployments where this is unacceptable, see "Bring your own encryption key" below.
@@ -157,6 +157,7 @@ Composer has durable execution records and targeted application logs, but it doe
   - `workflow_executions` — every run, with status / inputs / outputs / errors / timestamps / actor
   - `approvals` — every human-approval decision (approved/rejected/pending), with the deciding user id and rationale
   - `api_keys.last_used_at` — touched on every successful external invoke; lets you spot stale or compromised keys
+- **Structured JSON logs** carry correlation IDs and, for errors, only exception class names and code locations (`exception.type`, `exception.chain`, `exception.frames`, `exception.root_frames`); exception messages, argument values and file paths are never logged. Optional OpenTelemetry export is off by default; see the [telemetry catalog](../telemetry/signal-catalog.md).
 - **LangSmith** (optional) — LLM-focused execution traces when configured. It is not the application audit system.
 
 Log retention is whatever your container host + Postgres backups dictate. We don't enforce retention from the application; configure it operationally based on your compliance posture.
@@ -193,7 +194,7 @@ We do not currently run a paid bug bounty. Researchers who provide constructive 
 | Input size caps | ✓ | `src/config.py` |
 | Rate limiting (per-actor, Postgres-backed, multi-instance-correct) | ✓ | `src/security/rate_limit_pg.py` |
 | Sandboxed expression eval | ✓ | `src/executors/_eval.py` (simpleeval) |
-| Sandboxed code execution | ✓ | `e2b_code_interpreter` |
+| Sandboxed code execution (E2B) | Not shipped | `e2b_code_interpreter` is a declared dependency; no node invokes it today |
 | MCP OAuth (RFC 8707 resource binding) | ✓ | `src/mcp/oauth.py` |
 | MCP base64 blob sanitisation | ✓ | `src/mcp/sanitize.py` |
 | SSRF guard on the HTTP node | ✓ | `src/security/ssrf.py` |

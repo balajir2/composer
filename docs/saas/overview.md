@@ -65,7 +65,7 @@ Stack we're committed to (see [`../decisions.md`](../decisions.md) for the ratio
 | Real-time | WebSocket | Long-lived connections for execution events |
 | Encryption at rest | `cryptography` AES-256-GCM | NIST-blessed; what we use to protect API keys + OAuth tokens |
 | Sandboxed eval | `simpleeval` (never `eval()`) | The eval surface is restricted to sandboxed expression evaluation |
-| Code execution sandbox | `e2b_code_interpreter` | When workflows need real Python execution |
+| Code execution sandbox | `e2b_code_interpreter` (declared dependency) | Reserved for real Python execution; no shipped node calls it today. `transform` and `data-transform` nodes use `simpleeval` only |
 
 ## Why Composer exists
 

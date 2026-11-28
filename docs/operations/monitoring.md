@@ -1,7 +1,8 @@
 # Monitoring
 
-**Audience:** platform ops/SRE. Covers LangSmith traces, Vercel logs and log drains, error rate
-monitoring, and post-cutover watchlist.
+**Audience:** platform ops/SRE. Covers Google Cloud telemetry, LangSmith traces, backend (Cloud Run)
+logs, optional Vercel frontend logs, error rate monitoring, rate-limit observability, and the
+post-cutover watchlist.
 
 ## Google Cloud telemetry
 
@@ -27,6 +28,14 @@ Complete the [monthly telemetry maintenance checklist](telemetry-monthly-mainten
 cost, signal volume, SLOs, export health, cardinality, privacy, access, retention, and configuration
 drift.
 
+The backend reports telemetry state in `GET /ready` under `components.telemetry`: `disabled` when
+`TELEMETRY_ENABLED` is false (the code default), `ready` when the tracer and meter providers started,
+`degraded` when telemetry is enabled but they did not. A `degraded` or `disabled` value never makes
+`/ready` fail. Note that `scripts/gcp-bootstrap.ps1` deploys the backend with `TELEMETRY_ENABLED=true`
+and `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`; check the live service's env vars and
+`/ready` before assuming production telemetry is on or off (the default trace sampler is
+`parentbased_traceidratio` at 0.10).
+
 Before production activation, follow the [staging telemetry activation runbook](telemetry-staging.md)
 to validate the collector, 10% trace sampling, budget guardrail, no-traffic canary, and evidence
 collection.
@@ -42,7 +51,7 @@ latency, and errors — without code changes beyond setting two env vars.
 
 1. Sign in at [smith.langchain.com](https://smith.langchain.com).
 2. Create a project named `composer-production` (or match `LANGCHAIN_PROJECT` in your env vars).
-3. In Vercel env vars (or your local `.env`), set:
+3. On the backend (Cloud Run env vars, or your local `.env`), set:
 
 ```
 LANGCHAIN_TRACING_V2=true
@@ -51,10 +60,12 @@ LANGCHAIN_PROJECT=composer-production
 LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
 ```
 
-`LANGCHAIN_API_KEY` is stored in Postgres and synced to Vercel via `composer keys sync` (provider
-name: `langsmith`). See [llm-keys.md §3](llm-keys.md).
+`LANGCHAIN_API_KEY` can also be stored in Postgres as the `langsmith` provider (Admin → LLM keys or
+`composer keys set langsmith ...`; see [llm-keys.md](llm-keys.md)). On Cloud Run the bootstrap script
+maps the Secret Manager secret `composer-langchain-key` to `LANGCHAIN_API_KEY`.
 
-4. Trigger a Vercel redeploy after setting env vars.
+4. Deploy a new backend revision after changing env vars (a push to `main`, or
+   `gcloud run services update composer-backend --update-env-vars=...`, which creates one).
 
 ### What you get
 
@@ -74,78 +85,57 @@ In the LangSmith UI, filter by:
 
 ### Disabling tracing
 
-Set `LANGCHAIN_TRACING_V2=false` and redeploy. All other LangSmith env vars can remain — they have
+Set `LANGCHAIN_TRACING_V2=false` on the backend and deploy a new revision. All other LangSmith env vars can remain — they have
 no effect when tracing is disabled.
 
 ---
 
-## 2. Vercel runtime logs
+## 2. Backend logs (Cloud Run) and frontend logs
 
-Composer's FastAPI app logs to stdout via Python's `logging` module. All log lines appear in the
-Vercel function logs.
+Composer's FastAPI app writes one JSON object per line to stdout (`src/telemetry/logging.py`):
+`level`, `logger`, an `event` name for approved operational events, correlation ids when present, and
+for exceptions only the safe fields `exception.type`, `exception.chain`, `exception.frames` and
+`exception.root_frames` (no exception messages, no file paths). Uvicorn access lines are reduced to
+`event: http.access`, `method` and `status_code`. Prompts, node inputs and outputs, headers and
+secrets are redacted or never logged. Cloud Run ships stdout to Cloud Logging.
 
-### Viewing logs in the Vercel dashboard
+### Viewing backend logs
 
-Vercel dashboard → project → **Logs** tab. Filter by:
-- **Function:** all (or select a specific function route)
-- **Level:** shows stdout (INFO, WARNING, ERROR) and stderr
-- **Time range:** up to 24 hours of real-time logs
-
-Logs include:
-- FastAPI request logs (method, path, status, duration)
-- LangGraph execution events (node start/complete/error)
-- Auth failures
-- Rate limit rejections
-
-### Log format
-
-Composer uses Python's default logging format. Set `LOG_LEVEL=DEBUG` in Vercel env vars for verbose
-output during incident investigation. Revert to `INFO` after.
-
-### Setting up a log drain
-
-For persistent log storage and alerting, configure a Vercel log drain to forward logs to your
-preferred observability platform.
-
-**Supported targets:** Datadog, New Relic, Logtail, Papertrail, or any HTTPS endpoint accepting
-NDJSON.
-
-To configure:
-
-1. Vercel dashboard → project → **Settings** → **Log Drains** → **Add Drain**.
-2. Enter your target endpoint URL and any required auth header.
-3. Select **Source:** `runtime` (to capture function logs) + optionally `static` and `build`.
-4. Save. Vercel begins forwarding logs immediately.
-
-For Datadog:
-
-```
-Endpoint:  https://http-intake.logs.datadoghq.com/v1/input/<DD_API_KEY>
-Headers:   DD-EVP-ORIGIN: vercel
-Format:    NDJSON
+```powershell
+gcloud run services logs read composer-backend --region=us-central1 --limit=100
+gcloud run services logs tail composer-backend --region=us-central1
 ```
 
-For Logtail (Simple Analytics):
+Or Cloud Console → Cloud Run → `composer-backend` → **Logs**. Filter `jsonPayload.level="ERROR"`
+for errors, `jsonPayload.event="http.access" AND jsonPayload.status_code>=500` for server errors,
+and `jsonPayload.event="http.access" AND jsonPayload.status_code=429` for rate limiting.
+See [observability.md](observability.md) for the log patterns and what they mean.
 
-```
-Endpoint:  https://in.logs.betterstack.com
-Headers:   Authorization: Bearer <LOGTAIL_SOURCE_TOKEN>
-Format:    NDJSON
-```
+### Log level
+
+Set `LOG_LEVEL=DEBUG` on the backend for verbose output during an investigation and revert to
+`INFO` afterwards (`gcloud run services update composer-backend --update-env-vars=LOG_LEVEL=DEBUG`
+creates a new revision).
+
+### Frontend logs
+
+`composer-frontend` logs appear the same way (`gcloud run services logs read composer-frontend ...`).
+Only on the alternate Vercel frontend path do Vercel's runtime logs apply: Vercel dashboard →
+project → **Logs**, and a log drain (Vercel → **Settings** → **Log Drains**) to forward them to
+Datadog, Logtail, Papertrail or any HTTPS endpoint that accepts NDJSON. Vercel never carries backend
+logs: the FastAPI backend cannot run there (see [vercel-setup.md](vercel-setup.md)).
 
 ---
 
 ## 3. Error rate monitoring
 
-### Using Vercel's built-in observability
+### Using Cloud Run's built-in metrics
 
-Vercel Pro/Enterprise includes an **Observability** tab with:
-- Request volume by function
-- Error rate (4xx, 5xx) over time
-- P50/P90/P99 latency
-- Cold start frequency
-
-This requires no additional configuration.
+Cloud Console → Cloud Run → `composer-backend` → **Metrics** shows request count, request latency
+percentiles, container CPU and memory utilisation, instance count and startup latency, with no
+additional configuration. Use the `/ready` and `/health` uptime checks for availability (see
+[telemetry-slos.md](telemetry-slos.md)). On the alternate Vercel frontend path, Vercel's
+Observability tab shows frontend request volume and error rate.
 
 ### Using an external APM
 
@@ -154,18 +144,11 @@ If your org uses Datadog, New Relic, or Sentry, configure the relevant SDK or lo
 **Sentry (lightweight option):**
 
 1. Create a Sentry project for `composer`.
-2. Set `SENTRY_DSN=https://...@sentry.io/...` in Vercel env vars.
-3. Add `sentry-sdk[fastapi]` to `pyproject.toml` dependencies and initialize in `src/main.py`:
-
-```python
-import sentry_sdk
-from sentry_sdk.integrations.fastapi import FastApiIntegration
-
-sentry_sdk.init(dsn=settings.sentry_dsn, integrations=[FastApiIntegration()])
-```
-
-This is a Phase 10 enhancement; not included in Phase 9. For Phase 9, rely on Vercel's built-in
-observability + LangSmith for error visibility.
+2. Sentry is **not built in**: `Settings` has no Sentry option and `sentry-sdk` is not a dependency,
+   so adopting it is a code change (new dependency, initialization in `src/main.py`) that needs
+   review against the privacy contract in [../telemetry/privacy-and-cardinality.md](../telemetry/privacy-and-cardinality.md).
+   Today, rely on Cloud Run metrics, Cloud Logging, the Google Cloud telemetry above and LangSmith
+   for error visibility.
 
 ### Key error signals to alert on
 
@@ -183,15 +166,14 @@ observability + LangSmith for error visibility.
 
 Composer's rate limiter is **Postgres-backed** (`rate_limit_buckets` table, `PostgresRateLimiter` —
 ADR-0033/P1-4), an atomic token-bucket per `(route, client)` pair. It is correct across every
-backend instance — Cloud Run's multi-instance scaling, multiple Vercel function instances, whatever
-the deployment shape — since bucket state lives in the shared database, not per-process memory.
+backend instance (Cloud Run's multi-instance scaling, or any other deployment shape) since bucket state lives in the shared database, not per-process memory.
 
 **Implications for observability:**
 
 - There is one source of truth for rate-limit state: query `rate_limit_buckets` directly if you need
   to inspect a specific caller's remaining tokens.
-- A rate-limit hit (HTTP 429) is logged as a warning: `Rate limit exceeded: <endpoint> for <user-id or IP>`.
-- Filter backend logs for `429` or `Rate limit exceeded` to detect sustained rate-limit pressure.
+- A rate-limit hit returns HTTP 429 with a `Retry-After` header and the detail `Rate limit exceeded. Retry after N seconds.`; the application does not write a separate log line for it.
+- Filter backend access logs for `jsonPayload.event="http.access" AND jsonPayload.status_code=429` to detect sustained rate-limit pressure.
 - Because state is shared (not per-instance), the configured limit is the *actual* effective limit
   per caller — no multiplication by instance count, and no under-counting from cold starts resetting
   in-memory state.
@@ -206,9 +188,17 @@ the deployment shape — since bucket state lives in the shared database, not pe
 | `POST /auth/refresh` | 30/min | `RATE_LIMIT_REFRESH_PER_MINUTE` |
 | `POST /executions/{id}/resume` | 60/min | `RATE_LIMIT_RESUME_PER_MINUTE` |
 | `POST /mcp-servers/{id}/test` | 10/min | `RATE_LIMIT_MCP_TEST_PER_MINUTE` |
+| `POST /api/run/{slug}` (external invoke) | 60/min | `RATE_LIMIT_API_RUN_PER_MINUTE` |
+| Change password | 10/min | `RATE_LIMIT_CHANGE_PASSWORD_PER_MINUTE` |
+| Forgot password | 5/min | `RATE_LIMIT_FORGOT_PASSWORD_PER_MINUTE` |
+| Emailed approve/reject links | 20/min | `RATE_LIMIT_APPROVAL_EMAIL_PER_MINUTE` |
+| Expression test | 30/min | `RATE_LIMIT_EXPRESSION_TEST_PER_MINUTE` |
+| Google Picker token | 10/min | `RATE_LIMIT_PICKER_TOKEN_PER_MINUTE` |
+| User search | 30/min | `RATE_LIMIT_USERS_SEARCH_PER_MINUTE` |
+| Builder | 20/min | `RATE_LIMIT_BUILDER_PER_MINUTE` |
 
 These are `Settings` fields read from env vars at startup. To adjust limits without a code change,
-update the env var on the backend host and redeploy/restart.
+update the env var on the backend (a new Cloud Run revision picks it up).
 
 ---
 
@@ -218,13 +208,13 @@ Run through this checklist in the 48 hours after cutover from OAB to Composer.
 
 ### Immediately after cutover (hour 0–2)
 
-- [ ] `GET /health` returns 200 from the production URL.
+- [ ] `GET /health` returns 200 and `GET /ready` returns 200 (`database: ready`, `schema: current`, `runtime: ready`) from the production URL.
 - [ ] At least one test execution completes successfully end-to-end (POST /executions → WebSocket
   events → `completed` status).
 - [ ] LangSmith shows traces from the production project (at least one run visible).
 - [ ] LLM keys are active: attempt a single-agent workflow with the Anthropic provider; confirm no
   auth errors in LangSmith.
-- [ ] Vercel logs show no startup errors or repeated panics.
+- [ ] Cloud Run logs for `composer-backend` show no startup errors or repeated crashes.
 - [ ] Admin user can log in and access `GET /admin/llm-keys`.
 
 ### First 24 hours
@@ -233,7 +223,7 @@ Run through this checklist in the 48 hours after cutover from OAB to Composer.
   their workflows appear).
 - [ ] No unexpected spike in 5xx responses (< 1% target).
 - [ ] No `mcp_oauth_tokens` decryption errors reported by users (MCP connections working).
-- [ ] Rate limits not triggering for normal usage patterns (check Vercel logs for 429s).
+- [ ] Rate limits not triggering for normal usage patterns (filter Cloud Run access logs for status 429).
 - [ ] Neon connection count not approaching the database's max_connections limit (check Neon console
   → Monitoring → Connections).
 
@@ -243,7 +233,7 @@ Run through this checklist in the 48 hours after cutover from OAB to Composer.
 - [ ] Any user-reported "I can't see my workflows" issues resolved via reconcile (see
   [admin-operations.md §6](admin-operations.md)).
 - [ ] LangSmith error rate < 5% of traces.
-- [ ] WebSocket connections stable (check Vercel logs for websocket close code 1011 = internal
+- [ ] WebSocket connections stable (check Cloud Run logs for websocket close code 1011 = internal
   error).
 - [ ] PITR restore window confirmed in the database provider console against the deployment's approved recovery policy.
 - [ ] LLM key rotation scheduled: set a calendar reminder for the next rotation cycle (e.g., 90
@@ -251,7 +241,7 @@ Run through this checklist in the 48 hours after cutover from OAB to Composer.
 
 ### Ongoing monitoring rhythm
 
-- **Daily:** Vercel error rate dashboard — confirm 5xx rate < 1%.
+- **Daily:** Cloud Run metrics (5xx rate) — confirm < 1%.
 - **Weekly:** LangSmith error runs — review and triage any recurring failure patterns.
 - **Monthly:** LLM API key rotation across all providers (see [llm-keys.md §5](llm-keys.md)).
 - **Quarterly:** Neon PITR restoration drill — restore a snapshot to a test branch; confirm data
@@ -261,7 +251,8 @@ Run through this checklist in the 48 hours after cutover from OAB to Composer.
 
 ## Cross-references
 
-- [vercel-setup.md](vercel-setup.md) — Vercel project setup, log drain configuration point
+- [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md) — Cloud Run logs, revisions and env vars
+- [vercel-setup.md](vercel-setup.md) — alternate Vercel frontend setup, log drain configuration point
 - [postgres-setup.md](postgres-setup.md) — Neon console, PITR, connection monitoring
 - [llm-keys.md](llm-keys.md) — LangSmith key management; key rotation
 - [admin-operations.md](admin-operations.md) — reconciliation, user triage

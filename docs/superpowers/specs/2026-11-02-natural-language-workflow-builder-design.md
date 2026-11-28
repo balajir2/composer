@@ -1,5 +1,7 @@
 # Design: Natural-language workflow builder (Builder agent)
 
+> **Status (2026-11-28):** Implemented. The natural-language builder (`src/builder/`) merged 2026-11-03; the "in design" status below is out of date.
+
 **Date:** 2026-11-02
 **Status:** In design — pre-implementation. Awaiting user review before planning.
 **Origin:** User request — "describe a flow in English and an AI agent creates the flow, asks for

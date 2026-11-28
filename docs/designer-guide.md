@@ -7,7 +7,7 @@ Everything you need to build workflows on the canvas. If this is your first time
 - [Concepts](#concepts) — Workflows, executions, runs, drafts
 - [The canvas](#the-canvas) — Editing nodes, drawing edges, the property panel
 - [Variables and references](#variables-and-references) — `{{name}}` substitution and the eval scope
-- [Node reference](#node-reference) — All 25 node types
+- [Node reference](#node-reference) — All 26 node types
 - [Templates](#templates) — The 21 reference workflows and what each demonstrates
 - [Publishing workflows](#publishing-workflows) — External invoke API
 - [Document uploads](#document-uploads) — PDF / DOCX / Markdown / TXT inputs
@@ -118,7 +118,7 @@ What's *not* available: `import`, `eval`, `exec`, list comprehensions, dict lite
 
 ## Node reference
 
-The twenty-five node types, grouped by what they do.
+The twenty-six node types, grouped by what they do.
 
 ### Flow control
 
@@ -140,6 +140,17 @@ When the user submits a JSON object as input, the Start executor **spreads its k
 
 Terminates the workflow. The current `lastOutput` becomes `WorkflowExecution.output`. Multiple ends are allowed (e.g. one per branch).
 
+An End must have exactly one incoming connection from a runnable step, with one exception: several exits of if/else, approval, while or decision steps that can never fire together may share one End. If an End can be reached by parallel paths (an earlier step fans out to several steps), it would run more than once, so it is refused: give each parallel path its own End, or merge the paths with a [`join`](#join) first.
+
+#### `join`
+
+Brings parallel paths back together. Any number of incoming connections, exactly one outgoing connection. It has no settings and does no work of its own; what matters is when it runs.
+
+- **Fed by parallel paths:** it waits for every path and then runs once, so the steps after it run once too, even when the paths have different lengths.
+- **Merging alternatives** (the exits of an if/else meeting again, or a loop coming back): it does not wait. It just passes through whichever path was taken.
+
+If a Join cannot wait correctly, the canvas still saves but shows a warning, and the workflow will not run, publish or resume until it is fixed. See [Parallel paths and the Join](#parallel-paths-and-the-join) for the three Join warnings (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`) and how to fix each.
+
 #### `if-else`
 
 Two outgoing handles: `true` / `false`. Routes based on the **Condition** field — a simpleeval boolean expression.
@@ -158,11 +169,11 @@ Body branch should chain back to the while node to loop. Exit branch fires once 
 
 #### `user-approval`
 
-Two outgoing handles: `approved` / `rejected`. Pauses execution until a reviewer responds via the runs page. The execution status flips to `waiting_approval` and a row goes into the `approvals` table. Use **Approval message** to tell the reviewer what they're approving.
+Two outgoing handles: `approved` / `rejected`. **Connect both.** The canvas saves with one missing (it shows an amber badge: `User approval step "..." has no "rejected" path`), but the workflow will not run, publish or resume until the `rejected` handle leads somewhere, even if that is just an End. Pauses execution until a reviewer responds via the runs page. The execution status flips to `waiting_approval` and a row goes into the `approvals` table. Use **Approval message** to tell the reviewer what they're approving.
 
 The reviewer's note (if any) is available downstream as `{{node_results.<id>.output.note}}`.
 
-Set **Approver email** (`approverEmail`) and, optionally, **Approver CC** (`approverCc`) — both support `{{variable}}` substitution — to also notify the reviewer by email the moment the node pauses. The email contains two signed one-click links, Approve and Reject; clicking either resolves the decision directly, with no Composer login required, so an external reviewer with no account can still act. Each emailed link is valid for 72 hours by default (`approval_link_ttl_hours`); after it expires, the in-app Approve/Reject controls on the runs page still work exactly as before — the emailed link is a convenience shortcut, not the only way to decide. Approval expiration is disabled by default (`approval_wait_timeout_hours=0`), so a durable thread may wait for months subject to retention and explicit deletion. Operators can opt the whole deployment into a positive timeout; waiting itself consumes no worker compute because state is checkpointed in Postgres.
+Set **Approver email** (`approverEmail`) and, optionally, **Approver CC** (`approverCc`) — both support `{{variable}}` substitution — to also notify the reviewer by email the moment the node pauses. The email contains two signed one-click links, Approve and Reject; clicking either resolves the decision directly, with no Composer login required, so an external reviewer with no account can still act. Each emailed link is valid for 72 hours by default (`approval_link_ttl_hours`); after it expires, the in-app Approve/Reject controls on the runs page still work exactly as before — the emailed link is a convenience shortcut, not the only way to decide. If the workflow was edited while the run waited and can no longer run (for example a branch was disconnected), neither the in-app button nor the emailed link records a decision: the in-app call answers with the problem, and the link shows "Workflow can't continue yet". The run stays paused, so fix the workflow and decide again. Approval expiration is disabled by default (`approval_wait_timeout_hours=0`), so a durable thread may wait for months subject to retention and explicit deletion. Operators can opt the whole deployment into a positive timeout; waiting itself consumes no worker compute because state is checkpointed in Postgres.
 
 Optionally set **Attachment path** (`attachmentPath`), substituted from workflow state — typically `{{lastOutput}}` from an upstream `file-write` node — to attach that file to the approval email. The path is bounded to a server-side directory (`approval_attachment_root`, default `/tmp/composer-attachments`) and size cap (`approval_attachment_max_bytes`, default 10 MiB); a path outside that root, a missing file, an oversized file, or any other read failure is silently skipped and the email still sends without the attachment.
 

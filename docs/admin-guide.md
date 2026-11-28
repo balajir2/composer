@@ -22,7 +22,7 @@ Becoming admin is **not** self-serve — there's no UI to promote yourself. Run 
 
 ## The admin console
 
-Path: `/admin`. The sidebar exposes five sections.
+Path: `/admin`. The sidebar shows a Dashboard (counts of users, workflows, production workflows and recent executions) and these sections: Users, MCP servers, Built-in tools, LLM keys, LLM models and Workflows. Deployment settings has no page of its own; see [Built-in tools](#built-in-tools) and [Deployment settings](#deployment-settings).
 
 ### Users
 
@@ -31,8 +31,10 @@ Path: `/admin/users`.
 Lists every registered user. Click a row to:
 
 - Toggle role between `admin` and `member`. The change is immediate; the user sees their next page load reflect new permissions.
-- Deactivate (soft-delete) a user. Sets `isActive=false`; the user can no longer sign in but their workflows + executions stay in place. To restore, flip the flag again.
+- Deactivate (soft-delete) a user. Sets `isActive=false`; the user can no longer sign in but their workflows + executions stay in place. To restore, click **Reactivate**.
 - **Reset password**: issues the user a temporary password and sets `mustChangePassword=true`, so their next login forces them to pick a new one. Use this for a locked-out user who can't receive email, or as a break-glass option. Most users can now self-serve via **Forgot password?** on the login page — no admin action needed unless email delivery is down or the account has no verified inbox.
+
+There is also an API to revoke one of a user's API keys (`POST /admin/users/{id}/api-keys/{keyId}/revoke`); see [api-reference.md](api-reference.md#admin-other).
 
 ### LLM models
 
@@ -55,17 +57,21 @@ The auto-disable on `unavailable` is what closes the gap where (e.g.) Google ret
 
 **Disable / Delete** are also per-row actions. Disable hides the model from designers; Delete removes the row.
 
+**Build with AI models**: the same page has a Build-with-AI card (`/admin/builder-models`) where you pick the models designers may use in the builder chat and which one is the default. Designers can only choose from this list.
+
 ### LLM keys
 
 Path: `/admin/llm-keys`.
 
 Where the actual API keys live (encrypted, source of truth).
 
-**Add or rotate a key**: open the row for the provider (Anthropic / OpenAI / Google / Groq / Tavily / Firecrawl / Serper / Browserless / LangSmith / Gamma) → paste the new value → save. The key is AES-256-GCM-encrypted; only the first 6 chars are shown afterwards.
+**Add or rotate a key**: open the row for the provider (Anthropic / OpenAI / Google / Groq / DeepSeek / Qwen / Tavily / Firecrawl / Serper / Browserless / LangSmith / Gamma / Resend / TypeSafe) → paste the new value → save. The key is AES-256-GCM-encrypted; only the first 6 chars are shown afterwards.
 
 **Test connection**: every row has a Test button that issues a minimal authenticated call to the provider (e.g. 1-token completion for LLMs, list-models for tools). Confirms the key works without you having to construct a curl by hand.
 
 **Sync to runtime**: the FastAPI app reads keys from Postgres on startup, but if you want them in the runtime's env vars too (some hosts, some integrations), the `composer keys sync --target vercel` CLI pushes the current Postgres values to Vercel env vars. See [`operations/llm-keys.md`](operations/llm-keys.md).
+
+**Arcade is not managed here.** `ARCADE_API_KEY` is not one of the providers the keys page accepts. Set it as a deployment environment variable in the backend service (Cloud Run env vars or your `.env`); the `arcade` node and the Arcade template fail with "ARCADE_API_KEY not configured" until it is set.
 
 **Not shown here — the `jira` and `confluence` nodes' per-node API tokens**: neither node type uses a centrally-managed key like the ones above. Their `domain`/`email`/`apiToken` fields live directly on the node and are entered per-workflow by the designer. The token is still AES-256-GCM-encrypted at rest and redacted (to a fixed `••••••••` marker) in every API response — it's just a separate storage path (inline in the workflow's `nodes` JSON) rather than the `LlmApiKey` table this page manages, so it has no row here and no "first 6 chars" prefix display.
 
@@ -77,16 +83,22 @@ Lists every MCP server registered in the system (across all users). The admin's 
 
 The shared-token fallback (per ADR-0008): when User B uses a shared MCP server but doesn't have their own OAuth token, the server falls back to the original registrant's token. This is what makes an org-wide, admin-blessed Highspot MCP server practical — admin registers + authorises once, every designer benefits.
 
+### Built-in tools
+
+Path: `/admin/tools`.
+
+Lists the built-in tool providers and registered MCP tools, with a test-connection button per tool and an enable/disable toggle for built-in tools (stored as a deployment setting, below).
+
 ### Deployment settings
 
-Path: `/admin/deployment-settings`.
+API only (`/admin/deployment-settings`); the Built-in tools page is the UI for the `tool.<name>.enabled` keys.
 
 Per-deployment toggles stored as plain strings in `deployment_settings`. Currently used for:
 
 - `tool.<name>.enabled` — admin can disable a built-in tool provider system-wide (e.g. block Browserless if your security team won't approve it)
 - Future: feature flags, staged rollouts
 
-Each row is a key + value text box; the meaning is documented inline. Adding a new setting is a backend change (see `src/api/admin_deployment_settings.py`).
+Each setting is a key + value string. Adding a new setting is a backend change (see `src/api/admin_deployment_settings.py`).
 
 ### Workflows
 
@@ -98,6 +110,10 @@ Global feed of every workflow on the system. Useful for:
 - Reassigning ownership when an employee leaves — click a row → Reassign → enter the new owner's email
 - Setting `isPublic` / `isProduction` on someone else's workflow (e.g. publish a workflow they authored)
 - **Managing access** — click a row → Manage access to grant or revoke a shared *assignment* on any workflow, same dialog a workflow owner sees from their own Settings page. This is where an admin gets visibility into (and control over) who a workflow has been shared with, separate from who owns it. Any member (not just admins) can look up people to share with via `GET /users/search` (rate-limited, 30/min/user) from their own workflow's "Manage access" panel — admins aren't required to broker every share.
+
+### Failed runs
+
+The run detail page shows admins an **Administrator diagnostics** panel (thread ID, delivery attempts, failure code, lease) that the person who ran it does not see. A run that fails on resume with `checkpoint_incompatible` was paused, then edited so a Join waits for different paths; it cannot continue and the runner should start a new run. `checkpoint_sync_failed` means the saved state could not be read at the start of a resume. The saved checkpoint is intact, but the run is marked failed and cannot be resumed again (resume accepts only `waiting_approval` runs): fix database reachability and have the user start a new run; escalate repeats. All codes: [api-reference.md](api-reference.md#executions).
 
 ## Common admin tasks
 

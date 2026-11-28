@@ -1,5 +1,7 @@
 # Decision Node Implementation Plan
 
+> **Status (2026-11-28):** Shipped 2026-09-23; `src/executors/decision.py` is in the codebase and live in production.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a new "Decision" palette node that branches on an LLM (or TypeSafe/Jev) judgment call instead of a deterministic formula, with TypeSafe reachable only from this node and given full admin-catalog parity with the four existing LLM providers.

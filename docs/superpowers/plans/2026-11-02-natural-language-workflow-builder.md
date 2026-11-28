@@ -1,5 +1,7 @@
 # Natural-Language Workflow Builder — Implementation Plan
 
+> **Status (2026-11-28):** Shipped. The natural-language builder (`src/builder/`) merged to `main` on 2026-11-03 (`780bb1c`); later work is in PRs #18, #21, #26 and #53.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a chat panel inside the designer that turns an English description into a valid, runnable Composer workflow — planning first, building in stages with confirmations, prompting for credentials via existing setup flows, and diagnosing failed runs with an approve-before-apply patch.

@@ -1,5 +1,7 @@
 # Download PDF Node Implementation Plan
 
+> **Status (2026-11-28):** Shipped 2026-07-20 (commits `6a2a4d2` to `c0fa78a`); `src/executors/download_pdf.py` is in the codebase.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A new `download-pdf` node type that renders HTML or Markdown content to a PDF file and writes it via a storage provider — the PDF-producing counterpart to `file-write`, as its own dedicated node type rather than a buried format option.

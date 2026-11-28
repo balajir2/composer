@@ -1,5 +1,7 @@
 # Documentation quality audit — 2026-11-20
 
+> **Status (2026-11-28):** Superseded by [documentation-audit-2026-11-28.md](documentation-audit-2026-11-28.md). This is the 2026-11-20 record, kept as history; it predates the Prisma removal and phase 7.
+
 ## Outcome
 
 Composer's active documentation was reviewed against the current repository and corrected where claims had drifted. This is a repository-accuracy audit, not a legal opinion, production-control attestation, penetration test, or independent compliance assessment.

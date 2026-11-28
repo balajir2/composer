@@ -1,5 +1,7 @@
 # SQLAlchemy Migration Phase 7 — Cleanup — Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #58 (merged 2026-11-28): Alembic `0006_drop_legacy_tables`, legacy checkpoint bridge and deploy guard removed. The migration is complete.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Finish the Prisma → SQLAlchemy migration. One Alembic revision, `0006_drop_legacy_tables`, drops the two old LangGraph checkpoint tables (`langgraph_checkpoints`, `langgraph_checkpoint_writes`) and Prisma's ledger (`_prisma_migrations`). The code that only existed to bridge the old tables goes with them: `LegacyCheckpointSaver`, the copy tool, the deploy guard, copy-on-resume (`bring_forward`), the legacy models and repo functions, the guard step in the deploy workflow, and the test helpers and tests that seed the old tables.

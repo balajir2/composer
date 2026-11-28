@@ -2,6 +2,8 @@
 
 > **Point-in-time record, not current-state documentation.** Findings and line references describe commit `ac584ab`. Several execution-correctness findings were subsequently remediated. Re-verify every item against `main`; see [documentation-audit-2026-11-20.md](documentation-audit-2026-11-20.md) for the current documentation review and `CHANGELOG.md` for shipped fixes.
 
+> **Status (2026-11-28):** Historical. Prisma was removed (ADR-0035/0037; Alembic is the only migration tool, production at `0006`), so Prisma schema paths, `prisma migrate deploy` and the `langgraph_checkpoints` / `langgraph_checkpoint_writes` tables named below no longer exist; checkpoints live in the official LangGraph saver tables. The deploy workflow now runs `alembic upgrade head`. Durable execution is in place (ADR-0033, ADR-0034).
+
 **Audit date:** 2026-11-17
 **Audited commit:** `ac584ab` (branch `main`)
 **Scope:** backend application logic (auth, authorization, execution engine, durable-execution path, node executors, API surface), deploy configuration, and product-level missing functionality.

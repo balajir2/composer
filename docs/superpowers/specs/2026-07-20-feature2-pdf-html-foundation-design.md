@@ -1,5 +1,7 @@
 # Design: Feature 2 Foundation — Raw HTML file-write format + `download-pdf` node
 
+> **Status (2026-11-28):** Implemented 2026-07-20 (File Write HTML format and the Download PDF node); the "plan not yet written" status below is out of date.
+
 **Date:** 2026-07-20
 **Status:** Approved (design phase) — implementation plan not yet written
 **Origin:** a customer's "Jira-Driven Weekly Tracking & Executive Project Reporting" BRD, Feature 2

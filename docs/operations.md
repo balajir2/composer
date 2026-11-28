@@ -12,7 +12,7 @@ The single comprehensive checklist for going live, in order:
 
 The component-specific runbooks the deployment checklist depends on:
 
-1. **[`operations/postgres-setup.md`](operations/postgres-setup.md)** — Provision Neon, set `DATABASE_URL`, run `alembic upgrade head`.
+1. **[`operations/postgres-setup.md`](operations/postgres-setup.md)** — Provision Neon, set `DATABASE_URL`, run `alembic upgrade head` (Alembic is the only migration tool; use the direct, non-pooler host).
 2. **[`operations/llm-keys.md`](operations/llm-keys.md)** — Set LLM API keys in Postgres (the source of truth) and sync to your runtime env vars.
 3. **[`operations/gcp-cloud-run-setup.md`](operations/gcp-cloud-run-setup.md)** — End-to-end Cloud Run deployment: Dockerfiles, secrets, bootstrap script, GitHub Actions CI/CD, custom-domain mapping. The recommended path.
 4. **[`operations/vercel-setup.md`](operations/vercel-setup.md)** — Alternate path: Vercel for the frontend + a separate long-lived backend host.
@@ -47,7 +47,8 @@ A completed deployment passes all of these smoke tests:
 | MCP servers + OAuth tokens | Postgres `mcp_servers` + `mcp_oauth_tokens` (encrypted) | — |
 | LLM model catalog | Postgres `llm_models` | Designer's model dropdown |
 | Deployment settings | Postgres `deployment_settings` | Read by backend per-request |
-| Execution checkpoints | Postgres `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` | — |
+| Execution checkpoints | Postgres saver tables `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` (official LangGraph saver; created by Alembic `0004_langgraph_saver_tables`) | — |
+| Execution attempts | Postgres `execution_attempts` (one row per processing attempt: lease, result, failure code; Alembic `0005_execution_attempts`) | — |
 | Execution status + queueing | Postgres `workflow_executions` (`status='queued'` row + lease) | Google Cloud Tasks task (OIDC push to `POST /internal/claim-and-run`) |
 | Execution events (node started/completed, etc.) | Postgres `execution_events` (sequence-numbered) | `GET /executions/{id}/ws` replays from a reconnect cursor, then subscribes live via Postgres `LISTEN`/`NOTIFY` |
 | Rate-limit buckets | Postgres `rate_limit_buckets` | — (correct across all Cloud Run instances) |

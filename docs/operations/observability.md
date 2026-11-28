@@ -12,7 +12,7 @@ Composer's observability fits the standard three-pillar model:
 
 | Pillar | What it answers | Where it lives |
 |---|---|---|
-| **Logs** | What happened, in human-readable detail | Backend/frontend host logs and Postgres service logs |
+| **Logs** | What happened, as structured JSON events and exception metadata | Cloud Run / Cloud Logging for backend and frontend, and Postgres service logs |
 | **Metrics** | How much, how fast, how often | Host metrics and operator-defined DB/log-derived measurements |
 | **Traces** | What did a single workflow execution actually do | LangSmith (when enabled) |
 
@@ -22,38 +22,37 @@ The pillars complement each other. Most investigations start with metrics ("what
 
 ### Backend logs
 
-Composer uses Python's `logging` module. The application does not install a universal JSON formatter or guarantee the enrichment fields below on every record; configure structured formatting and request correlation at the deployment layer if your operations standard requires them. Common application context includes:
+Composer writes one JSON object per line to stdout (`src/telemetry/logging.py`; Cloud Run ships it to Cloud Logging). Log lines are deliberately sparse and privacy-preserving: free-text messages are **not** included, so you cannot grep for the English text of a log call. Every line carries:
 
 | Field | Meaning |
 |---|---|
 | `level` | `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
 | `logger` | Module path (e.g., `src.api.executions`) |
-| `timestamp` | ISO-8601 UTC |
-| `message` | Human-readable text |
-| user/execution/workflow identifiers | Present in selected messages, not guaranteed as structured fields on every record |
+| `event` | Present on approved operational events (table below) and on `http.access` lines |
+| `method`, `status_code` | On `http.access` lines (uvicorn access log reduced to these) |
+| `trace_id`, `span_id`, `request_id`, `execution_id`, `attempt_id`, `node_id` | Correlation ids, present when the record was written inside that context |
+| `exception.type`, `exception.chain`, `exception.frames`, `exception.root_frames` | On records that carry an exception: class names and `module:function` frames only, never the exception message or file paths. Lines are capped at 4 KiB; outer frames are dropped first |
 
-Log level is controlled by the `LOG_LEVEL` env var. Production deployments default to `INFO`. `DEBUG` produces request-body logs that may include execution input — only enable temporarily during investigation, not as a permanent setting.
+Log level is controlled by the `LOG_LEVEL` env var (default `INFO`). Raising it to `DEBUG` does not add free text or payloads to the JSON lines, but only enable it temporarily during investigation.
 
-Common log lines and what they mean:
+Because messages are not logged, diagnose by `event`, `exception.*` and the correlation ids, then go to the database (`workflow_executions`, `execution_attempts`, `execution_events`) or LangSmith for detail. In Cloud Logging, filter with `jsonPayload.event="..."` and `jsonPayload.execution_id="<id>"`.
 
-| Pattern | Meaning |
+Operational events (`jsonPayload.event`) and what they mean:
+
+| Event | Meaning |
 |---|---|
-| `Starting Composer v<x.y.z> in production mode` | Backend booted; record the version |
-| `auth: dev-mode fallback ENABLED` | `ENVIRONMENT` isn't set to `production` — dangerous in real deployments |
-| `Execution <id> failed` | Workflow execution raised an exception; details follow with full traceback |
-| `Execution <id> paused at user-approval node` | Interrupt-resume cycle began; expect a `/resume` call later |
-| `execution_sweeper: started (interval=300s, orphan_grace=120s, approval_timeout=0h)` | Local maintenance loop boot with default settings; it handles lease-less orphan attempts and opt-in approval expiration. Cloud Run normally disables this loop and uses `POST /internal/sweep` request logs instead. |
-| `execution_sweeper: disabled (interval_seconds=0)` | The local loop is disabled; expected when Cloud Scheduler drives production maintenance. |
-| `execution_sweeper: scanned N orphaned attempts, F failed, E errored` | Lease-less running attempts older than their current attempt's claim grace were selected. `F` counts successful conditional failures with `failureCode=orphaned_running`; lost races count as scanned but not failed. |
-| `execution_sweeper: scanned N expired leases, F failed, E errored` | Running attempts with expired processing leases were selected. `F` counts successful conditional failures with `failureCode=lease_expired`; a concurrently renewed live lease must survive. This runs through `/internal/sweep` or an explicit full maintenance call, not the local fallback loop. |
-| `execution_sweeper: scanned N approval pauses, F expired, E errored` | Opt-in approval expiration ran; `APPROVAL_WAIT_TIMEOUT_HOURS=0` disables this by default. |
-| `POST /internal/sweep` request / response | Cloud Scheduler's production maintenance endpoint. Inspect `orphaned_running`, `leases_expired`, `approvals_expired`, and `events_deleted`; a `null` component signals failure even when HTTP status is 200. |
-| `internal: sweep_orphaned_running failed` / `internal: sweep_expired_leases failed` | A maintenance component raised; inspect the traceback and corresponding `null` response field. A successful HTTP delivery alone does not prove all sweep components succeeded. |
-| `internal: OIDC verification failed: ...` | A push request to `/internal/claim-and-run` or `/internal/sweep` presented an invalid/wrong-audience OIDC token — check the Cloud Tasks queue's / Cloud Scheduler job's service account matches `CLOUD_TASKS_SERVICE_ACCOUNT` |
-| `cloud_tasks: in-process fallback failed for execution <id>` | `enqueue_execution()`'s dev-mode fallback (no `CLOUD_TASKS_SERVICE_ACCOUNT` configured) crashed running the execution in-process — expected only outside production |
-| `internal: claim_and_run crashed for execution <id> (kind=<kind>)` | The request worker crashed; inspect the traceback and guarded terminal write. An already-resolved execution is preserved. |
-| `MCPClient: tools/list returned <N> tools` | MCP server enumeration succeeded |
-| `MCP base64 blob stripped from response` | Sanitiser fired on an MCP response — usually fine |
+| `startup` / `shutdown` | Backend booted or stopped (the version is in `/health`) |
+| `config.cors_empty` | `COMPOSER_FRONTEND_ORIGINS` is empty in standalone production: every browser cross-origin call will be rejected |
+| `http.access` | One per request: `method` and `status_code` only |
+| `sweeper.started` (`interval_seconds`, `orphan_grace_seconds`, `approval_timeout_hours`) | The local maintenance loop booted. Cloud Run normally disables it (`EXECUTION_SWEEPER_INTERVAL_SECONDS=0`) and uses `POST /internal/sweep` instead |
+| `sweeper.disabled` | The local loop is disabled; expected when Cloud Scheduler drives production maintenance |
+| `sweeper.orphaned` (`count`, `failed_count`, `error_count`) | Lease-less running attempts older than their claim grace were selected; `failed_count` counts successful conditional failures with `failure_code=orphaned_running`; lost races count as scanned but not failed |
+| `sweeper.leases` (`count`, `failed_count`, `error_count`) | Running attempts with expired leases were selected; `failed_count` counts failures with `failure_code=lease_expired`; a concurrently renewed live lease survives. Runs through `/internal/sweep`, not the local fallback loop |
+| `sweeper.approvals` (`count`, `expired_count`, `error_count`) | Opt-in approval expiration ran (`APPROVAL_WAIT_TIMEOUT_HOURS=0` disables it) |
+| `sweeper.events_deleted` (`count`) | `execution_events` rows past retention were deleted |
+| `sweeper.error` | The local loop hit an unexpected error |
+
+Other things you will see are records at `ERROR` with `exception.*` fields (a failed execution, a crashed `claim_and_run`, a failed sweep component) and no event name; read `logger` and `exception.type`. A rejected OIDC token on `/internal/*` is different: it is a `WARNING` record from `logger="src.api.internal"` with no `exception.*` fields (a missing token logs nothing), plus an `http.access` line with `status_code=401` (paths are not logged), so a filter on `ERROR` will not find it. For `POST /internal/sweep`, the HTTP response body, not a log line, is the contract: inspect `orphaned_running`, `leases_expired`, `approvals_expired` and `events_deleted`; a `null` component means it raised, even when the HTTP status is 200. An OIDC rejection on `/internal/*` means the Cloud Tasks queue's or Scheduler job's service account does not match `CLOUD_TASKS_SERVICE_ACCOUNT`.
 
 Sweep summary lines appear only when rows were selected; their absence does not prove maintenance stopped. Check the configured `composer-sweep` job's dispatch history and `/internal/sweep` component results. Failures never enqueue automatic lease replay. An execution's original age is not an abandonment signal: a live lease or fresh resumed `runningSince` protects a healthy attempt.
 
@@ -81,7 +80,7 @@ Cloud Run is the current deployment target; Vercel is an alternate. The selected
 
 ### From the application
 
-Composer doesn't ship its own metrics-exporter today (no Prometheus scrape endpoint). Metrics are derived from logs + DB queries.
+The application has an OpenTelemetry runtime (`src/telemetry/`) that exports to the Cloud Run collector sidecar when `TELEMETRY_ENABLED=true`, and emits only six metrics: `composer.provider.request`, `composer.provider.request.duration` and four `composer.websocket.*` instruments (connection duration, reconnect, replay count, send failure). There is no Prometheus scrape endpoint, and no HTTP, execution-terminal, queue or cost metrics yet (see [telemetry-slos.md](telemetry-slos.md)). Everything else below is derived from logs and DB queries.
 
 | Metric | How to compute it | What good looks like |
 |---|---|---|
@@ -148,11 +147,11 @@ For workflows that fail intermittently, sort by error rate and click into a rece
 A typical investigation flow:
 
 1. **Alarm fires** (metric): "execution success rate < 90% for 30 min"
-2. **Find the affected executions**: `SELECT id, error FROM workflow_executions WHERE status='failed' AND started_at > now() - interval '1 hour' ORDER BY started_at DESC LIMIT 20;`
+2. **Find the affected executions**: `SELECT id, failure_code, error FROM workflow_executions WHERE status='failed' AND started_at > now() - interval '1 hour' ORDER BY started_at DESC LIMIT 20;` (see the failure-code table in [incident-response.md](incident-response.md#a-run-shows-a-failure-code))
 3. **Pattern in the errors?** If yes (e.g., "ChatAnthropicError: 503"), the issue is the LLM provider. Check the provider's status page; if down, comms.
 4. **No clear pattern?** Pick one failed execution. Open its LangSmith trace.
 5. **Trace shows the failure point?** Investigate the specific node — bad config, malformed input, dependency issue.
-6. **Trace doesn't show it?** Drop into backend logs filtered to the execution_id: `grep -F 'execution_id":"<id>"' backend.log`. The full Python traceback will be there.
+6. **Trace doesn't show it?** Drop into backend logs filtered to the execution id (`jsonPayload.execution_id="<id>"` in Cloud Logging). Records for that run carry `exception.type`, `exception.chain` and `exception.frames`; there is no free-text traceback or message.
 7. **Mitigation** per [incident-response.md](incident-response.md). **Postmortem** afterwards.
 
 ## Common dashboards
@@ -196,7 +195,7 @@ Honest about gaps:
 - **No per-customer cost attribution.** We can't (yet) tell you "Customer X cost $Y in tokens last month" without manual SQL across LangSmith + Composer rows. On the [`../saas/roadmap.md`](../saas/roadmap.md).
 - **No real-time per-execution token counter** during the run. LangSmith shows it after the fact.
 - **No SLO dashboards** that aggregate across plan tiers. The SLA is computed per-deployment via the external monitor; cross-deployment aggregation is manual today.
-- **No vendor-neutral application telemetry pipeline.** There is no OpenTelemetry SDK/exporter, Prometheus endpoint, or built-in trace/metric backend. Host telemetry and optional LangSmith tracing must not be described as complete application observability.
+- **Limited application telemetry.** The OpenTelemetry runtime and collector sidecar exist, but only provider-request and WebSocket metrics are emitted, plus sampled traces. There is no HTTP, queue, terminal-execution or cost metric and no Prometheus endpoint. Host telemetry, those signals and optional LangSmith tracing together must not be described as complete application observability.
 - **No immutable administrator audit ledger.** Execution events and business rows are useful operational evidence, but administrative changes are not all recorded in an append-only, exportable audit table.
 
 ## Adjacent docs
@@ -208,4 +207,4 @@ Honest about gaps:
 
 ## Telemetry contract roadmap
 
-The [signal catalog](../telemetry/signal-catalog.md) and [privacy and cardinality contract](../telemetry/privacy-and-cardinality.md) specify future vendor-neutral instrumentation and baseline query definitions. These instruments, distributed correlation and centralized redaction are not implemented yet. Existing host/log-derived measurements and optional LangSmith tracing remain the current capabilities; LangSmith may capture sensitive payloads and requires appropriate destination controls. Operational telemetry, durable audit and privileged recovery remain separate systems.
+The [signal catalog](../telemetry/signal-catalog.md) and [privacy and cardinality contract](../telemetry/privacy-and-cardinality.md) specify the vendor-neutral instrumentation and baseline query definitions. Log redaction, correlation ids and the provider/WebSocket instruments are implemented; the remaining catalogued instruments are not emitted yet (see [telemetry-slos.md](telemetry-slos.md#current-measurement-limits)). Host/log-derived measurements, the implemented telemetry and optional LangSmith tracing are the current capabilities; LangSmith may capture sensitive payloads and requires appropriate destination controls. Operational telemetry, durable audit and privileged recovery remain separate systems.

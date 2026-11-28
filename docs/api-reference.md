@@ -16,21 +16,27 @@ Admin-only routes additionally require `User.role = 'admin'` on the caller.
 
 ## Rate limits
 
-In-memory token bucket per route key + client. Defaults:
+Token bucket per route key + client, stored in Postgres (`rate_limit_buckets`, `src/security/rate_limit_pg.py`) so the limit holds across every Cloud Run instance (ADR-0033). Each limit is a setting with the env-var form `RATE_LIMIT_<NAME>_PER_MINUTE`. Defaults:
 
-| Route | Limit | Bucket key |
+| Route | Default limit (setting) | Bucket key |
 |---|---|---|
-| `POST /auth/login` | configured (`rate_limit_login_per_minute`) | client IP |
-| `POST /auth/register` | configured (`rate_limit_register_per_minute`) | client IP |
-| `POST /auth/refresh` | configured (`rate_limit_refresh_per_minute`) | client IP |
+| `POST /auth/login` | 10 / min (`rate_limit_login_per_minute`) | client IP |
+| `POST /auth/register` | 5 / min (`rate_limit_register_per_minute`) | client IP |
+| `POST /auth/refresh` | 30 / min (`rate_limit_refresh_per_minute`) | client IP |
+| `POST /auth/change-password` | 10 / min (`rate_limit_change_password_per_minute`) | client IP |
 | `POST /auth/forgot-password` | 5 / min (`rate_limit_forgot_password_per_minute`) | client IP |
+| `POST /executions` | 30 / min (`rate_limit_executions_per_minute`) | user_id |
+| `POST /executions/{id}/resume` | 60 / min (`rate_limit_resume_per_minute`) | user_id |
+| `POST /api/run/{slug}` | 60 / min (`rate_limit_api_run_per_minute`) | API key |
+| `POST /builder/{workflow_id}/message` | 20 / min (`rate_limit_builder_per_minute`) | user_id |
+| `POST /expressions/evaluate-transform`, `POST /expressions/evaluate-data-transform` | 30 / min, shared (`rate_limit_expression_test_per_minute`) | user_id |
+| `POST /mcp-servers/{id}/test-connection` | 10 / min (`rate_limit_mcp_test_per_minute`) | user_id |
 | `GET /users/search` | 30 / min (`rate_limit_users_search_per_minute`) | user_id |
-| `POST /api/run/{slug}` | configured (`rate_limit_api_run_per_minute`) | API key |
 | `POST /uploads/extract-text` | 20 / min | user_id |
 | `GET /approvals/email/{token}` | 20 / min (`rate_limit_approval_email_per_minute`) | client IP |
 | `POST /cloud-storage/connections/{id}/picker-token` | 10 / min (`rate_limit_picker_token_per_minute`) | user_id |
 
-429s carry a `Retry-After` header.
+429s carry a `Retry-After` header (whole seconds, rounded up plus one). If the bucket row is locked for more than 2 s the request is denied with HTTP 429 and `Retry-After: 2`, and no token is consumed.
 
 ## Workflows
 
@@ -52,7 +58,18 @@ DELETE /workflows/{id}/assignments/{userId}              revoke access (owner or
 
 The `nodes` and `edges` arrays are validated against the discriminated union of node types defined in `src/engine/workflow.py`. Validation errors come back as `422` with FastAPI's standard `{detail: [{loc, msg, type}, ...]}` shape.
 
-**Warn on save, refuse to run.** A conditional node (`if-else`, `while`, `user-approval`, `decision`) with an unconnected required branch still saves. `POST /workflows`, `PUT /workflows/{id}` and `GET /workflows/{id}` return `warnings: [{code: "missing_branch", nodeId, branch, message}]` (empty when complete; list responses omit it). A Join that cannot wait correctly for its parallel paths is reported the same way, with `code` `join_mixed_inputs` or `join_lane_escapes` (`nodeId` is the Join) or `join_collision` (`nodeId` is the step two parallel paths reach); these save, and are refused on run, publish and resume exactly like a missing branch. On a published workflow the same array also carries `{code: "unknown_variable", nodeId, branch: null, message}` for each `{{variable}}` no Start input or step defines: it saves and runs (the placeholder stays literal text), but publishing it fresh would be refused. Starting an execution (`POST /executions`), `POST /api/run/{slug}`, publishing (`PUT` with `isProduction: true`, or `PATCH /workflows/{id}/admin-flags`) are refused with `422 {detail: "<message(s)>"}` before any execution row exists. The Drive file-trigger poller skips such a workflow and leaves its files untouched.
+**Warn on save, refuse to run.** A conditional node (`if-else`, `while`, `user-approval`, `decision`) with an unconnected required branch still saves. `POST /workflows`, `PUT /workflows/{id}` and `GET /workflows/{id}` return `warnings: [{code: "missing_branch", nodeId, branch, message}]` (empty when complete; list responses omit it). A Join that cannot wait correctly for its parallel paths is reported the same way, with `code` `join_mixed_inputs` or `join_lane_escapes` (`nodeId` is the Join) or `join_collision` (`nodeId` is the step two parallel paths reach); these save, and are refused on run, publish and resume exactly like a missing branch. On a published workflow the same array also carries `{code: "unknown_variable", nodeId, branch: null, message}` for each `{{variable}}` no Start input or step defines: it saves and runs (the placeholder stays literal text), but publishing it fresh would be refused.
+
+**The run gate (422).** These calls refuse an unrunnable canvas with `422 {detail: "<message(s)>"}` (a plain string, one user-facing sentence per problem), and nothing is created or recorded:
+
+| Call | What is refused |
+|---|---|
+| `POST /executions` | The run; no execution row exists afterwards. |
+| `POST /api/run/{slug}` (external invoke) | The invoke; no execution row exists afterwards. |
+| `PUT /workflows/{id}` with `isProduction: true`, and `PATCH /workflows/{id}/admin-flags` (publish / admin promote) | The publish; the workflow keeps its previous state. |
+| `POST /executions/{id}/resume` | The decision. It is refused before it is recorded, so the run stays at `waiting_approval` and you can approve again after fixing the workflow. |
+
+The refusals cover a required branch with no outgoing edge (for example a `user-approval` with no `rejected` path), the three Join problems above, and the structural rules (such as an End reached by parallel paths). For the emailed approval link, the `GET /approvals/email/{token}` click changes nothing and only redirects to the confirmation page; the confirming `POST /approvals/email/{token}/confirm` applies the same check and redirects with `status=unrunnable` instead of recording anything. The Drive file-trigger poller skips such a workflow and leaves its files untouched, and the `composer watch` CLI backs off per workflow after a 422 (doubling, capped at 900 seconds). Publishing additionally returns `422` with a structured `detail` (`{message, problems: [{nodeId, field, placeholder}]}`) when a `{{variable}}` is undeclared.
 
 **Edit conflicts (optional precondition).** `PUT /workflows/{id}` and `POST /builder/{id}/message` accept an optional `expectedUpdatedAt`: the `updatedAt` the client last saw (ISO 8601; the value from any workflow response can be echoed back as is). When it is sent and the workflow has changed since, nothing is written and the response is `409`:
 
@@ -109,6 +126,18 @@ Failed executions expose `failureCode` alongside `error`:
 | `checkpoint_incompatible` | A resume found Join progress saved by the paused run that the workflow, edited since, can no longer carry over (a Join now waits for different paths); the run was not continued. Start a new run. |
 | `checkpoint_sync_failed` | Reading the run's saved state failed at the start of a resume; the run was not restarted and its saved state is untouched. (Before phase 7 it also covered copying state forward from the old checkpoint tables.) |
 
+`GET /executions/{id}/observability` and the attempt list turn each code into a `failureGuidance` sentence for the person who ran it. The text is fixed per code; an unknown or missing code gets the generic "This execution failed. Contact an administrator if the problem continues."
+
+| Code | `failureGuidance` |
+|---|---|
+| `execution_timeout` | The execution timed out. Try again later or contact an administrator. |
+| `execution_error` | The execution failed. Contact an administrator if the problem continues. |
+| `lease_expired` | Processing stopped after its lease expired. Contact an administrator if the problem continues. |
+| `orphaned_running` | Processing stopped unexpectedly. Contact an administrator if the problem continues. |
+| `checkpoint_missing` | Execution state is unavailable. Contact an administrator. |
+| `checkpoint_sync_failed` | Execution state could not be read. Contact an administrator. |
+| `checkpoint_incompatible` | The workflow was changed while this run was paused, so it cannot continue. Start a new run. |
+
 Expired leases become terminal failures. Maintenance never automatically replays the workflow or its external side effects.
 
 The WebSocket emits these event types:
@@ -125,12 +154,13 @@ The WebSocket emits these event types:
 ## Approvals
 
 ```
-GET /approvals/email/{token}
+GET  /approvals/email/{token}
+POST /approvals/email/{token}/confirm
 ```
 
 Public, unauthenticated — no `Authorization` header, no Composer account. The signed token in the path *is* the credential. Set when a `user-approval` node has `approverEmail` (and optionally `approverCc`) configured: the moment the workflow pauses at that node, Composer emails the approver two signed one-click links (Approve / Reject).
 
-Behavior: verifies the token, atomically transitions the execution out of `waiting_approval` (a stale or already-used token is a no-op), resumes the workflow in the background, then redirects (`303`) to `{FRONTEND_URL}/approval-result?status=approved|rejected|invalid`. In-app approval via `POST /executions/{id}/resume` continues to work regardless, as a fallback.
+Behavior: the `GET` (the link in the email) changes nothing, so an email-security scanner that prefetches links cannot decide a run. It verifies the token and that the run is still paused, then redirects (`303`) to `{FRONTEND_URL}/approval-confirm`, or to `{FRONTEND_URL}/approval-result?status=invalid` for a bad, expired or already-used token. The confirm page then calls `POST /approvals/email/{token}/confirm`, which does the work: it verifies the token again, refuses (recording nothing, link still valid) if the workflow was edited while paused into one that cannot run (redirect `status=unrunnable`), atomically transitions the execution out of `waiting_approval` (a stale or already-used token is a no-op), records the `approvals` row, resumes the workflow in the background, and redirects (`303`) to `{FRONTEND_URL}/approval-result?status=approved|rejected|unrunnable|invalid`. Both routes share the `rate_limit_approval_email_per_minute` bucket per client IP. In-app approval via `POST /executions/{id}/resume` continues to work regardless, as a fallback.
 
 Rate-limited (`rate_limit_approval_email_per_minute`, default 20/min/IP) — headroom for a legitimate double-click plus email-security-scanner link prefetching.
 
@@ -210,6 +240,7 @@ Supported: `.txt`, `.md`, `.markdown`, `.rst`, `.log`, `.pdf`, `.docx`. 10 MB ca
 ## Auth
 
 ```
+GET  /auth/me                             current user
 POST /auth/register                       body: {email, password, displayName?}
 POST /auth/login                          body: {email, password}
 POST /auth/refresh                        body: {refreshToken}
@@ -220,9 +251,27 @@ POST /auth/forgot-password                body: {email}                         
 POST /auth/reset-password                 body: {token, newPassword}             (anonymous — token proves identity)
 ```
 
-`/auth/register` and `/auth/login` are only registered when `COMPOSER_DEPLOYMENT_MODE=standalone`. Embedded mode expects the parent IE app to mint JWTs that Composer validates.
+`GET /auth/me` returns the signed-in user (standalone: `id`, `email`, `displayName`, `role`; embedded: `id` and the JWT claims). Every auth route except `/auth/me` and `/auth/sso-exchange` is only registered when `COMPOSER_DEPLOYMENT_MODE=standalone`. Embedded mode expects the parent IE app to mint JWTs that Composer validates.
 
 `/auth/forgot-password` and `/auth/reset-password` are the self-service counterpart to the admin-forced reset (`mustChangePassword` + `/auth/change-password`) — both share the same `password_change` JWT (30-minute TTL). `/auth/forgot-password` is rate-limited (`rate_limit_forgot_password_per_minute`, default 5/min/IP) and always returns `204`, whether or not the email matches an account, so the response never leaks account existence. `/auth/reset-password` accepts only a `password_change` token — access and refresh tokens are rejected with `400`.
+
+## Builder (Build with AI)
+
+```
+GET  /builder/models                       authenticated user — models the user may pick (admin-curated), plus the default
+POST /builder/{workflowId}/message         body: {message, sessionId?, executionId?, model?, expectedUpdatedAt?}
+```
+
+Rate-limited per user. Returns `{sessionId, events, reply, workflow, validationErrors}`. An unknown or expired `sessionId` returns a `session_expired` event and no changes. A `model` outside the admin's allowed list is `400`. `expectedUpdatedAt` behaves as described under [Workflows](#workflows) (`409 workflow_changed`).
+
+## Expression tester
+
+```
+POST /expressions/evaluate-transform        body: {expression, variables?}
+POST /expressions/evaluate-data-transform   body: {operation, collection, expression, itemVar?, initial?, variables?}
+```
+
+Backs the "Test" buttons on the `transform` and `data-transform` panels. Authenticated and rate-limited per user. A bad expression is not an HTTP error: the response is `200 {ok: false, error}`.
 
 ## Users
 
@@ -292,14 +341,23 @@ DELETE /admin/llm-keys/{provider}                       delete
 
 GET    /admin/users
 POST   /admin/users/{id}/role                           body: {role}
-DELETE /admin/users/{id}                                deactivate
+DELETE /admin/users/{id}                                deactivate (soft; workflows and executions stay)
+POST   /admin/users/{id}/reactivate                     undo a deactivation
+POST   /admin/users/{id}/reset-password                 temporary password, returned once; forces a change at next login
+POST   /admin/users/{id}/api-keys/{keyId}/revoke        revoke one of the user's API keys (204)
+
+GET    /admin/builder-models                            Build-with-AI default + allowed models
+PUT    /admin/builder-models                            body: {defaultModel, allowedModels}
 
 GET    /admin/deployment-settings
 GET    /admin/deployment-settings/{key}
 PUT    /admin/deployment-settings/{key}                 body: {value}
 
 GET    /admin/tools                                     built-in + MCP tool catalog
+POST   /admin/tools/{id}/test-connection                tool provider check
 ```
+
+Not part of the public surface: `POST /internal/claim-and-run`, `/internal/sweep` and `/internal/poll-file-triggers` (OIDC-authenticated, called only by Cloud Tasks and Cloud Scheduler), and `DELETE /internal/test-users/me`, a self-service cleanup for e2e accounts that is registered only when `ENVIRONMENT != production`.
 
 ## Health
 

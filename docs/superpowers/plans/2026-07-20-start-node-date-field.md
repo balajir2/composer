@@ -1,5 +1,7 @@
 # Start-node Date/DateTime Field Implementation Plan
 
+> **Status (2026-11-28):** Shipped. The Start-node date field merged 2026-07-20 (`62a4fee`).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add `date` and `datetime` field types to the Start node, rendering a calendar picker in the Designer panel and both runtime input forms, serializing to plain ISO-8601 text.

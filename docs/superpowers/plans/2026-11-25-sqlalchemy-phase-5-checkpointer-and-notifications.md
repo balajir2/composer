@@ -1,5 +1,7 @@
 # SQLAlchemy Migration Phase 5 — Checkpointer and Notifications — Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #54 (merged 2026-11-25; ADR-0036). Its legacy-bridge parts were removed in phase 7 (PR #58).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the custom `PrismaCheckpointSaver` with LangGraph's official `AsyncPostgresSaver` (psycopg 3 pool, tables created by Alembic), move LISTEN/NOTIFY from asyncpg to psycopg, and delete the last Prisma client plumbing (`prisma_lifespan`, `get_db`, `enqueue_execution(db=)`), so that after this phase nothing in `src` imports `prisma`, `asyncpg` or `src.storage`. A run that paused before the cutover still resumes after it, and a rollback never strands a paused run.

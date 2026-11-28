@@ -1,5 +1,7 @@
 # Download PDF Google Drive Write Support Implementation Plan
 
+> **Status (2026-11-28):** Shipped 2026-07-20 (commits `067a661` to `ef98472`); the Download PDF node can write to Google Drive.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add Google Drive as a write-capable destination for the `download-pdf` node, so its PDF output can land somewhere retrievable from the deployed Cloud Run instance (unlike the `local` provider's ephemeral container filesystem).

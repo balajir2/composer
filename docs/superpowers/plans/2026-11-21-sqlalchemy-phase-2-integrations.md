@@ -1,5 +1,7 @@
 # SQLAlchemy Migration Phase 2 — Integrations — Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #29 (merged 2026-11-22). Part of the Prisma to SQLAlchemy migration, which is complete (PR #58).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Move every read and write of `mcp_servers`, `mcp_oauth_tokens`, `mcp_oauth_states` and `cloud_storage_connections` from Prisma to SQLAlchemy repository modules, with no change in behaviour except the deliberate fixes listed below.

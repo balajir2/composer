@@ -57,6 +57,7 @@ Engaged when Customer enables the corresponding tool in a workflow.
 | Serper | Serper.dev | Google-search proxy | Search query Customer's workflow specifies | US | Opt-in |
 | Browserless | Browserless.io | Headless Chrome rendering | URL + DOM operations Customer's workflow specifies | US / EU per Customer's choice | Opt-in |
 | Gamma | Gamma App, Inc. | Slide deck rendering | Outline content the workflow generates | US | Opt-in |
+| Resend | Resend, Inc. | Transactional email (password reset, approval links, `email` node) | Recipient address and message content | Per Resend's data location policy | Opt-in (engaged when an email API key is configured) |
 | Arcade | Arcade, Inc. | External tool execution platform | Tool-call payloads for Arcade tools the workflow uses | US | Opt-in |
 | Jira Cloud | Atlassian, Inc. | Issue tracking (`jira` node) | Issue/comment content + the per-node domain/email/API-token credential the designer configures | Per Customer's Atlassian Cloud site | Opt-in |
 | Confluence Cloud | Atlassian, Inc. | Wiki page operations (`confluence` node) | Page content + the per-node domain/email/API-token credential the designer configures | Per Customer's Atlassian Cloud site | Opt-in |

@@ -1,5 +1,7 @@
 # Design: Jira Extraction + Confluence Node Foundation
 
+> **Status (2026-11-28):** Implemented. The Jira extract operation and the Confluence node shipped 2026-07-19; the "plan not yet written" status below is out of date.
+
 **Date:** 2026-07-19
 **Status:** Approved (design phase) — implementation plan not yet written
 **Origin:** a customer's "Jira-Driven Weekly Tracking & Executive Project Reporting" BRD and its

@@ -1,5 +1,7 @@
 # File-Write HTML Format Implementation Plan
 
+> **Status (2026-11-28):** Shipped 2026-07-20 (`d2385e1`, `7ac4e4a`); the File Write node has a raw HTML format.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a fourth `file-write` format, `html`, that writes content bytes verbatim to a `.html` file — no Markdown parsing, no sanitization, unlike the existing `md`/`docx`/`pdf` formats which all route through a Markdown converter.

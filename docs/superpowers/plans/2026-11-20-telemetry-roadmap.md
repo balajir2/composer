@@ -1,5 +1,7 @@
 # Composer Telemetry and Execution Observability Implementation Plan
 
+> **Status (2026-11-28):** Partly shipped: telemetry foundation (PR #30), staging activation (PR #34), monthly maintenance runbook (PR #31), and durable attempts plus the observability UI (PR #57). Check `CHANGELOG.md` and `docs/operations/` for the current state; this roadmap's persistence assumptions predate the SQLAlchemy move.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give Composer vendor-neutral, privacy-safe operational telemetry, actionable dashboards and alerts, and an owner/admin execution-observability UI without coupling telemetry to the persistence implementation.

@@ -19,7 +19,7 @@ How Composer is built today. This is the document to read before adding a node t
            ▼               ▼               ▼               ▼
    ┌───────────────┐  ┌──────────┐  ┌─────────────┐  ┌────────────────┐
    │  LangGraph    │  │ Postgres │  │ MCP servers │  │  LLM providers │
-   │  executor     │◄─┤ Postgres │  │ (HTTP/SSE)  │  │  (Anthropic /  │
+   │  executor     │◄─┤ (psycopg)│  │ (HTTP/SSE)  │  │  (Anthropic /  │
    │  + executors  │  │          │  │             │  │   OpenAI / …)  │
    └───────────────┘  └──────────┘  └─────────────┘  └────────────────┘
 ```
@@ -27,7 +27,7 @@ How Composer is built today. This is the document to read before adding a node t
 - Frontend authenticates the user via NextAuth (Azure AD or username/password). Every API call carries a Composer JWT (HS256) the backend mints from the auth provider's claims.
 - API routes are FastAPI `APIRouter`s. Each major surface (workflows, executions, MCP, admin, uploads, run) lives in its own module under [`src/api/`](../src/api/).
 - LangGraph drives execution. The graph is built fresh per run from the workflow's `nodes`/`edges` JSON; node executors are registered via a small `register_executor` decorator in [`src/executors/base.py`](../src/executors/base.py).
-- Postgres (SQLAlchemy 2 async on psycopg 3, migrated by Alembic; Prisma was removed in phase 6) is the single source of truth: workflows, executions, checkpoints, users, API keys, MCP servers + OAuth tokens, LLM API keys, deployment settings, LLM model catalog, approvals.
+- Postgres (SQLAlchemy 2 async on psycopg 3, migrated by Alembic; Prisma was removed in phase 6) is the single source of truth: workflows, executions, execution attempts, checkpoints, users, API keys, MCP servers + OAuth tokens, LLM API keys, deployment settings, LLM model catalog, approvals.
 
 ## Repository layout
 
@@ -39,6 +39,8 @@ composer/
 │   ├── api/                     # REST + WebSocket endpoints
 │   │   ├── workflows.py            CRUD + list + search + admin overrides
 │   │   ├── executions.py           POST/GET, approval resume, history
+│   │   ├── execution_observability.py  GET /executions/{id}/observability + /attempts, failure-code guidance
+│   │   ├── _runnable.py            run gate: refuses unrunnable workflows (422) on run/publish/invoke/resume
 │   │   ├── run.py                  POST /api/run/{slug} external invoke
 │   │   ├── uploads.py              POST /uploads/extract-text
 │   │   ├── api_keys.py             per-user API key management
@@ -59,9 +61,10 @@ composer/
 │   │   ├── events_wrapper.py       per-node event emission + alias spread
 │   │   ├── events.py               ExecutionEvent / EventType definitions
 │   │   ├── events_pg.py            PostgresEventStore — durable, sequence-numbered
-│   │   ├── events_notify.py        Postgres LISTEN/NOTIFY wake-up signal
-│   │   └── graph_builder.py        validation + conditional routing
-│   ├── executors/                  # 22 Designer node-type implementations
+│   │   ├── events_notify.py        Postgres NOTIFY (emit side)
+│   │   ├── notifications.py        ExecutionEventListener — LISTEN side, one psycopg connection per process
+│   │   └── graph_builder.py        validation, conditional routing, Join analysis (merge vs barrier)
+│   ├── executors/                  # 24 registered executors (note and file-trigger are visual-only, so 26 node types in all)
 │   │   ├── base.py                    register_executor + dispatch
 │   │   ├── _eval.py                   simpleeval wrapper (Mustache aware)
 │   │   ├── start.py / end.py / agent.py / http.py / …
@@ -111,6 +114,9 @@ composer/
 │   │   └── execution_sweeper.py    sweep_stuck_executions / sweep_expired_approvals /
 │   │                                sweep_expired_leases / sweep_old_execution_events —
 │   │                                invoked by POST /internal/sweep, not an in-process loop
+│   ├── db/                         SQLAlchemy models (models/), repositories (repos/), sessions, advisory locks
+│   │   └── migrations/versions/       Alembic revisions 0001_baseline … 0006_drop_legacy_tables (head)
+│   ├── telemetry/                  Structured logging (safe exception fields), OpenTelemetry providers, redaction
 │   ├── migration/                  OAB → Composer one-shot importer
 │   ├── config_validation.py        validate_production_config() — FastAPI startup guard
 │   └── integrations/               LangSmith config threading, Resend email, Google Drive OAuth
@@ -124,14 +130,14 @@ composer/
 │   ├── lib/api/                    typed REST clients (OpenAPI-generated schema)
 │   └── e2e/                        Playwright suite
 ├── alembic.ini                     Alembic config; revisions in src/db/migrations/versions/ (0001 creates the base schema)
-├── tests/                          1,751 backend tests collected on 2026-11-20
+├── tests/                          3,592 backend tests collected on 2026-11-28
 ├── scripts/seed_templates.py       Seeds the 21 reference templates
 └── docs/                           ← you are here
 ```
 
 ## Data access (the Prisma to SQLAlchemy migration, finished in phase 6)
 
-Tables moved from Prisma to SQLAlchemy 2.x one group at a time (spec: `docs/superpowers/specs/2026-11-20-prisma-to-sqlalchemy-migration-design.md`). Migrated tables are reached through repository modules in `src/db/repos/`: routes and services call named functions (for example in `users.py` or `api_keys.py`) instead of building queries. The caller owns the transaction, and repositories return plain records rather than ORM objects. Code outside a request (the CLI, key sync, API-key auth) gets sessions from `src/db/runtime.py`. Phases 1 to 6 are done: `deployment_settings`, `llm_models`, `llm_api_keys`, `users`, `api_keys`, `mcp_servers`, `mcp_oauth_tokens`, `mcp_oauth_states`, `cloud_storage_connections`, `workflows`, `workflow_assignments`, `workflow_executions`, `execution_events`, `rate_limit_buckets` and `approvals` are on SQLAlchemy. The LangGraph checkpoint tables are handled by the official saver (phase 5, below), and `tests/unit/db/test_prisma_import_boundary.py` keeps `src`, `tests`, `scripts` and `frontend/scripts` from importing Prisma or asyncpg (neither package is installed any more). Alembic is the only migration tool: `0001_baseline` creates the base schema on an empty database, and `alembic upgrade head` adopts a database that only Prisma built or refuses it (see [ADR-0037](decisions.md)).
+Tables moved from Prisma to SQLAlchemy 2.x one group at a time (spec: `docs/superpowers/specs/2026-11-20-prisma-to-sqlalchemy-migration-design.md`). Migrated tables are reached through repository modules in `src/db/repos/`: routes and services call named functions (for example in `users.py` or `api_keys.py`) instead of building queries. The caller owns the transaction, and repositories return plain records rather than ORM objects. Code outside a request (the CLI, key sync, API-key auth) gets sessions from `src/db/runtime.py`. All seven phases are done: `deployment_settings`, `llm_models`, `llm_api_keys`, `users`, `api_keys`, `mcp_servers`, `mcp_oauth_tokens`, `mcp_oauth_states`, `cloud_storage_connections`, `workflows`, `workflow_assignments`, `workflow_executions`, `execution_events`, `rate_limit_buckets`, `approvals` and `execution_attempts` (Alembic `0005_execution_attempts`, repo `src/db/repos/execution_attempts.py`) are on SQLAlchemy. The LangGraph checkpoint tables are handled by the official saver (phase 5, below), and `tests/unit/db/test_prisma_import_boundary.py` keeps `src`, `tests`, `scripts` and `frontend/scripts` from importing Prisma or asyncpg (neither package is installed any more). Alembic is the only migration tool: `0001_baseline` creates the base schema on an empty database, and `alembic upgrade head` adopts a database that only Prisma built or refuses it (see [ADR-0037](decisions.md)). The revisions are `0001_baseline`, `0002_idempotency_per_user`, `0003_assignment_user_fks`, `0004_langgraph_saver_tables`, `0005_execution_attempts` and `0006_drop_legacy_tables` (head; production is at 0006). `alembic downgrade base` is refused. Migrations run against the direct (non-pooler) Neon host, and the deploy workflow runs `alembic upgrade head` before it rolls out the new image.
 
 **Short-session rule for code outside a request.** Executors, the MCP resolver and OAuth helpers, and the Drive token helpers take a `sessionmaker` parameter (executors get it from `get_registered_sessionmaker()` in `src/db/runtime.py`; routes use `require_sessionmaker(request)`, which answers 503 when no database is attached). Each DB step opens its own short `async with sessionmaker() as session:` block, commits, and closes it before the next step. No session is ever open across network I/O (MCP calls, OAuth token POSTs, Google refresh, Drive API, LLM calls), because an open session holds a pooled connection. Unit tests record session and network events to pin the ordering.
 
@@ -141,7 +147,7 @@ Tables moved from Prisma to SQLAlchemy 2.x one group at a time (spec: `docs/supe
 
 **Approvals and resume (phase 4b).** `approvals` is reached through `src/db/repos/approvals.py`. Resuming a paused run (`POST /executions/{id}/resume` and the emailed-link confirm) is one transaction: `executions.resume_if_waiting` issues one guarded `UPDATE ... WHERE status = 'waiting_approval' RETURNING` that sets `running`, clears the lease and stamps `_resume_decision` in the same statement (the emailed link also requires the same pause node and `_pending_approval_since`, so a stale link cannot resolve a later pause), the `approvals` row is inserted in the same transaction, and the Cloud Task is enqueued only after the commit. After phase 5 nothing in `src` used Prisma; phase 6 removed the client, the `prisma/` schema directory, asyncpg and Node.js from the backend image.
 
-**Checkpoints and notifications (phase 5).** Graphs checkpoint with the official `AsyncPostgresSaver` (`src/checkpoints/saver.py`) on its own `psycopg_pool.AsyncConnectionPool` (autocommit, `dict_row`, `prepare_threshold=None` for Neon's pooler; min 1, max 5, 10 s wait), opened in the app lifespan and registered for the process. It is separate from the SQLAlchemy pool because the saver needs autocommit and pipelined writes, and so a long run cannot starve request handlers; a connection is checked out per saver call, never held for the length of a run. The saver's tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations`) belong to Alembic revision `0004_langgraph_saver_tables`; `setup()` is never called and startup refuses to run if the recorded saver version differs at all from what the library expects (older or newer). A resume that finds no checkpoint fails the run with `checkpoint_missing`, and a failed probe read with `checkpoint_sync_failed`, instead of restarting it. The old Prisma checkpoint tables, their SQLAlchemy port, the copy tool and the deploy guard were removed in phase 7 (Alembic `0006_drop_legacy_tables`). Event wake-ups: NOTIFY goes through the SQLAlchemy pool; LISTEN uses `ExecutionEventListener` (`src/engine/notifications.py`), one lazy psycopg connection per process on the direct endpoint, opened when the first WebSocket watches and closed after `event_listener_idle_close_seconds`. See `docs/operations/production-deployment.md` for the rollback runbook.
+**Checkpoints and notifications (phase 5).** Graphs checkpoint with the official `AsyncPostgresSaver` (`src/checkpoints/saver.py`) on its own `psycopg_pool.AsyncConnectionPool` (autocommit, `dict_row`, `prepare_threshold=None` for Neon's pooler; min 1, max 5, 10 s wait), opened in the app lifespan and registered for the process. It is separate from the SQLAlchemy pool because the saver needs autocommit and pipelined writes, and so a long run cannot starve request handlers; a connection is checked out per saver call, never held for the length of a run. The saver's tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations`) belong to Alembic revision `0004_langgraph_saver_tables`; `setup()` is never called and startup refuses to run if the recorded saver version differs at all from what the library expects (older or newer). A resume that finds no checkpoint fails the run with `checkpoint_missing`, a resume that cannot read the saved state at its start fails with `checkpoint_sync_failed`, and a resume whose saved Join progress no longer matches an edited workflow fails with `checkpoint_incompatible`, in each case instead of restarting the run. The old Prisma checkpoint tables, their SQLAlchemy port, the copy tool and the deploy guard were removed in phase 7 (Alembic `0006_drop_legacy_tables`). Event wake-ups: NOTIFY goes through the SQLAlchemy pool; LISTEN uses `ExecutionEventListener` (`src/engine/notifications.py`), one lazy psycopg connection per process on the direct endpoint, opened when the first WebSocket watches and closed after `event_listener_idle_close_seconds`. See `docs/operations/production-deployment.md` for the rollback runbook.
 
 **Documented exception: token refresh.** Refreshing an expired OAuth token (`refresh_token` in `src/mcp/oauth.py`, `_refresh_connection` in `src/integrations/google_drive/oauth.py`) holds ONE session open across the IdP refresh POST, because a transaction-scoped Postgres advisory lock (`src/db/locks.py`) must live as long as the POST so that two concurrent callers post a refresh token once. The lock is keyed on the token's natural key (`mcp_oauth_token:{server_id}:{user_id}`, `cloud_storage_connection:{user_id}:{provider}:{account_email}`) and the OAuth code exchange / re-grant takes the same lock, so a re-authorization cannot be overwritten by an in-flight refresh. Only the winner holds a connection: the lock is taken with the non-blocking `pg_try_advisory_xact_lock`, and a refused caller rolls back and closes its session, sleeps 100-400 ms (jittered), re-reads the row in a short session and returns it once it is fresh, else tries again until a 35 s deadline (longer than the 30 s bound on the POST itself), then raises the refresh error. The fast path (token still valid) keeps the short read session and takes no lock. The refresh POST is the only network call allowed inside an open session. The lock is transaction-scoped, never session-scoped, because Neon's transaction-mode pooler does not support session-level advisory locks.
 
@@ -181,15 +187,24 @@ Two engines, two scopes:
 
 ### Conditional routing
 
-`if-else`, `while`, and `user-approval` nodes have **two outgoing handles each**:
+`if-else`, `while`, `user-approval` and `decision` nodes have **outgoing branch handles** (two each, except `decision` in choice mode):
 
 | Source type | Branches |
 |---|---|
 | `if-else` | `true` / `false` |
 | `while` | `body` / `exit` |
 | `user-approval` | `approved` / `rejected` |
+| `decision` | `true` / `false` (binary mode), or one handle per configured option (choice mode) |
 
 The frontend's `BranchingNode` component renders two coloured handles per branching type; each connection's `sourceHandle` is the branch label (`true`, `body`, `approved`, etc.). The serialiser copies `sourceHandle` → `branch` on save. Backend validation rejects edges that leave a conditional source without a `branch` and rejects edges that have a `branch` set but originate from a non-conditional source.
+
+### Run-gate validation (warn on save, refuse to run)
+
+`required_branches(node)` in [`graph_builder.py`](../src/engine/graph_builder.py) is the single definition of a conditional node's exits; the compiler and the validators both use it. A half-wired canvas must still save, so `PUT`/`POST /workflows` succeed and return `warnings` for two kinds of problem: a missing required branch (`missing_branch`, for example an approval node with no `rejected` path) and a Join that cannot wait correctly (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`). The separate `validate_workflow_runnable` (in `graph_builder.py`, surfaced through [`src/api/_runnable.py`](../src/api/_runnable.py)) turns the same findings into a `422` before any execution row exists, on every entry point: starting an execution, publish (`PUT isProduction`), admin promote, external invoke (`POST /api/run/{slug}`) and approval resume (including the emailed link, which shows an `unrunnable` result page). It runs the structural-shape checks first, so a paused workflow edited into an invalid shape is refused before a decision is recorded and the pause survives. The Drive file-trigger poller skips an unrunnable workflow and leaves its files in place.
+
+### Join: merge versus barrier
+
+A `join` node's inputs are analysed once per canvas (`plan_join` in `graph_builder.py`, memoised and shared by the shape checks and `build_graph`). If the inputs are alternatives (for example the outcomes of one if-else or approval), the Join is a **merge** and uses plain edges. If they are parallel paths from a fan-out, the Join is a **barrier**: `build_graph` wires the lanes with `add_edge([lanes...], join)` (relay nodes named `__join_lane__<join>__<hash>`), so the Join waits for every path and runs once, together with everything after it. LangGraph would otherwise fire a plain-edge Join in every superstep where any predecessor finishes, running it and its successors once per arrival when the parallel paths differ in length. A Join that mixes alternatives with parallel paths, whose lanes escape the fan-out, or where two paths collide is reported as a Join problem (the codes above). Lane, edge and relay names are canonical, so reordering edges does not rename the barrier channel; but adding or removing a path while a run is paused makes the saved barrier state incompatible, and the resume fails with `checkpoint_incompatible` (the user starts a new run).
 
 ### Events wrapper
 
@@ -229,6 +244,8 @@ status: completed / failed / waiting_approval / canceled
 ```
 
 Because Cloud Tasks delivery is a genuine inbound HTTP request, Cloud Run keeps the instance alive for the full duration of the execution — this is the actual fix for the scale-to-zero risk, not Cloud Tasks' retry/backoff/dead-letter behavior (which is a secondary benefit). `POST /executions/{id}/resume` (approval decisions, in-app and via email) and `POST /api/run/{slug}` (external invoke) enqueue the same kind of task rather than calling `BackgroundTasks.add_task()`.
+
+**Attempt history (`execution_attempts`, ADR-0034).** Each processing attempt (a run, or a resume after an approval) is recorded as an immutable row in `execution_attempts`: ordinal, start/end, result (`running`, `paused`, `completed`, `failed`, `canceled`), trigger kind (`run` or `resume`; `recovery` is reserved and no recovery endpoint exists), failure code, lease owner/expiry, and the approval involved. The claim opens the attempt (`open_for_claim`), and failure-code writes are fenced by the attempt id so a stale worker cannot overwrite a newer outcome. Each attempt has one bounded processing budget (default 29 minutes, `EXECUTION_MAX_RUNTIME_SECONDS`), and the durable thread outlives it. `GET /executions/{id}/observability` and `/attempts` expose the history (see [API reference](api-reference.md)).
 
 **Attempt failure and retained state.** `WorkflowExecution.leaseOwner`/`leaseExpiresAt`/`deliveryAttempts` track which worker owns a `running` attempt. `POST /internal/sweep` is triggered by Cloud Scheduler and conditionally fails expired leases and lease-less orphaned attempts; it does **not** automatically replay processing or side effects. The same endpoint can apply opt-in approval expiration and event-retention cleanup. The LangGraph thread/checkpoints remain durable until retention or explicit deletion, but ordinary approval resume accepts only `waiting_approval`; a failed or canceled execution currently requires a separately designed, audited human-recovery mechanism rather than silently restarting.
 
@@ -293,7 +310,7 @@ Admin role is set on the `User.role` column; admin-only routes use `Depends(ensu
 Next.js 15 App Router, three role-aware audiences:
 
 - **`/designer/*`** — workflow authors. Canvas, templates gallery, settings, publish dialog.
-- **`/runs/*`** — end users. Run list, run details, approval dialog, API key management.
+- **`/runs/*`** — end users. Run list, run details (execution status summary and per-attempt timeline with failure guidance; admins also see thread ID, failure code and lease diagnostics), approval dialog, API key management.
 - **`/admin/*`** — admins. Users, LLM keys, model catalog, MCP server toggles, deployment settings, all-workflows view.
 
 A single `RoleNav` component reads the user's role and renders the appropriate hierarchical menu. Every panel's edits flow through React Hook Form + Zod for client-side validation; Save calls `PUT /workflows/{id}` with the full envelope.
@@ -322,7 +339,7 @@ Two kinds of rules apply to what the builder produces:
 3. **Tests** — add `tests/unit/executors/test_<your_node>.py`. Cover happy path, validation failures, and any state interactions.
 4. **Frontend panel** — `frontend/components/composer/canvas/node-panels/<your-node>.tsx`. Read/write the schema fields by their canonical aliases. Register in `PANEL_MAP` in `property-panel.tsx`.
 5. **Canvas chip** — add an entry to `NODE_VISUALS` in [`frontend/components/composer/canvas/node-visuals.ts`](../frontend/components/composer/canvas/node-visuals.ts).
-6. **Run the gates**: `uv run ruff check src tests && uv run ruff format src tests && uv run pyright src tests && uv run pytest`. Frontend: `cd frontend && tsc --noEmit -p tsconfig.json`.
+6. **Run the gates**: `uv run ruff check src tests && uv run ruff format src tests && uv run pyright src tests && uv run pytest`. Frontend: `cd frontend && npm run type-check && npm test`.
 7. **Document** — add a section to [`designer-guide.md`](designer-guide.md) explaining what the node does, when to reach for it, and the key fields.
 
 If your node is conditional (multiple outgoing handles), also extend `CONDITIONAL_SOURCE_TYPES` in [`src/engine/graph_builder.py`](../src/engine/graph_builder.py), add a branch spec to `BRANCH_SPECS` in [`workflow-canvas.tsx`](../frontend/components/composer/canvas/workflow-canvas.tsx), and add the type to `CONDITIONAL_SOURCE_TYPES` in [`workflow-to-rf.ts`](../frontend/lib/workflow-to-rf.ts).

@@ -61,7 +61,7 @@ uv run alembic current               # must print the head revision
 
 Alembic is the only migration tool. On an empty database, revision `0001_baseline` creates the base schema (the exact SQL of the 20 Prisma migrations that built every database before 2026-11-20), then the later revisions run in order, so a fresh database needs nothing else. A database that already has an `alembic_version` row is past `0001` and is never changed by it, so this step is a no-op on production until a new revision ships.
 
-A database that only Prisma built (before 2026-11-20, no `alembic_version` table) is adopted by `alembic upgrade head` when its Prisma history is complete: nothing is re-run and Alembic records `0001_baseline`. Otherwise the upgrade refuses and names the missing or unknown migrations, or says that tables exist without any Prisma history. Finish such a database from a pre-phase-6 checkout (`git checkout 58d2829 && uv run prisma migrate deploy`) or restore it. `alembic downgrade` below `0001_baseline` is refused.
+A database that only Prisma built (before 2026-11-20, no `alembic_version` table) is adopted by `alembic upgrade head` when its Prisma history is complete: nothing is re-run and Alembic records `0001_baseline`. Otherwise the upgrade refuses and names the missing or unknown migrations, or says that tables exist without any Prisma history. Finish such a database from a pre-phase-6 checkout (commit `58d2829`, the last one that still ships the Prisma tooling) or restore it; the current code cannot do this. `alembic downgrade` below `0001_baseline` is refused.
 
 For this lifecycle release, verify the schema includes the former Prisma migration `20261117000000_execution_attempt_timing` before any new backend code, workers, or sweepers run (any database at or past `0001_baseline` does). It adds nullable `running_since` and `failure_code`; historical rows stay unchanged and new claims/resumes establish attempt timestamps. Inspect legacy running rows with null attempt timestamps separately because orphan sweeping requires `runningSince`. Validate real-Postgres integration races against the migrated schema before promotion.
 
@@ -92,7 +92,7 @@ Walk through [vercel-setup.md](vercel-setup.md). The end state:
 
 - Next.js project deployed to your Vercel team in your chosen region
 - Production hostname configured (custom domain pointing at the Vercel deployment)
-- Environment variables set: `NEXT_PUBLIC_COMPOSER_API_URL` pointing at your backend, `AUTH_SECRET` for NextAuth, etc.
+- Environment variables set: `NEXT_PUBLIC_COMPOSER_API_URL` pointing at your backend (build-time), `NEXTAUTH_SECRET` and `NEXTAUTH_URL` for NextAuth, etc.
 - Build succeeded on the latest commit of your main branch
 
 ### 1.4 DNS + TLS
@@ -130,14 +130,12 @@ These can be added after deployment via the admin UI (Admin → LLM keys), but a
 ### Recommended — SSO
 
 ```bash
-AUTH_AZURE_AD_TENANT_ID=...
-AUTH_AZURE_AD_CLIENT_ID=...
-AUTH_AZURE_AD_CLIENT_SECRET=...
-AUTH_AZURE_AD_EXPECTED_AUDIENCE=...
 SSO_ENABLED=true
+SSO_AZURE_AD_TENANT_ID=...
+SSO_AZURE_AD_EXPECTED_AUDIENCE=...
 ```
 
-Per [azure-sso.md](azure-sso.md). Set even if you're rolling out SSO post-launch — turning it on is a settings change, not a redeploy.
+These are the backend variables. The frontend (NextAuth) needs its own `AZURE_AD_CLIENT_ID`, `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_SECRET` and `NEXT_PUBLIC_AZURE_SSO_ENABLED`; see [azure-sso.md](azure-sso.md) for both sets and a known build-time gap. Set even if you're rolling out SSO post-launch — turning it on is a settings change, not a redeploy.
 
 ### Recommended — observability
 
@@ -194,7 +192,7 @@ If `alembic upgrade head` fails because the database is read-only or hangs on a 
 
 If template seeding fails on Windows (cp1252 encoding errors), run with `PYTHONIOENCODING=utf-8` set.
 
-**Done when**: `SELECT count(*) FROM workflows WHERE is_template = true` returns 17 (or your customised template count).
+**Done when**: `SELECT count(*) FROM workflows WHERE is_template = true` returns 21 (the number of templates `scripts/seed_templates.py` defines, or your customised count).
 
 ## Phase 4 — First admin user
 
@@ -231,7 +229,7 @@ If you've also set the keys as backend env vars (Phase 2), the `composer keys sy
 Walk through [azure-sso.md](azure-sso.md). End state:
 
 - Azure AD app registered with the right reply URLs
-- `AUTH_AZURE_AD_*` env vars set on the backend
+- `SSO_ENABLED`, `SSO_AZURE_AD_TENANT_ID` and `SSO_AZURE_AD_EXPECTED_AUDIENCE` set on the backend, and the `AZURE_AD_*` variables on the frontend
 - A test sign-in from a non-admin Azure account succeeds and creates a `member` user
 - The admin UI shows the new user
 
@@ -241,13 +239,13 @@ Walk through [azure-sso.md](azure-sso.md). End state:
 
 Walk through [monitoring.md](monitoring.md). Minimum viable monitoring:
 
-- **External uptime monitor** hitting `/health` every minute from at least three regions, with an alert to a paged channel on 3 consecutive failures.
+- **External uptime monitor** hitting `/ready` every minute (`/health` is only process liveness; `/ready` also checks the database and schema) from at least three regions, with an alert to a paged channel on 3 consecutive failures.
 - **Backend log shipping** to your aggregator (CloudWatch, Datadog, Loki, Vercel logs — whichever).
 - **LangSmith trace count check** — if traces stop appearing for 30 minutes during expected traffic, paged alert.
 - **Postgres connection pool alarm** at 80% of the plan limit.
 - **Sweeper alarm**: on Cloud Run, alert on the `composer-sweep` Cloud Scheduler job's failure rate (Scheduler → job → executions) rather than a boot log — the sweeper runs as a real inbound request (`POST /internal/sweep`) on a fixed interval, not an in-process loop. On a non-Cloud-Run host still running the in-process fallback (`EXECUTION_SWEEPER_INTERVAL_SECONDS > 0`), watch for "execution_sweeper: started" once at boot and "execution_sweeper: marked N/M ..." periodically instead.
 
-**Done when**: you can see the health probe in the monitor, the backend logs in your aggregator, and a deliberately broken `/health` triggers the paged alert.
+**Done when**: you can see the probe in the monitor, the backend logs in your aggregator, and a deliberately failing probe triggers the paged alert.
 
 ## Phase 8 — Production smoke test
 
@@ -328,6 +326,10 @@ Graphs checkpoint with the official `langgraph-checkpoint-postgres` saver, whose
 - `checkpoint_incompatible`: the workflow was edited while the run was paused, and the edit changed which paths a Join waits for, so the run's saved Join progress cannot be carried over. The run fails closed (it is not completed) and the user is told to start a new run; there is nothing to recover. Reordering edges is not such a change.
 - `checkpoint_sync_failed`: reading the run's saved state failed at the start of a resume. The graph did not run and the state is intact. Fix the cause (database reachability), then start a new run or re-queue it.
 
+Other failure codes a run or attempt can carry: `execution_error` (an executor failed), `execution_timeout` (the attempt exceeded `EXECUTION_MAX_RUNTIME_SECONDS`), `lease_expired` and `orphaned_running` (set by the sweeper; see [incident-response.md](incident-response.md)). Attempt rows can also end with `closed_by_reconciliation` (see the 0005 rollback notes below).
+
+Validation failures are not run failure codes: a workflow with a missing required branch (for example an approval without a `rejected` edge) or a Join problem (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`) saves with a warning but is refused with HTTP 422 on run, publish, admin promote, external invoke (`POST /api/run/{slug}`) and resume.
+
 The startup probe on the live service is the default TCP probe on port 8080, not `/ready`. An old revision therefore still starts and serves on a database already at 0004; only its `/ready` reports a schema mismatch, which is expected during a rollback. Do NOT switch the startup probe to `/ready` while a rollback or a mixed-version window is possible: the old revision would fail its probe and never take traffic.
 
 Startup budget: the SQLAlchemy connect retry and the saver pool open retry run in series at boot, about 21 s worst case with the defaults. The saver schema check is bounded by `CHECKPOINTER_POOL_TIMEOUT_SECONDS` (10 s), and every database-facing startup step (both of those, the listener setup and the LLM key sync) runs under one deadline, `STARTUP_TIMEOUT_SECONDS` (60 s), after which startup raises and Cloud Run starts another instance; cancelling a query on a connection that stopped answering adds up to about 10 s. Keep the deadline well under the 240 s TCP startup probe, and keep it above the retry budget, before tightening any startup probe or timeout. Every connection also carries libpq `connect_timeout`, TCP keepalives and `tcp_user_timeout` (`src/db/libpq.py`), so a silent peer cannot hold a connection for the kernel's ~15 minute retransmission timeout.
@@ -348,7 +350,7 @@ If the deployment misbehaves materially:
 |---|---|
 | Backend won't start / crashes on boot | Roll back the container image to the previous tag; investigate offline. |
 | Database migration applied something destructive | Restore from PITR to a pre-migration timestamp ([disaster-recovery.md](disaster-recovery.md)); fix the migration in code; re-apply. |
-| Frontend renders white screen after deploy | Roll back the Vercel deployment to the previous one (one click in Vercel UI). |
+| Frontend renders white screen after deploy | On Cloud Run, shift `composer-frontend` traffic to the previous revision (`gcloud run services update-traffic composer-frontend --to-revisions=<previous-rev>=100 --region=<REGION>`). On the alternate Vercel path, roll back the Vercel deployment (one click in the Vercel UI). |
 | Auth misconfigured (nobody can sign in) | If you have backend SSH/exec, fix env vars + restart. If not, redeploy with corrected env. |
 | Encryption key rotated incorrectly (existing secrets unreadable) | Restore database from backup, restore prior encryption key, retry rotation more carefully. **The key is more important than any single secret encrypted with it** — never rotate without a tested restore plan. |
 
@@ -371,12 +373,12 @@ Rolling the image back from a build whose head is `0005_execution_attempts` to o
 ### Rolling back across the phase 7 cleanup (`0006_drop_legacy_tables`)
 
 1. **Why it matters.** Images built before phase 7 read the old checkpoint tables on every resume and every delete. Without them, a resume fails the run with `checkpoint_sync_failed` and a delete returns HTTP 500.
-2. **Order: the downgrade first, then the image.** From a checkout of the phase 7 merge commit, with the direct `DATABASE_URL` (same `gcloud secrets ... | sed 's/-pooler\././'` as above), run `uv run alembic downgrade 0005_execution_attempts`, and only then `gcloud run services update-traffic ...`. The new image never touches the old tables, so the downgrade is safe while it still serves.
+2. **Order: the downgrade first, then the image.** From a checkout of the phase 7 merge commit (`882cdb1`, or any later commit whose Alembic head is `0006_drop_legacy_tables`, because the downgrade runs from the revision file that is being undone), with the direct `DATABASE_URL` (same `gcloud secrets ... | sed 's/-pooler\././'` as above), run `uv run alembic downgrade 0005_execution_attempts`, and only then `gcloud run services update-traffic ...`. The new image never touches the old tables, so the downgrade is safe while it still serves.
 3. **What the downgrade does.** It recreates the two tables EMPTY with their original DDL and restores no data. It does not recreate `_prisma_migrations`.
 4. **Old deploy workflows.** Re-running a pre-phase-7 deploy workflow against a database at 0006 fails closed at its guard step (exit 1; it prints `failed: ProgrammingError`, SQLAlchemy's wrapper for the missing table) before touching anything. After the downgrade it works again.
-5. **Pre-phase-5 images are not supported** after phase 7, except by downgrading and then copying new to old with the copy tool, which only exists at commit `6ce5495`: `git checkout 6ce5495 && uv run composer checkpoints copy --to legacy --all-waiting`.
+5. **Pre-phase-5 images are not supported** after phase 7: they use a checkpoint layout the current database has no data for. The one-off copy tool that moved runs between the old and new saver tables was removed from the code and survives only at commit `6ce5495`.
 6. **If you forgot the downgrade:** run it at once. Runs that were resumed in between failed with `checkpoint_sync_failed`; their users start new runs.
-7. **`0006` refusing during a deploy.** Revision 0006 refuses (nothing is dropped, the deploy stops before `gcloud run deploy`) while a queued, running or waiting_approval run has its newest checkpoint only in the old tables. The message names the execution ids and the copy command at `6ce5495` (`git checkout 6ce5495 && uv run composer checkpoints copy --to postgres --execution <id>`, direct `DATABASE_URL`), or cancel the run, then re-run the deploy. That copy refuses `queued` and `running` runs unless you add `--force`; for those, prefer waiting for the run to finish or cancelling it. The 0004 downgrade message's reference to `composer checkpoints copy` means that same tool at `6ce5495`.
+7. **`0006` refusing during a deploy.** Revision 0006 refuses (nothing is dropped, the deploy stops before `gcloud run deploy`) while a queued, running or waiting_approval run has its newest checkpoint only in the old tables. The message names the execution ids and the copy tool at `6ce5495` (a checkout of that old commit, run against the direct `DATABASE_URL`; the tool is not in the current code). In practice this needs a database whose active runs were last checkpointed in the old tables, such as one restored from a pre-phase-5 backup. Prefer waiting for the active runs to finish or cancelling them, then re-run the deploy. The `0004` downgrade message's reference to `composer checkpoints copy` means that same tool at `6ce5495`; no such command exists in the current CLI (`composer` offers `migrate`, `reconcile`, `keys` and `watch`).
 
 The general principle: **prefer rollback over forward-fix during an incident**. Forward-fix lengthens the customer-impact window. Get back to the last-known-good state, investigate calmly, then re-deploy.
 

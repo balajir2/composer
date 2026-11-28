@@ -21,14 +21,16 @@ Current guides and runbooks describe the present product. Files under `archive/`
 | **Call Composer's HTTP API or external-invoke endpoint** | [api-reference.md](api-reference.md) |
 | **Understand a specific engineering decision** | [decisions.md](decisions.md) (ADR record) |
 | **Host Composer as a SaaS — security, privacy, compliance, SLA, pricing** | [saas/](saas/) |
-| **See what's changed recently** | [/CHANGELOG.md](../CHANGELOG.md) |
-| **Review the latest documentation accuracy audit** | [documentation-audit-2026-11-20.md](documentation-audit-2026-11-20.md) |
+| **Understand telemetry signals and what they may contain** | [telemetry/signal-catalog.md](telemetry/signal-catalog.md), [telemetry/privacy-and-cardinality.md](telemetry/privacy-and-cardinality.md) |
+| **See known gaps and open follow-ups** | [deferred-backlog.md](deferred-backlog.md) |
+| **See what's changed recently, and what is live in production** | [/CHANGELOG.md](../CHANGELOG.md) (the *Live in production* heading names the deployed commit) |
+| **Review the latest documentation accuracy audit (per-document checklist)** | [documentation-audit-2026-11-28.md](documentation-audit-2026-11-28.md) |
 
 ## By role
 
 - **First-time visitor / stakeholder** — start with [overview.md](overview.md), then skim [product-capabilities.md](product-capabilities.md).
 - **Workflow designer / business user** — [getting-started.md](getting-started.md) → [designer-guide.md](designer-guide.md) → [user-training-flow-setup.md](user-training-flow-setup.md) for worked examples.
-- **Engineer adding a new node or fixing a bug** — [architecture.md](architecture.md) → [decisions.md](decisions.md). Phase-specific design specs are under [archive/phase-history/](archive/phase-history/).
+- **Engineer adding a new node or fixing a bug** — [architecture.md](architecture.md) → [decisions.md](decisions.md). Recent design specs and implementation plans (SQLAlchemy migration, telemetry, Join barrier, AI Builder) are under [superpowers/specs/](superpowers/specs/) and [superpowers/plans/](superpowers/plans/), each with a status line; Phase 1–10 specs are under [archive/phase-history/](archive/phase-history/).
 - **Admin** — [admin-guide.md](admin-guide.md).
 - **Ops / SRE deploying Composer** — [operations.md](operations.md), then the relevant runbook under [operations/](operations/).
 - **API consumer building an integration** — [api-reference.md](api-reference.md).

@@ -1,5 +1,7 @@
 # Durable Execution (Cloud Tasks) + Postgres Events/Rate-Limits Implementation Plan
 
+> **Status (2026-11-28):** Shipped. All 16 tasks merged to `main` on 2026-07-15 (`7e9a4ef`, ADR-0033); later hardened by ADR-0034. The Prisma and `FOR UPDATE SKIP LOCKED` details are historical: persistence is now SQLAlchemy + Alembic and the claim uses `FOR NO KEY UPDATE SKIP LOCKED`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace Composer's request-bound execution model (`BackgroundTasks`/`asyncio.create_task`, killed by Cloud Run scale-to-zero) with Google Cloud Tasks-triggered durable execution, and replace the in-process event bus and rate limiter with Postgres-backed equivalents that work correctly across multiple Cloud Run instances.

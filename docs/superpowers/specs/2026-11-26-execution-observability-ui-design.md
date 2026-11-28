@@ -1,5 +1,7 @@
 # Execution Observability API and UI Design
 
+> **Status (2026-11-28):** Implemented in PR #57 (merged 2026-11-27).
+
 **Date:** 2026-11-26  
 **Status:** Approved  
 **Roadmap scope:** Telemetry Phase 5, Tasks 5.2 and 5.3  

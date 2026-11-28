@@ -5,7 +5,7 @@ This is the path from a fresh checkout to running your first workflow on the can
 ## Prerequisites
 
 - **Python 3.11 or 3.12** (Composer pins `>=3.11,<3.13`)
-- **Node 20+** (for the frontend; `node --version`)
+- **Node 22** (for the frontend; `node --version`)
 - **[uv](https://docs.astral.sh/uv/getting-started/installation/)** as the Python package manager
 - **A Postgres database** — easiest is a free [Neon](https://neon.tech) branch; Docker Postgres works too
 - **At least one LLM API key** — Anthropic / OpenAI / Google / Groq
@@ -78,7 +78,7 @@ uv run alembic upgrade head
 uv run python -m scripts.seed_templates
 ```
 
-Alembic is the only migration tool. On an empty database, `alembic upgrade head` creates the whole schema; on an existing one it applies only the revisions it has not seen. `uv run alembic current` prints the revision the database is at. There is no client to generate and the backend needs no Node.js.
+Alembic is the only migration tool (Prisma is gone, so there is no `prisma migrate`). If your Postgres host is a pooled Neon endpoint, point `DATABASE_URL` at the direct (non-pooler) host when you run migrations. On an empty database, `alembic upgrade head` creates the whole schema; on an existing one it applies only the revisions it has not seen. `uv run alembic current` prints the revision the database is at. There is no client to generate and the backend needs no Node.js.
 
 ## 4. Run both servers
 
@@ -163,14 +163,14 @@ uv run pytest -m "not integration"
 # Just the unit suite (~2 minutes)
 uv run pytest -m "not integration" -q
 
-# Frontend type-check
-cd frontend && ./node_modules/.bin/tsc --noEmit -p tsconfig.json
+# Frontend gates (what CI runs: format:check, type-check, test, build)
+cd frontend && npm run format:check && npm run type-check && npm test
 ```
 
 ## Where to next
 
 - **Build something real** — [designer-guide.md](designer-guide.md) covers every node type, variable substitution, templates, publishing, document uploads.
-- **Walk through every template** — [user-training-flow-setup.md](user-training-flow-setup.md) covers all 20 example templates with exact parameters, step by step.
+- **Walk through every template** — [user-training-flow-setup.md](user-training-flow-setup.md) covers all 21 example templates with exact parameters, step by step.
 - **Understand the internals** — [architecture.md](architecture.md).
 - **Deploy to staging / production** — [operations.md](operations.md).
 - **Common admin tasks** — [admin-guide.md](admin-guide.md).

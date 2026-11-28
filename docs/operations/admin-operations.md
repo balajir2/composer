@@ -73,7 +73,7 @@ DATABASE_URL=<composer-prod-db> \
 composer migrate --export-dir=/tmp/oab-export --dry-run
 ```
 
-Dry-run prints per-table counts, skipped tables (users, approvals, checkpoints — all per ADR-0022),
+Dry-run prints per-table counts, skipped items (users, and the count of per-user LLM keys `userLLMKeys`; neither is migrated, see ADR-0022 for the LLM-key decision; these are INFO log lines, so confirm they appear in your console before relying on them),
 and any rows that would be skipped due to shape validation errors. Review before running without
 `--dry-run`. No writes are performed.
 
@@ -220,7 +220,7 @@ curl -X POST https://composer.example.com/auth/login \
 # → {"access_token": "eyJ...", "refresh_token": "eyJ...", "token_type": "bearer"}
 ```
 
-Use `access_token` as `Authorization: Bearer <token>`. Expires after `JWT_ACCESS_TTL_SECONDS` (1h).
+Use `access_token` as `Authorization: Bearer <token>`. Expires after `JWT_ACCESS_TTL_SECONDS` (default 28800, 8 hours).
 Refresh via `POST /auth/refresh` using the refresh token.
 
 ---
@@ -293,7 +293,9 @@ now via the Admin UI:
 
 1. Log in as an existing admin.
 2. Navigate to `/admin/users`.
-3. Click **Promote to admin** next to the target user's row.
+3. Use the role toggle next to the target user's row.
+
+The same page (backed by `/admin/users/...` endpoints) also deactivates and reactivates users and resets passwords. Revoking another user's API key is API-only (`POST /admin/users/{id}/api-keys/{keyId}/revoke`); users revoke their own keys on **Runs → API keys**.
 
 The SQL fallback (`UPDATE users SET role='admin' WHERE email='…'`) is only
 needed to bootstrap the very first admin or to recover if the Admin UI is
