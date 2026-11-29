@@ -1037,6 +1037,7 @@ In `src/api/execution_observability.py`, rename `def _failure_guidance(` to `def
 """Who an Insights query covers, and the supported time ranges."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Literal
 
 RangeKey = Literal["24h", "7d", "30d", "90d"]
@@ -1694,7 +1695,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 """GET /insights: scope by role, viewable rule, validation, performance guard."""
 
 import time
-from datetime import timedelta
 
 import pytest
 from sqlalchemy import text, update
