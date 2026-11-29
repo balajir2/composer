@@ -483,6 +483,18 @@ Same SSRF-blocking rendering guarantee as `file-write`'s PDF path (shared implem
 
 Output: `{lastOutput}` is the full path written — `drive://<folderId>/<filename>.pdf` for Google Drive, or the local filesystem path otherwise.
 
+## Insights
+
+Path: `/designer/insights` (**Insights** in the Designer menu).
+
+Shows how the workflows you own are doing over the last 24 hours, 7, 30 or 90 days: run count, success rate, median run time, a daily volume chart, failures by reason with guidance, the slowest workflows and steps, how long approvals waited, and LLM tokens by day and by workflow.
+
+- **Scope.** Only workflows you own. Workflows shared with you are not included. If someone else runs one of your workflows, their run is counted, but you see no run link or error text for it, only "Run by another user".
+- **Success rate** is completed divided by completed plus failed; canceled runs are not counted in it.
+- **Slowest steps** are sampled over your 2,000 most recent runs in the range.
+- **Approval wait** only covers approvals decided since 2026-11-27.
+- **LLM tokens** are counts only, for model calls made inside workflow runs (AI Builder chats are not counted), and start when Insights shipped.
+
 ## Templates
 
 The 21 templates seeded by `scripts/seed_templates.py`. Open the gallery at [/designer/templates](http://localhost:3000/designer/templates). For a walkthrough of exactly which parameters to set on each one, see [user-training-flow-setup.md](user-training-flow-setup.md).

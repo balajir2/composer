@@ -8,6 +8,17 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Added — in-app Insights (2026-11-29)
+
+- **Why:** the only way to see workflow health was OpenTelemetry export, which needs a collector, samples traces, is off in production and carries no run outcomes or token counts. Run status, failures, timings and approvals were already in Postgres, and LLM token counts were stored nowhere.
+- **What:** an Insights page for admins (`/admin/insights`, with an "Only my workflows" switch) and designers (`/designer/insights`), backed by `GET /insights?range=24h|7d|30d|90d&mine=` (ADR-0038). It shows runs, success rate (completed / (completed + failed); canceled runs are excluded and shown as their own daily bucket), median run time, daily volume, failures by code with guidance, the slowest workflows and steps, approval wait (from `execution_attempts`, which records from 2026-11-27) and LLM tokens by day and workflow. Charts are plain accessible SVG; no new dependency.
+- **Scope and privacy:** scope is decided on the server. Admins see every workflow, or their own with `mine=true`; everyone else sees workflows they own and `mine` is ignored. A run another user made on your workflow is counted but carries no execution id, link or error text. JWT only: `ck_` API keys are rejected. Rate-limited to 30 per minute per user (`rate_limit_insights_per_minute`).
+- **New table and revision:** `0007_llm_usage` adds `llm_usage` (execution, workflow and node ids, provider, model, input and output token counts; never prompt or response text) and indexes on `workflow_executions(started_at)` and `(workflow_id, started_at)`. A callback attached in `build_chat_model` writes one row per model response inside a workflow run; AI Builder chats are not counted. A failed write, or one slower than 2 seconds, is logged and dropped, so it never fails or stalls a run. The downgrade refuses while `llm_usage` has rows (export, `TRUNCATE llm_usage`, then downgrade). Token counts start when this ships.
+- **Performance bounds:** each request runs under a 10 second statement timeout (a database error returns 500); slowest steps are sampled over the 2,000 most recent runs in range; speed tables and failure lists are capped (20 workflows, 10 steps, 10 recent failures).
+- **Also fixed:** the role navigation no longer highlights an item when a more specific sibling matches (Insights under Designer and Admin).
+- **Tests:** unit and integration tests for scope, queries (including another owner's runs staying hidden from the admin "only mine" view), the route (auth, ranges, 422, rate limit), the usage callback (timeout and failure paths) and the migration (including the downgrade guard); frontend tests for the Insights rules, chart and nav highlighting.
+- **Docs:** ADR-0038, the API reference, admin and designer guides, architecture, privacy and the runbooks (head is now `0007_llm_usage`).
+
 ### Fixed — the AI Builder was told `transform` runs Python (2026-11-28)
 
 - **What happened:** the node catalog in the Builder's system prompt (`src/builder/node_catalog.py`) described `transform` as "run sandboxed Python (E2B) to transform state". The node actually evaluates one `simpleeval` expression over `variables` / `lastOutput` / `node_results`; no node calls E2B. A model that believed the catalog could write Python statements into `transformScript`, producing a flow that fails at run time. Found by the documentation audit.

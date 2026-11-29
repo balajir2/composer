@@ -10,8 +10,8 @@ source of truth when documentation and implementation disagree.
 |---|---|
 | Designer | Canvas authoring, node configuration, variables, autosave, draft execution, templates, publishing, workflow sharing. |
 | Runs | Input collection, live node progress, execution results, approval actions, history, API-key management. |
-| Admin | Users, roles, LLM keys, model catalogue and verification, MCP servers and OAuth, deployment settings, global execution visibility. |
-| API | Workflow CRUD, execution lifecycle, uploads, approvals, WebSocket events, production external invocation. |
+| Admin | Users, roles, LLM keys, model catalogue and verification, MCP servers and OAuth, deployment settings, global execution visibility, Insights. |
+| API | Workflow CRUD, execution lifecycle, uploads, approvals, WebSocket events, production external invocation, Insights aggregates. |
 
 ## Workflow nodes
 
@@ -107,6 +107,7 @@ Detailed configuration examples live in the [Designer Guide](designer-guide.md).
 - Execution inputs, outputs, variables, node results, timing, and error persistence.
 - Execution lifecycle view on the run-details page: status summary, per-attempt timeline (ordinal, timing, result, trigger), and safe failure guidance. Admins also see thread ID, failure code, delivery attempts, and lease details. Failure codes: `execution_timeout`, `lease_expired`, `orphaned_running`, `execution_error`, `checkpoint_missing`, `checkpoint_incompatible`, `checkpoint_sync_failed`.
 - LangSmith support for LLM traces.
+- In-app Insights for admins and designers (`/admin/insights`, `/designer/insights`): runs, success rate, failures by reason, slowest workflows and steps, approval wait and LLM token counts over 24 hours to 90 days, computed live from Postgres. Designers see only workflows they own, and other users' runs appear as counts without ids or error text. Token counts (never prompt or response text) start when the feature shipped.
 - Python application logging with safe exception fields (`exception.type`, `exception.chain`, `exception.frames`; no messages or file paths), with structured formatting/correlation supplied by the deployment when required.
 - Orphan-attempt, expired-approval, expired-lease, and event-retention maintenance sweepers.
 

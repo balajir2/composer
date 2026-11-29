@@ -336,7 +336,7 @@ gcloud run services update-traffic composer-backend `
   --to-revisions=composer-backend-00007-xyz=100
 ```
 
-Rolling back the image does not roll back the database. If the target revision predates the head migration (`0006_drop_legacy_tables` today), read [Rollback in production-deployment.md](production-deployment.md#rollback) first: an image from before the phase 7 cleanup needs `alembic downgrade 0005_execution_attempts` run **before** the traffic swap.
+Rolling back the image does not roll back the database. If the target revision predates the head migration (`0007_llm_usage` today), read [Rollback in production-deployment.md](production-deployment.md#rollback) first: an image from before the phase 7 cleanup needs `alembic downgrade 0005_execution_attempts` run **before** the traffic swap. Going below `0007_llm_usage` needs the `llm_usage` rows exported and truncated first (the downgrade refuses otherwise).
 
 ### Rotate a secret
 

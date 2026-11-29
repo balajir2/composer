@@ -382,6 +382,13 @@ Rolling the image back from a build whose head is `0005_execution_attempts` to o
 
 The general principle: **prefer rollback over forward-fix during an incident**. Forward-fix lengthens the customer-impact window. Get back to the last-known-good state, investigate calmly, then re-deploy.
 
+### Rolling back across the Insights migration (`0007_llm_usage`)
+
+`0007_llm_usage` adds the `llm_usage` table and two indexes on `workflow_executions`; it is additive, so rolling the image back to one whose head is `0006_drop_legacy_tables` is a Cloud Run revision swap with the database left at 0007. As with `0005`, `/ready` reports `schema=mismatch` (503) on the older image while traffic still flows. The older image ignores `llm_usage`; its rows are deleted with their runs.
+
+- **The 0007 downgrade refuses while `llm_usage` has rows,** because nothing else records token counts. To go below `0007` deliberately: export the table (for example `\copy llm_usage TO 'llm_usage.csv' CSV HEADER` over the direct connection), run `TRUNCATE llm_usage`, then `uv run alembic downgrade 0006_drop_legacy_tables` from a checkout whose head is `0007_llm_usage`.
+- **Migration locks.** `0007` takes brief locks on `workflows` and `workflow_executions` and fails the deploy if a writer holds them past a 5 s lock timeout; re-running the deploy is safe.
+
 ## Adjacent docs
 
 - [postgres-setup.md](postgres-setup.md) — Phase 1.1

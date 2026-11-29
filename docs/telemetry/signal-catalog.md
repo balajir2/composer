@@ -350,6 +350,8 @@ This is the binding **contract** for vendor-neutral telemetry, not an inventory 
 }
 ```
 
+> In-app Insights (`/admin/insights`, `/designer/insights`, ADR-0038) is a separate, Postgres-backed view of runs and LLM token counts. It does not use OpenTelemetry and works with telemetry disabled.
+
 ## Implementation status
 
 Verified against `src/telemetry/` and its call sites (2026-11-28). Telemetry export is opt-in (`TELEMETRY_ENABLED=false` by default) and uses OTLP over HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT`; `src/telemetry/attributes.py` enforces the vocabularies and attribute sets above (unknown attributes are dropped, unknown values map to `other`, a missing `failure_code` maps to `none`). Export is refused (fails closed) when OTLP header settings are present, and in production unless the endpoint is `https` or loopback.

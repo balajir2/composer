@@ -115,6 +115,19 @@ Global feed of every workflow on the system. Useful for:
 
 The run detail page shows admins an **Administrator diagnostics** panel (thread ID, delivery attempts, failure code, lease) that the person who ran it does not see. A run that fails on resume with `checkpoint_incompatible` was paused, then edited so a Join waits for different paths; it cannot continue and the runner should start a new run. `checkpoint_sync_failed` means the saved state could not be read at the start of a resume. The saved checkpoint is intact, but the run is marked failed and cannot be resumed again (resume accepts only `waiting_approval` runs): fix database reachability and have the user start a new run; escalate repeats. All codes: [api-reference.md](api-reference.md#executions).
 
+### Insights
+
+Path: `/admin/insights`.
+
+A read-only health view of the whole platform: runs, success rate, median run time, failures by reason, the slowest workflows and steps, how long approvals wait, and LLM token use by day and by workflow. Pick 24 hours, 7, 30 or 90 days. By default you see every workflow; tick **Only my workflows** to see just the ones you own.
+
+- **Success rate** is completed runs divided by completed plus failed. Canceled runs are left out of it and shown separately in the volume chart.
+- **Failures** group runs by failure code with guidance, and list the 10 most recent. As an admin you see the run link and error text for every run.
+- **Slowest steps** are sampled over the 2,000 most recent runs in the range, so on a very busy range they reflect recent runs rather than all of them.
+- **Approval wait** is read from the attempts table, which records resumes from 2026-11-27, so earlier approvals do not appear.
+- **LLM tokens** are counts only (no prompt or response text), recorded for every model call inside a workflow run. AI Builder chats are not counted. Counts start when Insights shipped; earlier runs show none.
+- The page loads live from the database, is limited to 30 requests per minute per user, and shows "Insights could not be loaded" if the database does not answer within 10 seconds.
+
 ## Common admin tasks
 
 ### Onboarding a new designer

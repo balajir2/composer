@@ -1,5 +1,7 @@
 # In-app Insights Implementation Plan
 
+**Status:** Implemented on feat/in-app-insights (2026-11-29).
+
 > **Amended during execution (2026-11-29):** Task 4 review added a `canceled` daily bucket (`DayVolume.canceled`), deterministic orderings, a scope guard in `InsightsScope.__post_init__`, and made `failure_guidance` return `str`. Task 8 code below includes the Canceled series. The committed code is authoritative where it differs from Tasks 1-4 here.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

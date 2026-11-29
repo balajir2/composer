@@ -360,6 +360,44 @@ POST   /admin/tools/{id}/test-connection                tool provider check
 
 Not part of the public surface: `POST /internal/claim-and-run`, `/internal/sweep` and `/internal/poll-file-triggers` (OIDC-authenticated, called only by Cloud Tasks and Cloud Scheduler), and `DELETE /internal/test-users/me`, a self-service cleanup for e2e accounts that is registered only when `ENVIRONMENT != production`.
 
+## Insights
+
+```
+GET /insights?range=7d&mine=false
+```
+
+Run, failure, speed and LLM-token aggregates for the Insights page. Computed live from Postgres on every call.
+
+**Auth.** Any signed-in user, with a JWT. `ck_` API keys are rejected. Rate-limited to 30 per minute per user (`rate_limit_insights_per_minute`).
+
+**Parameters.**
+
+| Name | Values | Default | Meaning |
+|---|---|---|---|
+| `range` | `24h`, `7d`, `30d`, `90d` | `7d` | Look-back window ending now |
+| `mine` | `true`, `false` | `false` | Admins only: restrict to workflows they own. Ignored for everyone else |
+
+**Scope** is decided on the server and echoed in `scope`. An admin gets every workflow (`"all"`), or their own with `mine=true` (`"mine"`). Everyone else always gets the workflows they own (`"mine"`). A run another user made on a workflow you own is counted, but its `executionId` and `error` are `null` and `viewable` is `false`. Only the runner and admins see a run's id and error text.
+
+**Response** (camelCase):
+
+| Field | Contents |
+|---|---|
+| `range`, `generatedAt`, `scope` | The range used, when it was computed, and `all` or `mine` |
+| `headline` | `runs`, `completed`, `failed`, `successRate` (completed / (completed + failed); canceled runs excluded; `null` with no finished runs), `medianRunSeconds`, `inputTokens`, `outputTokens` |
+| `volume[]` | One entry per UTC day: `day`, `completed`, `failed`, `canceled`, `waiting`, `inProgress` |
+| `failures.byCode[]` | `failureCode`, `count`, `guidance`, `workflows[]` (`id`, `name`) |
+| `failures.recent[]` | Latest 10 failed runs: `executionId`, `workflow`, `failedAt`, `failureCode`, `viewable`, `error` |
+| `speed.workflows[]` | Up to 20 workflows by median run time: `workflow`, `runs`, `medianSeconds`, `maxSeconds` |
+| `speed.slowestSteps[]` | Up to 10 steps: `workflow`, `nodeId`, `nodeLabel`, `runs`, `medianMs`, `maxMs`. Sampled over the 2,000 most recent runs in range |
+| `speed.approvalWait` | `decisions`, `medianSeconds`, `maxSeconds`, measured from `execution_attempts` (resume attempts that carry an approval) |
+| `tokens.byDay[]` | `day`, `model`, `inputTokens`, `outputTokens` |
+| `tokens.byWorkflow[]` | `workflow`, `model`, `calls`, `inputTokens`, `outputTokens` |
+
+Token counts come from `llm_usage` and begin when the feature shipped; earlier runs have none. The table holds counts, provider and model only.
+
+**Errors.** `401` not signed in (or an API key); `422` `range` is not one of the four values; `429` rate limit exceeded; `500` a database error (each request runs under a 10 second statement timeout).
+
 ## Health
 
 ```

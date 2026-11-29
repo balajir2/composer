@@ -115,7 +115,7 @@ Common mitigations by failure class:
 ### Backend won't start / crashes
 
 ```
-1. Roll back to the previous Cloud Run revision (`gcloud run services update-traffic`, see gcp-cloud-run-setup.md) or Vercel deployment. If the bad release applied a migration, read "Rollback" in production-deployment.md first: an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap, and `/ready` reports `schema: mismatch` (503) on an older image while it still serves traffic
+1. Roll back to the previous Cloud Run revision (`gcloud run services update-traffic`, see gcp-cloud-run-setup.md) or Vercel deployment. If the bad release applied a migration, read "Rollback" in production-deployment.md first: an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap (going below `0007_llm_usage` first needs the `llm_usage` rows exported and `TRUNCATE llm_usage`, or the downgrade refuses), and `/ready` reports `schema: mismatch` (503) on an older image while it still serves traffic
 2. If rollback is unavailable, scale the failing replicas to 0 — this returns 502 honestly instead of intermittent timeouts
 3. Investigate the failing image offline
 ```

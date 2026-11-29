@@ -48,6 +48,7 @@ A completed deployment passes all of these smoke tests:
 | LLM model catalog | Postgres `llm_models` | Designer's model dropdown |
 | Deployment settings | Postgres `deployment_settings` | Read by backend per-request |
 | Execution checkpoints | Postgres saver tables `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` (official LangGraph saver; created by Alembic `0004_langgraph_saver_tables`) | — |
+| LLM token counts | Postgres `llm_usage` (counts, provider and model per model response, never text; Alembic `0007_llm_usage`; feeds the Insights page) | — |
 | Execution attempts | Postgres `execution_attempts` (one row per processing attempt: lease, result, failure code; Alembic `0005_execution_attempts`) | — |
 | Execution status + queueing | Postgres `workflow_executions` (`status='queued'` row + lease) | Google Cloud Tasks task (OIDC push to `POST /internal/claim-and-run`) |
 | Execution events (node started/completed, etc.) | Postgres `execution_events` (sequence-numbered) | `GET /executions/{id}/ws` replays from a reconnect cursor, then subscribes live via Postgres `LISTEN`/`NOTIFY` |

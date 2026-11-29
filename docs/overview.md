@@ -59,6 +59,7 @@ vector-DB, HTTP, and MCP secrets, but not shared rotation/ownership) and ongoing
 | Human oversight | Checkpointed approve/reject steps, in-app decisions, emailed decision links with optional attachments, approval records and expiry. |
 | Product integration | Published workflow endpoints, per-user API keys, sync/async invocation, idempotent retries, execution cancellation, WebSocket events. |
 | Administration | Users, roles, sharing, models, encrypted LLM keys, MCP servers, deployment settings, run history. |
+| Insights | In-app Insights page for admins and designers: runs, success rate, failures, speed, approval wait and LLM token counts, live from Postgres; designers see only workflows they own. |
 | Operations | PostgreSQL checkpoints, durable Cloud Tasks execution queueing with bounded processing attempts, an execution lifecycle and attempt-timeline view with failure codes, guarded attempt-health sweepers, host logs with safe exception fields, optional LangSmith integration, deployment and incident runbooks. Vendor-neutral telemetry and a dedicated immutable audit ledger remain roadmap items. |
 
 See [Product Capabilities](product-capabilities.md) and the [Designer Guide](designer-guide.md) for

@@ -52,6 +52,7 @@ Everything a run needs to continue, show history or be audited is in Postgres, s
 | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` | The official LangGraph saver tables (Alembic `0004_langgraph_saver_tables`): the state a paused or running graph resumes from. `checkpoint_migrations` records the saver schema version that startup checks; never run `AsyncPostgresSaver.setup()` against a restored database |
 | `execution_events` | The sequence-numbered event history replayed over `GET /executions/{id}/ws` (retention `EXECUTION_EVENTS_RETENTION_DAYS`, default 30) |
 | `approvals` | Approval decisions (approver, decision, note) linked to an execution and node |
+| `llm_usage` | LLM token counts per model response (Alembic `0007_llm_usage`): ids, provider, model and counts, never text. Feeds Insights; nothing else records token counts, so a restore that predates a row loses it |
 
 The tables `langgraph_checkpoints` and `langgraph_checkpoint_writes` no longer exist (dropped by `0006_drop_legacy_tables`); a backup older than 2026-11-28 may still contain them, and they are not used.
 
@@ -205,7 +206,7 @@ The backup you wanted to restore from is itself corrupt.
 
 Pre-deploy testing missed something; the deployed version misbehaves.
 
-1. **Roll back via the host.** On Cloud Run, shift traffic to the previous revision with `gcloud run services update-traffic` (see [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#rollback)); on the alternate Vercel path, promote the previous deployment. If the bad release shipped a migration, rolling back the image does not roll back the database: read [Rollback in production-deployment.md](production-deployment.md#rollback) first (an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap).
+1. **Roll back via the host.** On Cloud Run, shift traffic to the previous revision with `gcloud run services update-traffic` (see [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#rollback)); on the alternate Vercel path, promote the previous deployment. If the bad release shipped a migration, rolling back the image does not roll back the database: read [Rollback in production-deployment.md](production-deployment.md#rollback) first (an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap; going below `0007_llm_usage` first needs the `llm_usage` rows exported and truncated, see Rollback in production-deployment.md).
 2. **Validate** with the smoke test.
 3. **Investigate offline** in your dev environment.
 4. **Re-deploy with a fix** once the regression is identified + tested.

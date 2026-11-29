@@ -1082,3 +1082,21 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 **Related.** ADR-0031, ADR-0035, ADR-0036. Plan: `docs/superpowers/plans/2026-11-26-sqlalchemy-phase-6-removal.md`.
 
 > **Phase 7 note (2026-11-28):** `_prisma_migrations` was dropped by `0006_drop_legacy_tables` and deliberately not recreated by its downgrade (D3 of the phase 7 plan). 0001's adoption logic is unchanged and still serves pre-2026-11-20 restores.
+
+## ADR-0038: In-app Insights from Postgres, not the telemetry pipeline
+
+**Date.** 2026-11-29. **Status.** Accepted; implemented on `feat/in-app-insights`.
+
+**Context.** People wanted to see workflow health inside Composer. OpenTelemetry export goes to Google Cloud, needs a collector sidecar, samples 10% of traces, is off in production, and today emits only provider and WebSocket metrics. Run status, failure codes, timings, attempts and approvals are already in Postgres; LLM token counts were stored nowhere.
+
+**Decision.**
+- An Insights page (`/admin/insights`, `/designer/insights`) backed by one `GET /insights` route that runs live SQL aggregates over a range of 24h, 7d, 30d or 90d (default 7d). Any signed-in user may call it with a JWT; `ck_` API keys are not accepted.
+- A new `llm_usage` table (Alembic `0007_llm_usage`) gets one row of token counts per model response, written by a LangChain callback attached in `build_chat_model`. It stores counts, provider, model and node only, never prompt or response text. AI Builder chats and admin model tests run outside a workflow run and are not counted. A failed write, or one slower than 2 seconds, is logged and dropped: it never fails or stalls a run.
+- Scope is decided on the server. Admins see every workflow, or only their own with `mine=true`. Everyone else sees the workflows they own, and `mine` is ignored. A run another user made on a workflow you own appears only as a count: no execution id, link or error text.
+- Success rate is completed / (completed + failed); canceled runs are excluded from it and shown as their own volume bucket. Slowest steps are sampled over the 2,000 most recent runs in range. Each request runs under a 10 second statement timeout, and the route is rate-limited to 30 per minute per user (`rate_limit_insights_per_minute`).
+- `0007` also adds indexes on `workflow_executions(started_at)` and `(workflow_id, started_at)`. Its downgrade refuses while `llm_usage` has rows, because nothing else records token counts: export the rows, `TRUNCATE llm_usage`, then downgrade.
+- No prices or cost; no charting dependency (the charts are SVG); no pre-aggregated rollups.
+
+**Consequences.** Numbers are exact and current. Token counts start when this shipped, so earlier runs show none. Query cost grows with runs in range; the indexes keep 100k runs fast, and rollups can be added behind the same API if needed. Rolling the database below `0007` needs the `llm_usage` rows exported and truncated first. OpenTelemetry remains for infrastructure signals.
+
+**Related.** ADR-0033 (Postgres-backed shared state). Spec: `docs/superpowers/specs/2026-11-29-in-app-insights-design.md`. Plan: `docs/superpowers/plans/2026-11-29-in-app-insights.md`.

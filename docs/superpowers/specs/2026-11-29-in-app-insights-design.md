@@ -1,7 +1,7 @@
 # In-app Insights — design
 
 **Date:** 2026-11-29
-**Status:** Approved in brainstorming 2026-11-29; implementation plan to follow.
+**Status:** Implemented on feat/in-app-insights (2026-11-29).
 **Decision record:** ADR-0038 (written with the implementation).
 
 ## Problem

@@ -20,7 +20,8 @@ This is what we plan to ship over the next four quarters, what we've shipped rec
 | 21 reference templates | 2026-11-02 | Includes the decision-node routing example in addition to the earlier file-watch pipeline |
 | Single + bulk delete on /runs/history | 2026-04-30 | Members delete their own; admin overrides (with the "admin can't delete other users' workflows" carve-out preserved) |
 | MCP base64-blob sanitiser | 2026-05-04 | Closes the OAB-reported defect class; Highspot xlsx fetches no longer OOM the agent context |
-| SQLAlchemy 2 + Alembic persistence (Prisma removed) | 2026-11 | Alembic is the only migration tool (head `0006_drop_legacy_tables`); the Prisma client, CLI and `_prisma_migrations` table are gone, and checkpoints use the official LangGraph Postgres saver tables |
+| In-app Insights | 2026-11 | Admins and designers see runs, success rate, failures, speed, approval wait and LLM token counts inside Composer, live from Postgres; designers see only workflows they own. New `llm_usage` table (counts only) |
+| SQLAlchemy 2 + Alembic persistence (Prisma removed) | 2026-11 | Alembic is the only migration tool (head `0006_drop_legacy_tables` when it shipped); the Prisma client, CLI and `_prisma_migrations` table are gone, and checkpoints use the official LangGraph Postgres saver tables |
 | Execution observability + processing attempts | 2026-11 | `execution_attempts` history and read-only `GET /executions/{id}/observability` and `/attempts` views for runners and administrators |
 | Join barrier + save/run validation | 2026-11 | A Join fed by parallel paths waits for every path and runs once; missing branches and Join problems warn on save and are refused (422) on run, publish, promote, external invoke and resume |
 | Opt-in OpenTelemetry export (partial) | 2026-11 | OTLP metrics for provider calls and WebSocket delivery, an HTTP server span, and safe exception logging; the remaining cataloged signals are not yet emitted |

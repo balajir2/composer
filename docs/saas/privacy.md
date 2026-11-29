@@ -34,6 +34,7 @@ The full schema is defined by the SQLAlchemy models in [`../../src/db/models/`](
 | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` | Per-step state snapshots in the official LangGraph Postgres saver tables, used for resume and approval pauses | Possibly — same content as execution input/output |
 | `execution_events` | Persisted, sequence-numbered execution events streamed over the WebSocket and replayed on reconnect | Possibly — events can carry node inputs/outputs |
 | `execution_attempts` | Bounded processing attempts per execution (status, lease, timestamps, failure code) used by durable execution | No |
+| `llm_usage` | One row per LLM response inside a workflow run: execution, workflow and node ids, provider, model, input and output token counts, timestamp. Counts only: never prompt or response text. Retained as long as the run it belongs to; deleted with the run or workflow (cascade). Feeds the Insights page | No |
 | `approvals` | Human-approval decisions, the deciding user, optional feedback string | Possibly — feedback may include PII |
 | Document upload (`POST /uploads/extract-text`) | **Not stored** — extracted text is returned to the caller; the request stream is closed and bytes released | n/a |
 
