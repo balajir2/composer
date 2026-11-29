@@ -435,3 +435,42 @@ async def test_build_graph_wraps_executors() -> None:
 
     assert types_by_node["s"] == ["node_started", "node_completed"]
     assert types_by_node["e"] == ["node_started", "node_completed"]
+
+
+class _NodeIdProbe:
+    """Records the node id visible to code running inside the node."""
+
+    def __init__(self) -> None:
+        self.seen: str | None = None
+
+    async def arun(self, state: Any) -> dict[str, Any]:
+        from src.engine.context import get_current_node_id
+
+        self.seen = get_current_node_id()
+        return {"variables": {}, "node_results": {}}
+
+
+async def test_node_id_is_set_while_the_node_runs_and_cleared_after() -> None:
+    from src.engine.context import get_current_node_id
+
+    probe = _NodeIdProbe()
+    arun = wrap_executor_with_events(probe, _FakeNode("node-7"))  # pyright: ignore[reportArgumentType]
+    await arun(initial_state())
+    assert probe.seen == "node-7"
+    assert get_current_node_id() is None
+
+
+async def test_node_id_is_cleared_after_a_raising_or_interrupting_executor() -> None:
+    from langgraph.errors import GraphInterrupt
+
+    from src.engine.context import get_current_node_id
+
+    raising = wrap_executor_with_events(_RaisingExecutor(), _FakeNode("node-8"))  # pyright: ignore[reportArgumentType]
+    with pytest.raises(RuntimeError, match="boom"):
+        await raising(initial_state())
+    assert get_current_node_id() is None
+
+    pausing = wrap_executor_with_events(_InterruptingExecutor(), _FakeNode("node-9"))  # pyright: ignore[reportArgumentType]
+    with pytest.raises(GraphInterrupt):
+        await pausing(initial_state())
+    assert get_current_node_id() is None

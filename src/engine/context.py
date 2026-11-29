@@ -9,7 +9,7 @@ contextvars.
 
 from __future__ import annotations
 
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -72,6 +72,22 @@ def get_current_execution_id() -> str | None:
     return _current_execution_id.get()
 
 
+_current_node_id: ContextVar[str | None] = ContextVar("_current_node_id", default=None)
+
+
+def set_current_node_id(node_id: str | None) -> Token[str | None]:
+    """Mark which workflow node the current task is running; reset with the returned token."""
+    return _current_node_id.set(node_id)
+
+
+def reset_current_node_id(token: Token[str | None]) -> None:
+    _current_node_id.reset(token)
+
+
+def get_current_node_id() -> str | None:
+    return _current_node_id.get()
+
+
 def set_current_event_bus(bus: PostgresEventStore | None) -> None:
     _current_event_bus.set(bus)
 
@@ -85,9 +101,12 @@ __all__ = [
     "get_current_event_bus",
     "get_current_execution_id",
     "get_current_langsmith",
+    "get_current_node_id",
     "get_current_sessionmaker",
+    "reset_current_node_id",
     "set_current_event_bus",
     "set_current_execution_id",
     "set_current_langsmith",
+    "set_current_node_id",
     "set_current_sessionmaker",
 ]
