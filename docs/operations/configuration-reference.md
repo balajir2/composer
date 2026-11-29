@@ -211,6 +211,7 @@ Every environment variable Composer reads, with its default and purpose. The bac
 | `RATE_LIMIT_FORGOT_PASSWORD_PER_MINUTE` | `5` | See the rate-limit table in docs/api-reference.md. |
 | `RATE_LIMIT_APPROVAL_EMAIL_PER_MINUTE` | `20` | Higher than forgot-password's 5/min: legitimate approve/reject clicking plus headroom for transient email-security-scanner prefetches (e.g. Microsoft Safe Links) both need to fit without tripping the limiter. |
 | `RATE_LIMIT_BUILDER_PER_MINUTE` | `20` | See the rate-limit table in docs/api-reference.md. |
+| `RATE_LIMIT_INSIGHTS_PER_MINUTE` | `30` | See the rate-limit table in docs/api-reference.md. |
 
 ### Reverse proxy
 
