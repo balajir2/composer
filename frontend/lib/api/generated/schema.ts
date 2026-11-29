@@ -725,8 +725,8 @@ export interface paths {
          *
          *     Cascade scope:
          *       - `approvals` rows — via the FK `ON DELETE CASCADE`.
-         *       - LangGraph checkpoints + checkpoint_writes — keyed by
-         *         `thread_id` (no FK to execution by design — checkpoints can
+         *       - LangGraph checkpoints, blobs and pending writes (the official
+         *         saver's three tables) — keyed by `thread_id` (no FK to execution by design — checkpoints can
          *         outlive the execution row in some scenarios).  We delete
          *         them explicitly here because once the execution is gone the
          *         checkpoints are unreachable garbage.
@@ -873,6 +873,23 @@ export interface paths {
         put?: never;
         /** Evaluate Data Transform Expression */
         post: operations["evaluate_data_transform_expression_expressions_evaluate_data_transform_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Insights */
+        get: operations["get_insights_insights_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1542,6 +1559,15 @@ export interface components {
             /** Revokedat */
             revokedAt?: string | null;
         };
+        /** ApprovalWait */
+        ApprovalWait: {
+            /** Decisions */
+            decisions: number;
+            /** Medianseconds */
+            medianSeconds: number | null;
+            /** Maxseconds */
+            maxSeconds: number | null;
+        };
         /** ArcadeNode */
         ArcadeNode: {
             /** Id */
@@ -1810,6 +1836,38 @@ export interface components {
             itemVar: string;
             /** Initial */
             initial?: unknown | null;
+        };
+        /** DayTokens */
+        DayTokens: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Model */
+            model: string;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
+        };
+        /** DayVolume */
+        DayVolume: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Completed */
+            completed: number;
+            /** Failed */
+            failed: number;
+            /** Waiting */
+            waiting: number;
+            /** Inprogress */
+            inProgress: number;
+            /** Canceled */
+            canceled: number;
         };
         /** DecisionExample */
         DecisionExample: {
@@ -2229,6 +2287,24 @@ export interface components {
             /** Model */
             model?: string | null;
         };
+        /** FailureCodeRow */
+        FailureCodeRow: {
+            /** Failurecode */
+            failureCode: string | null;
+            /** Count */
+            count: number;
+            /** Guidance */
+            guidance: string;
+            /** Workflows */
+            workflows: components["schemas"]["WorkflowRef"][];
+        };
+        /** Failures */
+        Failures: {
+            /** Bycode */
+            byCode: components["schemas"]["FailureCodeRow"][];
+            /** Recent */
+            recent: components["schemas"]["RecentFailure"][];
+        };
         /** FileTriggerNode */
         FileTriggerNode: {
             /** Id */
@@ -2434,6 +2510,23 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Headline */
+        Headline: {
+            /** Runs */
+            runs: number;
+            /** Completed */
+            completed: number;
+            /** Failed */
+            failed: number;
+            /** Successrate */
+            successRate: number | null;
+            /** Medianrunseconds */
+            medianRunSeconds: number | null;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
+        };
         /** HttpNode */
         HttpNode: {
             /** Id */
@@ -2499,6 +2592,30 @@ export interface components {
             falseLabel?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** InsightsResponse */
+        InsightsResponse: {
+            /**
+             * Range
+             * @enum {string}
+             */
+            range: "24h" | "7d" | "30d" | "90d";
+            /**
+             * Generatedat
+             * Format: date-time
+             */
+            generatedAt: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "all" | "mine";
+            headline: components["schemas"]["Headline"];
+            /** Volume */
+            volume: components["schemas"]["DayVolume"][];
+            failures: components["schemas"]["Failures"];
+            speed: components["schemas"]["Speed"];
+            tokens: components["schemas"]["Tokens"];
         };
         /** JiraNode */
         JiraNode: {
@@ -2974,6 +3091,23 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** RecentFailure */
+        RecentFailure: {
+            /** Executionid */
+            executionId: string | null;
+            workflow: components["schemas"]["WorkflowRef"];
+            /**
+             * Failedat
+             * Format: date-time
+             */
+            failedAt: string;
+            /** Failurecode */
+            failureCode: string | null;
+            /** Viewable */
+            viewable: boolean;
+            /** Error */
+            error: string | null;
+        };
         /**
          * RecoveryAssessmentState
          * @enum {string}
@@ -3083,6 +3217,14 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** Speed */
+        Speed: {
+            /** Workflows */
+            workflows: components["schemas"]["WorkflowSpeed"][];
+            /** Sloweststeps */
+            slowestSteps: components["schemas"]["StepSpeed"][];
+            approvalWait: components["schemas"]["ApprovalWait"];
+        };
         /** SsoExchangeRequest */
         SsoExchangeRequest: {
             /** Azuretoken */
@@ -3148,6 +3290,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** StepSpeed */
+        StepSpeed: {
+            workflow: components["schemas"]["WorkflowRef"];
+            /** Nodeid */
+            nodeId: string;
+            /** Nodelabel */
+            nodeLabel: string;
+            /** Runs */
+            runs: number;
+            /** Medianms */
+            medianMs: number;
+            /** Maxms */
+            maxMs: number;
+        };
         /** TestConnectionResponse */
         TestConnectionResponse: {
             /** Ok */
@@ -3165,6 +3321,13 @@ export interface components {
             accessTokenExpiresAt: number;
             /** Refreshtokenexpiresat */
             refreshTokenExpiresAt: number;
+        };
+        /** Tokens */
+        Tokens: {
+            /** Byday */
+            byDay: components["schemas"]["DayTokens"][];
+            /** Byworkflow */
+            byWorkflow: components["schemas"]["WorkflowTokens"][];
         };
         /** ToolSummary */
         ToolSummary: {
@@ -3596,6 +3759,35 @@ export interface components {
             updatedAt: unknown;
             /** Warnings */
             warnings?: components["schemas"]["WorkflowWarning"][];
+        };
+        /** WorkflowRef */
+        WorkflowRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** WorkflowSpeed */
+        WorkflowSpeed: {
+            workflow: components["schemas"]["WorkflowRef"];
+            /** Runs */
+            runs: number;
+            /** Medianseconds */
+            medianSeconds: number;
+            /** Maxseconds */
+            maxSeconds: number;
+        };
+        /** WorkflowTokens */
+        WorkflowTokens: {
+            workflow: components["schemas"]["WorkflowRef"];
+            /** Model */
+            model: string;
+            /** Calls */
+            calls: number;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
         };
         /**
          * WorkflowUpdate
@@ -5410,6 +5602,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvaluateDataTransformResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_insights_insights_get: {
+        parameters: {
+            query?: {
+                range?: "24h" | "7d" | "30d" | "90d";
+                mine?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightsResponse"];
                 };
             };
             /** @description Validation Error */
