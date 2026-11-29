@@ -6,20 +6,29 @@ compare correctly. Days are UTC.
 """
 
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import TextClause, bindparam, text
+from sqlalchemy import TextClause, bindparam, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.execution_observability import failure_guidance
+from src.db.models import Workflow
 from src.db.types import UTCDateTime, ensure_utc
 from src.insights.models import (
+    ApprovalWait,
+    DayTokens,
     DayVolume,
     FailureCodeRow,
     Failures,
     Headline,
+    InsightsResponse,
     RecentFailure,
+    Speed,
+    StepSpeed,
+    Tokens,
     WorkflowRef,
+    WorkflowSpeed,
+    WorkflowTokens,
 )
 from src.insights.scope import InsightsScope
 
@@ -173,4 +182,167 @@ async def failures(
             for r in by_code
         ],
         recent=recent_rows,
+    )
+
+
+def _node_label(nodes: Any, node_id: str) -> str:
+    if not isinstance(nodes, list):
+        return node_id
+    for raw in cast("list[Any]", nodes):
+        if not isinstance(raw, dict):
+            continue
+        node = cast("dict[str, Any]", raw)
+        if node.get("id") != node_id:
+            continue
+        raw_data = node.get("data")
+        data = cast("dict[str, Any]", raw_data) if isinstance(raw_data, dict) else {}
+        return str(data.get("nodeName") or data.get("label") or node.get("type") or node_id)
+    return node_id
+
+
+async def speed(
+    session: AsyncSession, scope: InsightsScope, since: datetime, until: datetime
+) -> Speed:
+    params = _params(scope, since, until)
+    per_workflow = (
+        await session.execute(
+            _sql(
+                "SELECT w.id, w.name, count(*), "
+                f"percentile_cont(0.5) WITHIN GROUP (ORDER BY {_DURATION}), max({_DURATION}) "
+                f"{_RUN_FROM} WHERE {_RUN_WINDOW} AND {_SCOPE} AND {_FINISHED} "
+                "GROUP BY w.id, w.name ORDER BY 4 DESC, w.id LIMIT 20"
+            ),
+            params,
+        )
+    ).all()
+    steps = (
+        await session.execute(
+            _sql(
+                "SELECT e.workflow_id, w.name, r.key, count(*), "
+                "percentile_cont(0.5) WITHIN GROUP (ORDER BY (r.value->>'durationMs')::float), "
+                "max((r.value->>'durationMs')::float) "
+                f"{_RUN_FROM} CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(e.node_results) = "
+                "'object' THEN e.node_results ELSE '{}'::jsonb END) AS r "
+                f"WHERE {_RUN_WINDOW} AND {_SCOPE} AND jsonb_typeof(r.value) = 'object' "
+                "AND (r.value->>'durationMs') ~ '^[0-9]+(\\.[0-9]+)?$' "
+                "GROUP BY e.workflow_id, w.name, r.key ORDER BY 5 DESC, e.workflow_id, r.key LIMIT 10"
+            ),
+            params,
+        )
+    ).all()
+    wait = (
+        await session.execute(
+            _sql(
+                "SELECT count(*), "
+                "percentile_cont(0.5) WITHIN GROUP "
+                "(ORDER BY EXTRACT(EPOCH FROM (a.created_at - p.ended_at))), "
+                "max(EXTRACT(EPOCH FROM (a.created_at - p.ended_at))) "
+                "FROM execution_attempts r "
+                "JOIN execution_attempts p ON p.execution_id = r.execution_id "
+                "AND p.ordinal = r.ordinal - 1 AND p.result = 'paused' "
+                "JOIN approvals a ON a.id = r.approval_id "
+                "JOIN workflow_executions e ON e.id = r.execution_id "
+                "JOIN workflows w ON w.id = e.workflow_id "
+                "WHERE r.trigger_kind = 'resume' AND a.created_at >= :since AND a.created_at < :until "
+                f"AND {_SCOPE}"
+            ),
+            params,
+        )
+    ).one()
+    workflow_ids = list({str(r[0]) for r in steps})
+    nodes_by_workflow: dict[str, Any] = {}
+    if workflow_ids:
+        found = await session.execute(
+            select(Workflow.id, Workflow.nodes).where(Workflow.id.in_(workflow_ids))
+        )
+        nodes_by_workflow = {str(row[0]): row[1] for row in found}
+    return Speed(
+        workflows=[
+            WorkflowSpeed(
+                workflow=WorkflowRef(id=r[0], name=r[1]),
+                runs=int(r[2]),
+                median_seconds=float(r[3]),
+                max_seconds=float(r[4]),
+            )
+            for r in per_workflow
+        ],
+        slowest_steps=[
+            StepSpeed(
+                workflow=WorkflowRef(id=r[0], name=r[1]),
+                node_id=r[2],
+                node_label=_node_label(nodes_by_workflow.get(str(r[0])), r[2]),
+                runs=int(r[3]),
+                median_ms=float(r[4]),
+                max_ms=float(r[5]),
+            )
+            for r in steps
+        ],
+        approval_wait=ApprovalWait(
+            decisions=int(wait[0]), median_seconds=_float(wait[1]), max_seconds=_float(wait[2])
+        ),
+    )
+
+
+async def tokens(
+    session: AsyncSession, scope: InsightsScope, since: datetime, until: datetime
+) -> Tokens:
+    params = _params(scope, since, until)
+    window = f"u.created_at >= :since AND u.created_at < :until AND {_SCOPE}"
+    usage_from = "FROM llm_usage u JOIN workflows w ON w.id = u.workflow_id"
+    by_day = (
+        await session.execute(
+            _sql(
+                "SELECT date_trunc('day', u.created_at)::date, u.model, "
+                f"sum(u.input_tokens), sum(u.output_tokens) {usage_from} WHERE {window} "
+                "GROUP BY 1, 2 ORDER BY 1, 2"
+            ),
+            params,
+        )
+    ).all()
+    by_workflow = (
+        await session.execute(
+            _sql(
+                "SELECT w.id, w.name, u.model, count(*), sum(u.input_tokens), sum(u.output_tokens) "
+                f"{usage_from} WHERE {window} GROUP BY w.id, w.name, u.model "
+                "ORDER BY sum(u.input_tokens) + sum(u.output_tokens) DESC, w.id, u.model"
+            ),
+            params,
+        )
+    ).all()
+    return Tokens(
+        by_day=[
+            DayTokens(day=r[0], model=r[1], input_tokens=int(r[2]), output_tokens=int(r[3]))
+            for r in by_day
+        ],
+        by_workflow=[
+            WorkflowTokens(
+                workflow=WorkflowRef(id=r[0], name=r[1]),
+                model=r[2],
+                calls=int(r[3]),
+                input_tokens=int(r[4]),
+                output_tokens=int(r[5]),
+            )
+            for r in by_workflow
+        ],
+    )
+
+
+async def build_insights(
+    session: AsyncSession,
+    scope: InsightsScope,
+    *,
+    since: datetime,
+    until: datetime,
+    range_key: str,
+    generated_at: datetime,
+) -> InsightsResponse:
+    return InsightsResponse(
+        range=range_key,  # type: ignore[arg-type]
+        generated_at=generated_at,
+        scope="all" if scope.owner_id is None else "mine",
+        headline=await headline(session, scope, since, until),
+        volume=await volume_by_day(session, scope, since, until),
+        failures=await failures(session, scope, since, until),
+        speed=await speed(session, scope, since, until),
+        tokens=await tokens(session, scope, since, until),
     )

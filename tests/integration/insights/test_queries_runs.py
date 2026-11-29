@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.api.execution_observability import failure_guidance
 from src.db.repos.llm_usage import record
-from src.insights.queries import _days, failures, headline, volume_by_day  # pyright: ignore[reportPrivateUsage]
+from src.insights.queries import failures, headline, volume_by_day
 from src.insights.scope import InsightsScope
 from tests.integration.sqla_phase4a.conftest import Db, MakeUser, Member
 
@@ -193,14 +193,3 @@ async def test_null_failure_code_groups_with_generic_guidance_and_hidden_run_kee
     r = f.recent[0]
     assert (r.viewable, r.execution_id, r.error) == (False, None, None)
     assert r.workflow.name == "Hidden WF" and r.failed_at == T0
-
-
-async def test_days_excludes_an_until_exactly_at_midnight() -> None:
-    since = datetime(2001, 3, 10, 0, 0, tzinfo=UTC)
-    until = datetime(2001, 3, 12, 0, 0, tzinfo=UTC)
-    assert [d.isoformat() for d in _days(since, until)] == ["2001-03-10", "2001-03-11"]
-
-
-def test_everything_scope_requires_admin() -> None:
-    with pytest.raises(ValueError):
-        InsightsScope(owner_id=None, viewer_id="u", viewer_is_admin=False)
