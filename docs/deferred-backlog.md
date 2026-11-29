@@ -284,3 +284,10 @@ config supports ESLint 10.
 `tests/unit/db/test_legacy_tables_gone.py` allows whole files (the `ALLOWED` set) to mention the
 dropped tables and the old saver. A new use in an allowed file goes unnoticed. Allow specific
 lines or patterns instead.
+
+## 🟡 Redundant `workflow_executions_workflow_id_idx`
+
+Revision `0007_llm_usage` added `(workflow_id, started_at)` on `workflow_executions` for Insights. Its leading
+column makes the older single-column `workflow_executions_workflow_id_idx` redundant. It is kept for now
+because dropping it is a separate lock window on a hot table; drop it in a later revision to save write
+amplification, after confirming no plan relies on it (`EXPLAIN` the workflow-scoped queries).

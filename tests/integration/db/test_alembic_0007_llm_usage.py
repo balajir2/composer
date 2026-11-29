@@ -120,6 +120,8 @@ def test_downgrade_refuses_while_usage_rows_exist() -> None:
             assert _usage_count(conn, ex_id) == 1
         finally:
             _cleanup(conn, user_id, wf_id)
+            # If the guard ever regresses and the downgrade succeeds, put the schema back.
+            _alembic("upgrade", "head")
 
 
 def test_usage_rows_are_deleted_with_their_run() -> None:
