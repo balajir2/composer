@@ -1,13 +1,14 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getInsights, type InsightsResponse } from "@/lib/api/insights";
 import { InsightsPage } from "./insights-page";
 
+const nav = vi.hoisted(() => ({ search: "range=7d" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   usePathname: () => "/designer/insights",
-  useSearchParams: () => new URLSearchParams("range=7d"),
+  useSearchParams: () => new URLSearchParams(nav.search),
 }));
 vi.mock("@/lib/api/insights", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/insights")>()),
@@ -64,18 +65,18 @@ const data: InsightsResponse = {
   tokens: { byDay: [], byWorkflow: [] },
 };
 
-function renderPage() {
+function renderPage(audience: "admin" | "designer" = "designer") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <InsightsPage audience="designer" />
+      <InsightsPage audience={audience} />
     </QueryClientProvider>
   );
 }
 
 describe("InsightsPage", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    nav.search = "range=7d";
     vi.mocked(getInsights).mockResolvedValue(data);
   });
   afterEach(() => cleanup());
@@ -91,7 +92,67 @@ describe("InsightsPage", () => {
     const link = await screen.findByRole("link", { name: /Invoices/ });
     expect(link).toHaveAttribute("href", "/runs/w1/executions/e1");
     expect(screen.getByText("Run by another user")).toBeInTheDocument();
-    expect(screen.queryByText("boom")).toBeInTheDocument();
+    expect(screen.getByText("boom")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Recent failed runs" });
+    expect(within(list).getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("never renders the error of a run the viewer cannot open", async () => {
+    const [first, second] = data.failures.recent;
+    vi.mocked(getInsights).mockResolvedValue({
+      ...data,
+      failures: { ...data.failures, recent: [first!, { ...second!, error: "secret" }] },
+    });
+    renderPage();
+    expect(await screen.findByText("Run by another user")).toBeInTheDocument();
+    expect(screen.queryByText("secret")).not.toBeInTheDocument();
+  });
+
+  it("shows a dash when there is no success rate", async () => {
+    vi.mocked(getInsights).mockResolvedValue({
+      ...data,
+      headline: { ...data.headline, successRate: null },
+    });
+    renderPage();
+    expect(await screen.findByText("Success rate")).toBeInTheDocument();
+    const card = screen.getByText("Success rate").closest("[data-slot=card]") as HTMLElement;
+    expect(within(card).getByText("—")).toBeInTheDocument();
+  });
+
+  it("offers 'Only my workflows' to admins but not designers", async () => {
+    renderPage("admin");
+    expect(await screen.findByLabelText("Only my workflows")).toBeInTheDocument();
+    cleanup();
+    renderPage("designer");
+    await screen.findByText("Success rate");
+    expect(screen.queryByLabelText("Only my workflows")).not.toBeInTheDocument();
+  });
+
+  it("passes mine=true for an admin and ignores it for a designer", async () => {
+    nav.search = "range=7d&mine=true";
+    renderPage("admin");
+    await screen.findByText("Success rate");
+    expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: true });
+    cleanup();
+    vi.mocked(getInsights).mockClear();
+    renderPage("designer");
+    await screen.findByText("Success rate");
+    expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: false });
+  });
+
+  it("falls back to 7d for an invalid range", async () => {
+    nav.search = "range=1y";
+    renderPage();
+    await screen.findByText("Success rate");
+    expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: false });
+    expect(screen.getByLabelText("Time range")).toHaveValue("7d");
+  });
+
+  it("shows the approval-wait and token notes", async () => {
+    renderPage();
+    expect(await screen.findByText(/Counted from 27 Nov 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Token counts start when Insights shipped/)).toBeInTheDocument();
+    expect(screen.getByText("Volume")).toBeInTheDocument();
   });
 
   it("says the slowest steps are sampled", async () => {
@@ -121,6 +182,7 @@ describe("InsightsPage", () => {
     vi.mocked(getInsights).mockResolvedValue({ ...data, headline: { ...data.headline, runs: 0 } });
     renderPage();
     expect(await screen.findByText("No runs in this period")).toBeInTheDocument();
+    expect(screen.queryByText("Volume")).not.toBeInTheDocument();
   });
 
   it("shows a retry card when the request fails", async () => {

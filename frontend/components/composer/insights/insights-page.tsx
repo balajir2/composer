@@ -105,7 +105,7 @@ function Body({ data }: { data: InsightsResponse }) {
             {data.failures.byCode.length === 0 ? (
               <p className="text-sm text-muted-foreground">No failures in this period</p>
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full text-sm" aria-label="Failures by reason">
                 <thead className="text-left text-muted-foreground">
                   <tr>
                     <th scope="col">Reason</th>
@@ -128,7 +128,7 @@ function Body({ data }: { data: InsightsResponse }) {
               </table>
             )}
             {data.failures.recent.length > 0 && (
-              <ul className="space-y-1 text-sm">
+              <ul className="space-y-1 text-sm" aria-label="Recent failed runs">
                 {data.failures.recent.map((r, i) => (
                   <li key={r.executionId ?? `hidden-${i}`} className="flex flex-wrap gap-2">
                     {r.viewable && r.executionId ? (
@@ -148,59 +148,63 @@ function Body({ data }: { data: InsightsResponse }) {
                       {new Date(r.failedAt).toLocaleString()}
                     </span>
                     <code>{r.failureCode ?? "unclassified"}</code>
-                    {r.error && <span className="text-muted-foreground">{r.error}</span>}
+                    {r.viewable && r.error && (
+                      <span className="text-muted-foreground">{r.error}</span>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
           </Section>
           <Section title="Speed">
-            <table className="w-full text-sm">
-              <thead className="text-left text-muted-foreground">
-                <tr>
-                  <th scope="col">Workflow</th>
-                  <th scope="col">Runs</th>
-                  <th scope="col">Median</th>
-                  <th scope="col">Slowest</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.speed.workflows.map((w) => (
-                  <tr key={w.workflow.id} className="border-t">
-                    <td className="py-2 pr-4">{w.workflow.name}</td>
-                    <td>{w.runs}</td>
-                    <td>{fmtSeconds(w.medianSeconds)}</td>
-                    <td>{fmtSeconds(w.maxSeconds)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {data.speed.slowestSteps.length > 0 && (
-              <h4 className="pt-2 text-sm font-medium">
-                Slowest steps (latest 2,000 runs in this period)
-              </h4>
-            )}
-            {data.speed.slowestSteps.length > 0 && (
-              <table className="w-full text-sm">
+            {data.speed.workflows.length > 0 && (
+              <table className="w-full text-sm" aria-label="Speed by workflow">
                 <thead className="text-left text-muted-foreground">
                   <tr>
-                    <th scope="col">Step</th>
                     <th scope="col">Workflow</th>
+                    <th scope="col">Runs</th>
                     <th scope="col">Median</th>
                     <th scope="col">Slowest</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.speed.slowestSteps.map((s) => (
-                    <tr key={`${s.workflow.id}-${s.nodeId}`} className="border-t">
-                      <td className="py-2 pr-4">{s.nodeLabel}</td>
-                      <td>{s.workflow.name}</td>
-                      <td>{fmtSeconds(s.medianMs / 1000)}</td>
-                      <td>{fmtSeconds(s.maxMs / 1000)}</td>
+                  {data.speed.workflows.map((w) => (
+                    <tr key={w.workflow.id} className="border-t">
+                      <td className="py-2 pr-4">{w.workflow.name}</td>
+                      <td>{w.runs}</td>
+                      <td>{fmtSeconds(w.medianSeconds)}</td>
+                      <td>{fmtSeconds(w.maxSeconds)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            )}
+            {data.speed.slowestSteps.length > 0 && (
+              <>
+                <h4 className="pt-2 text-sm font-medium">
+                  Slowest steps (latest 2,000 runs in this period)
+                </h4>
+                <table className="w-full text-sm" aria-label="Slowest steps">
+                  <thead className="text-left text-muted-foreground">
+                    <tr>
+                      <th scope="col">Step</th>
+                      <th scope="col">Workflow</th>
+                      <th scope="col">Median</th>
+                      <th scope="col">Slowest</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.speed.slowestSteps.map((s) => (
+                      <tr key={`${s.workflow.id}-${s.nodeId}`} className="border-t">
+                        <td className="py-2 pr-4">{s.nodeLabel}</td>
+                        <td>{s.workflow.name}</td>
+                        <td>{fmtSeconds(s.medianMs / 1000)}</td>
+                        <td>{fmtSeconds(s.maxMs / 1000)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
             )}
             <p className="text-sm">
               Approval wait: median {fmtSeconds(data.speed.approvalWait.medianSeconds)}, longest{" "}
@@ -227,7 +231,7 @@ function Body({ data }: { data: InsightsResponse }) {
                 ),
               }))}
             />
-            <table className="w-full text-sm">
+            <table className="w-full text-sm" aria-label="LLM tokens by workflow">
               <thead className="text-left text-muted-foreground">
                 <tr>
                   <th scope="col">Workflow</th>
