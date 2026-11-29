@@ -299,3 +299,11 @@ step's full input and output. It is capped to the 2,000 most recent runs in the 
 runs under a 10 s statement timeout, so cost is bounded. If the figure must cover every run, store per-node
 durations in a slim column or table (or pre-aggregate daily). The approval-wait query has no index for its
 `approvals.created_at` filter; approval volume is low, so add one only if it shows up as slow.
+
+## 🔴 `frontend/e2e/admin.spec.ts` is stale (admins now land on `/admin`)
+
+Its `loginAs` helper waits for `/runs` after sign-in, but admins are now redirected to `/admin`, so all four
+tests fail on that line before reaching their own checks (found 2026-11-29 while adding `e2e/insights.spec.ts`,
+whose copy waits for `/(runs|admin)/`). CI runs only the smoke specs (`auth`, `security-headers`,
+`builder-race`), so neither file runs in CI. Fix the helper (or move it into `e2e/fixtures/`) and consider
+adding the admin and insights specs to the CI smoke set.
