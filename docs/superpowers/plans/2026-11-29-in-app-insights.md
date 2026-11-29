@@ -1,5 +1,7 @@
 # In-app Insights Implementation Plan
 
+> **Amended during execution (2026-11-29):** Task 4 review added a `canceled` daily bucket (`DayVolume.canceled`), deterministic orderings, a scope guard in `InsightsScope.__post_init__`, and made `failure_guidance` return `str`. Task 8 code below includes the Canceled series. The committed code is authoritative where it differs from Tasks 1-4 here.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add an Insights page inside Composer. Admins see all workflows and designers see their own, for 24h, 7d, 30d or 90d. The page shows run volume and success rate, failures and their causes, speed (runs, steps, approval wait) and LLM token usage.
@@ -2106,7 +2108,7 @@ const data: InsightsResponse = {
   generatedAt: "2026-11-29T10:00:00Z",
   scope: "mine",
   headline: { runs: 4, completed: 2, failed: 1, successRate: 2 / 3, medianRunSeconds: 20, inputTokens: 1500, outputTokens: 300 },
-  volume: [{ day: "2026-11-28", completed: 2, failed: 1, waiting: 1, inProgress: 0 }],
+  volume: [{ day: "2026-11-28", completed: 2, failed: 1, canceled: 0, waiting: 1, inProgress: 0 }],
   failures: {
     byCode: [{ failureCode: "execution_error", count: 1, guidance: "A step failed.", workflows: [{ id: "w1", name: "Invoices" }] }],
     recent: [
@@ -2186,6 +2188,7 @@ const STATUS_SERIES = [
   { key: "completed", label: "Completed", className: "fill-emerald-500" },
   { key: "failed", label: "Failed", className: "fill-red-500" },
   { key: "waiting", label: "Waiting for approval", className: "fill-amber-400" },
+  { key: "canceled", label: "Canceled", className: "fill-slate-400" },
   { key: "inProgress", label: "Running or queued", className: "fill-sky-400" },
 ];
 const MODEL_COLOURS = ["fill-violet-500", "fill-sky-500", "fill-emerald-500", "fill-amber-500", "fill-rose-500", "fill-slate-400"];
@@ -2235,7 +2238,7 @@ function Body({ data }: { data: InsightsResponse }) {
           <Section title="Volume">
             <BarChart
               series={STATUS_SERIES}
-              bars={data.volume.map((d) => ({ label: fmtDay(d.day), values: { completed: d.completed, failed: d.failed, waiting: d.waiting, inProgress: d.inProgress } }))}
+              bars={data.volume.map((d) => ({ label: fmtDay(d.day), values: { completed: d.completed, failed: d.failed, canceled: d.canceled, waiting: d.waiting, inProgress: d.inProgress } }))}
             />
           </Section>
           <Section title="Failures">

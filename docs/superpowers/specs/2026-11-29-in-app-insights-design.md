@@ -77,7 +77,7 @@ Pure async functions over an `AsyncSession`. Each takes `scope: InsightsScope`, 
 - **`InsightsScope`** is either `Everything` or `OwnedBy(user_id)`. `OwnedBy` filters every query with `workflows.user_id = :user_id`, joined through `workflow_id`. It is the only authorization input, and every query applies it the same way.
 - **Functions:**
   - `headline(...)` returns the run count, success rate, median run seconds, and input and output tokens.
-  - `volume_by_day(...)` returns, per UTC day, counts by status (`completed`, `failed`, `waiting_approval`, and `running` + `queued` together).
+  - `volume_by_day(...)` returns, per UTC day, counts by status: `completed`, `failed`, `canceled`, `waiting_approval`, and `running` + `queued` together. Canceled runs count toward `runs` but not toward the success rate; a cancel isn't a failure.
   - `failures(...)` returns two things:
     - per `failure_code`: count, guidance text from `src/api/execution_observability.py`, and the workflows affected;
     - the 10 most recent failed runs. Each has `execution_id`, workflow, time, code, and `viewable: bool`. `error` text is included only when it is viewable.
