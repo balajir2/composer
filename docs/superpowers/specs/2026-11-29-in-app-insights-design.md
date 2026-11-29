@@ -52,12 +52,12 @@ Operators and designers want to see how workflows are doing (volume, failures, s
 | `model` | text, not null | Model id as configured |
 | `input_tokens` | integer, not null | |
 | `output_tokens` | integer, not null | |
-| `created_at` | timestamptz, not null, default now() | |
+| `created_at` | `timestamp(3)` without time zone (UTC, like every timestamp column), not null, default `CURRENT_TIMESTAMP` | |
 
-- **Indexes:** `(created_at)` and `(workflow_id, created_at)`.
+- **Indexes:** `(created_at)`, `(workflow_id, created_at)`, and `(execution_id)`. The last one keeps `ON DELETE CASCADE` from a deleted run (or a bulk delete of finished runs) from scanning the whole table.
 - **Indexes added on `workflow_executions` in the same revision:** `(started_at)` and `(workflow_id, started_at)`. Today it has only `workflow_id`, `user_id`, `thread_id`, the idempotency key and the pending-approval partial index.
 - **Content rule:** no prompt or response text, only counts, model and provider.
-- **Downgrade:** drops the table and the two new indexes. Usage rows are lost; this is acceptable because they are derived accounting, not run state.
+- **Downgrade:** refuses while `llm_usage` holds any row, following revision `0005`'s precedent, because token counts are stored nowhere else and can't be rebuilt. To downgrade, export the rows, `TRUNCATE llm_usage`, then downgrade. On an empty table it drops the table and the two new run indexes.
 
 ### 2. Token capture
 
