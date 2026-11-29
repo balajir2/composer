@@ -74,7 +74,7 @@ Operators and designers want to see how workflows are doing (volume, failures, s
 
 Pure async functions over an `AsyncSession`. Each takes `scope: InsightsScope`, `since: datetime` and `until: datetime`.
 
-- **`InsightsScope`** is either `Everything` or `OwnedBy(user_id)`. `OwnedBy` filters every query with `workflows.user_id = :user_id`, joined through `workflow_id`. It is the only authorization input, and every query applies it the same way.
+- **`InsightsScope`** is a frozen dataclass with `owner_id`, `viewer_id` and `viewer_is_admin`. `owner_id=None` means every workflow; otherwise every query filters with `workflows.user_id = :owner_id`, joined through `workflow_id`. `__post_init__` refuses the everything scope (`owner_id=None`) for a non-admin viewer. It is the only authorization input, and every query applies it the same way.
 - **Functions:**
   - `headline(...)` returns the run count, success rate, median run seconds, and input and output tokens.
   - `volume_by_day(...)` returns, per UTC day, counts by status: `completed`, `failed`, `canceled`, `waiting_approval`, and `running` + `queued` together. Canceled runs count toward `runs` but not toward the success rate; a cancel isn't a failure.
@@ -136,6 +136,9 @@ Pure async functions over an `AsyncSession`. Each takes `scope: InsightsScope`, 
 - Every query is limited by a range of at most 90 days and uses the indexes above.
 - The slowest-steps query unnests `node_results` for at most the 2,000 most recent runs in range, and ranks in SQL (`LIMIT 10`).
 - `build_insights` sets `SET LOCAL statement_timeout = '10s'`, so a slow page fails cleanly with a 500 instead of holding database resources.
+- The whole request has a 15 second deadline (`asyncio.timeout`); past it the route answers 503 "Insights took too long; try a shorter range" rather than 500. The statement timeout bounds only each statement, and a request runs about a dozen in sequence.
+- A per-process semaphore allows two Insights requests at once. A third is refused immediately with 503 and `Retry-After: 5`, never queued, so heavy or overlapping requests cannot hold the connection pool and starve live runs.
+- The frontend caches a result for 60 seconds and does not refetch on window focus.
 - **Target:** `GET /insights` under 300 ms with 100k runs in range, checked by a coarse integration test on seeded data.
 
 ## Security and privacy

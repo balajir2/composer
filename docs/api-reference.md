@@ -396,7 +396,7 @@ Run, failure, speed and LLM-token aggregates for the Insights page. Computed liv
 
 Token counts come from `llm_usage` and begin when the feature shipped; earlier runs have none. The table holds counts, provider and model only.
 
-**Errors.** `401` not signed in (or an API key); `422` `range` is not one of the four values; `429` rate limit exceeded; `500` a database error (each request runs under a 10 second statement timeout).
+**Errors.** `401` not signed in (or an API key); `422` `range` is not one of the four values; `429` rate limit exceeded; `500` a database error (each statement runs under a 10 second timeout); `503` with `Insights took too long; try a shorter range` when the request exceeds its 15 second deadline, or with `Insights is busy; try again in a moment` and `Retry-After: 5` when two Insights requests are already running in that server process (requests are refused, never queued).
 
 ## Health
 
