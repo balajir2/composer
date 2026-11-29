@@ -32,6 +32,7 @@ class DayVolume(_Camel):
     failed: int
     waiting: int
     in_progress: int
+    canceled: int
 
 
 class FailureCodeRow(_Camel):

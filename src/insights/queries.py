@@ -28,7 +28,6 @@ _RUN_WINDOW = "e.started_at >= :since AND e.started_at < :until"
 _RUN_FROM = "FROM workflow_executions e JOIN workflows w ON w.id = e.workflow_id"
 _DURATION = "EXTRACT(EPOCH FROM (e.completed_at - e.started_at))"
 _FINISHED = "e.status IN ('completed', 'failed') AND e.completed_at IS NOT NULL"
-_GENERIC_GUIDANCE = "This execution failed. Contact an administrator if the problem continues."
 
 
 def _sql(statement: str) -> TextClause:
@@ -42,7 +41,8 @@ def _params(scope: InsightsScope, since: datetime, until: datetime) -> dict[str,
 
 
 def _days(since: datetime, until: datetime) -> list[date]:
-    first, last = ensure_utc(since).date(), ensure_utc(until).date()
+    first = ensure_utc(since).date()
+    last = (ensure_utc(until) - timedelta(microseconds=1)).date()
     return [first + timedelta(days=i) for i in range((last - first).days + 1)]
 
 
@@ -98,7 +98,8 @@ async def volume_by_day(
                 "count(*) FILTER (WHERE e.status = 'completed'), "
                 "count(*) FILTER (WHERE e.status = 'failed'), "
                 "count(*) FILTER (WHERE e.status = 'waiting_approval'), "
-                "count(*) FILTER (WHERE e.status IN ('running', 'queued')) "
+                "count(*) FILTER (WHERE e.status IN ('running', 'queued')), "
+                "count(*) FILTER (WHERE e.status = 'canceled') "
                 f"{_RUN_FROM} WHERE {_RUN_WINDOW} AND {_SCOPE} GROUP BY 1"
             ),
             _params(scope, since, until),
@@ -115,6 +116,7 @@ async def volume_by_day(
                 failed=int(r[2]) if r else 0,
                 waiting=int(r[3]) if r else 0,
                 in_progress=int(r[4]) if r else 0,
+                canceled=int(r[5]) if r else 0,
             )
         )
     return out
@@ -129,7 +131,7 @@ async def failures(
                 "SELECT e.failure_code, count(*) AS n, "
                 "jsonb_agg(DISTINCT jsonb_build_object('id', w.id, 'name', w.name)) "
                 f"{_RUN_FROM} WHERE {_RUN_WINDOW} AND {_SCOPE} AND e.status = 'failed' "
-                "GROUP BY e.failure_code ORDER BY n DESC"
+                "GROUP BY e.failure_code ORDER BY n DESC, e.failure_code NULLS LAST"
             ),
             _params(scope, since, until),
         )
@@ -140,7 +142,7 @@ async def failures(
                 "SELECT e.id, e.user_id, e.failure_code, e.error, "
                 "COALESCE(e.completed_at, e.started_at) AS failed_at, w.id, w.name "
                 f"{_RUN_FROM} WHERE {_RUN_WINDOW} AND {_SCOPE} AND e.status = 'failed' "
-                "ORDER BY failed_at DESC LIMIT 10"
+                "ORDER BY failed_at DESC, e.id DESC LIMIT 10"
             ),
             _params(scope, since, until),
         )
@@ -148,12 +150,11 @@ async def failures(
     recent_rows: list[RecentFailure] = []
     for r in recent:
         viewable = scope.viewer_is_admin or r[1] == scope.viewer_id
-        failed_at = r[4] if isinstance(r[4], datetime) else datetime.fromisoformat(str(r[4]))
         recent_rows.append(
             RecentFailure(
                 execution_id=r[0] if viewable else None,
                 workflow=WorkflowRef(id=r[5], name=r[6]),
-                failed_at=ensure_utc(failed_at),
+                failed_at=ensure_utc(r[4]),
                 failure_code=r[2],
                 viewable=viewable,
                 error=r[3] if viewable else None,
@@ -164,8 +165,10 @@ async def failures(
             FailureCodeRow(
                 failure_code=r[0],
                 count=int(r[1]),
-                guidance=failure_guidance(r[0]) or _GENERIC_GUIDANCE,
-                workflows=[WorkflowRef(**w) for w in sorted(r[2], key=lambda w: w["name"])],
+                guidance=failure_guidance(r[0]),
+                workflows=[
+                    WorkflowRef(**w) for w in sorted(r[2], key=lambda w: (w["name"], w["id"]))
+                ],
             )
             for r in by_code
         ],

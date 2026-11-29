@@ -24,3 +24,7 @@ class InsightsScope:
     owner_id: str | None
     viewer_id: str
     viewer_is_admin: bool
+
+    def __post_init__(self) -> None:
+        if self.owner_id is None and not self.viewer_is_admin:
+            raise ValueError("only an admin may use the everything scope")

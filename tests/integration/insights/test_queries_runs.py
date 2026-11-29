@@ -9,7 +9,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.insights.queries import failures, headline, volume_by_day
+from src.api.execution_observability import failure_guidance
+from src.db.repos.llm_usage import record
+from src.insights.queries import _days, failures, headline, volume_by_day  # pyright: ignore[reportPrivateUsage]
 from src.insights.scope import InsightsScope
 from tests.integration.sqla_phase4a.conftest import Db, MakeUser, Member
 
@@ -106,9 +108,39 @@ async def test_member_never_sees_another_members_workflow(
     other = await make_user()
     wf = await db.seed_workflow(other)
     await db.seed_execution(wf, other, status="completed", started_at=T0, completed_at=T0)
+    failed = await db.seed_execution(
+        wf,
+        other,
+        status="failed",
+        started_at=T0,
+        completed_at=T0,
+        failure_code="execution_error",
+        error="other secret",
+    )
+    await db.seed_execution(wf, other, status="canceled", started_at=T0, completed_at=T0)
+    async with sessionmaker_() as s:
+        assert await record(
+            s,
+            execution_id=failed,
+            node_id=None,
+            provider="anthropic",
+            model="m",
+            input_tokens=7,
+            output_tokens=3,
+        )
+        await s.commit()
+    now = datetime.now(UTC)
     async with sessionmaker_() as s:
         h = await headline(s, _mine(member), SINCE, UNTIL)
+        tokens = await headline(s, _mine(member), now - timedelta(days=1), now + timedelta(days=1))
+        days = await volume_by_day(s, _mine(member), SINCE, UNTIL)
+        f = await failures(s, _mine(member), SINCE, UNTIL)
     assert h.runs == 0
+    assert (tokens.input_tokens, tokens.output_tokens) == (0, 0)
+    assert all(
+        d.completed == d.failed == d.waiting == d.in_progress == d.canceled == 0 for d in days
+    )
+    assert f.by_code == [] and f.recent == []
 
 
 async def test_admin_everything_scope_counts_all_owners(
@@ -128,4 +160,47 @@ async def test_admin_everything_scope_counts_all_owners(
     scope = InsightsScope(owner_id=None, viewer_id=member.id, viewer_is_admin=True)
     async with sessionmaker_() as s:
         h = await headline(s, scope, *window)
-    assert h.runs >= 2
+        mine = await headline(s, _mine(member), *window)
+    assert h.runs == 2
+    assert mine.runs == 1
+
+
+async def test_canceled_runs_count_but_not_in_success_rate(
+    db: Db, member: Member, sessionmaker_: async_sessionmaker[AsyncSession]
+) -> None:
+    wf = await db.seed_workflow(member)
+    await db.seed_execution(wf, member, status="completed", started_at=T0, completed_at=T0)
+    await db.seed_execution(wf, member, status="failed", started_at=T0, completed_at=T0)
+    await db.seed_execution(wf, member, status="canceled", started_at=T0, completed_at=T0)
+    async with sessionmaker_() as s:
+        h = await headline(s, _mine(member), SINCE, UNTIL)
+        days = await volume_by_day(s, _mine(member), SINCE, UNTIL)
+    assert (h.runs, h.completed, h.failed) == (3, 1, 1)
+    assert h.success_rate == pytest.approx(0.5)
+    assert {d.day.isoformat(): d.canceled for d in days}["2001-03-10"] == 1
+
+
+async def test_null_failure_code_groups_with_generic_guidance_and_hidden_run_keeps_context(
+    db: Db, member: Member, make_user: MakeUser, sessionmaker_: async_sessionmaker[AsyncSession]
+) -> None:
+    runner = await make_user()
+    wf = await db.seed_workflow(member, name="Hidden WF")
+    await db.seed_execution(wf, runner, status="failed", started_at=T0, completed_at=T0, error="x")
+    async with sessionmaker_() as s:
+        f = await failures(s, _mine(member), SINCE, UNTIL)
+    assert [(r.failure_code, r.count) for r in f.by_code] == [(None, 1)]
+    assert f.by_code[0].guidance == failure_guidance(None)
+    r = f.recent[0]
+    assert (r.viewable, r.execution_id, r.error) == (False, None, None)
+    assert r.workflow.name == "Hidden WF" and r.failed_at == T0
+
+
+async def test_days_excludes_an_until_exactly_at_midnight() -> None:
+    since = datetime(2001, 3, 10, 0, 0, tzinfo=UTC)
+    until = datetime(2001, 3, 12, 0, 0, tzinfo=UTC)
+    assert [d.isoformat() for d in _days(since, until)] == ["2001-03-10", "2001-03-11"]
+
+
+def test_everything_scope_requires_admin() -> None:
+    with pytest.raises(ValueError):
+        InsightsScope(owner_id=None, viewer_id="u", viewer_is_admin=False)

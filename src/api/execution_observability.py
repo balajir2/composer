@@ -89,7 +89,7 @@ class ExecutionAttemptPage(BaseModel):
     items: list[ExecutionAttemptRead]
 
 
-def failure_guidance(code: str | None) -> str | None:
+def failure_guidance(code: str | None) -> str:
     return _GENERIC_GUIDANCE if code is None else _GUIDANCE.get(code, _GENERIC_GUIDANCE)
 
 
