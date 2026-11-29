@@ -1,10 +1,17 @@
 """Add llm_usage (token counts per LLM call) and two run indexes for Insights.
 
-llm_usage holds counts, provider and model only, never prompt or response text. It is
-derived accounting, not run state: downgrade drops it and its rows are lost.
+llm_usage holds counts, provider and model only, never prompt or response text. Its rows
+are NOT reconstructible (nothing else stores token counts), so downgrade refuses while any
+row exists rather than destroy them: export the rows, `TRUNCATE llm_usage`, then downgrade.
 workflow_executions gains (started_at) and (workflow_id, started_at) so Insights'
-time-ranged aggregates use an index. CONCURRENTLY is not used: env.py runs the whole
-upgrade in one transaction; lock waits are bounded by the 5 s lock_timeout.
+time-ranged aggregates use an index; llm_usage(execution_id) is indexed so ON DELETE CASCADE
+from a run does not scan the table.
+
+Locks: CREATE TABLE with its two foreign keys takes SHARE ROW EXCLUSIVE on workflows and
+workflow_executions, and the index builds take SHARE on workflow_executions. All are held
+until env.py's single transaction commits (CONCURRENTLY cannot run inside it), so writes to
+both tables wait for the whole migration. A writer holding locks for more than the 5 s
+lock_timeout fails the deploy; re-running the migration is safe.
 
 Revision ID: 0007_llm_usage
 Revises: 0006_drop_legacy_tables
@@ -65,6 +72,7 @@ def upgrade() -> None:
             name="llm_usage_tokens_nonnegative_check",
         ),
     )
+    op.create_index("llm_usage_execution_id_idx", TABLE, ["execution_id"])
     op.create_index("llm_usage_created_at_idx", TABLE, ["created_at"])
     op.create_index("llm_usage_workflow_id_created_at_idx", TABLE, ["workflow_id", "created_at"])
     op.create_index("workflow_executions_started_at_idx", EXECUTIONS, ["started_at"])
@@ -75,6 +83,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     _bound_locks()
+    rows = op.get_bind().scalar(sa.text(f"SELECT count(*) FROM {TABLE}")) or 0
+    if rows:
+        raise RuntimeError(
+            f"refusing to downgrade: {rows} llm_usage rows would be destroyed and cannot be "
+            "rebuilt, since nothing else records token counts. To proceed deliberately, export "
+            "llm_usage first, then run `TRUNCATE llm_usage`, and downgrade again."
+        )
     op.drop_index("workflow_executions_workflow_id_started_at_idx", table_name=EXECUTIONS)
     op.drop_index("workflow_executions_started_at_idx", table_name=EXECUTIONS)
     op.drop_table(TABLE)

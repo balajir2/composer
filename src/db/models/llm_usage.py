@@ -17,6 +17,7 @@ class LlmUsage(Base):
             "input_tokens >= 0 AND output_tokens >= 0",
             name="llm_usage_tokens_nonnegative_check",
         ),
+        Index("llm_usage_execution_id_idx", "execution_id"),
         Index("llm_usage_created_at_idx", "created_at"),
         Index("llm_usage_workflow_id_created_at_idx", "workflow_id", "created_at"),
     )
