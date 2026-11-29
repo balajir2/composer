@@ -39,6 +39,8 @@ async def test_admin_sees_all_and_can_narrow_to_mine(
     ).json()
     assert everything["scope"] == "all" and everything["headline"]["runs"] >= 1
     assert mine["scope"] == "mine"
+    # The admin owns no workflows here, so narrowing to their own must drop the member's run.
+    assert mine["headline"]["runs"] == 0
 
 
 async def test_designer_cannot_open_another_users_failed_run(
