@@ -291,3 +291,11 @@ Revision `0007_llm_usage` added `(workflow_id, started_at)` on `workflow_executi
 column makes the older single-column `workflow_executions_workflow_id_idx` redundant. It is kept for now
 because dropping it is a separate lock window on a hot table; drop it in a later revision to save write
 amplification, after confirming no plan relies on it (`EXPLAIN` the workflow-scoped queries).
+
+## 🟡 Insights: slim storage for step durations and approval-wait indexes
+
+The Insights "slowest steps" figure reads `workflow_executions.node_results`, whose step records also hold each
+step's full input and output. It is capped to the 2,000 most recent runs in the range, and every Insights query
+runs under a 10 s statement timeout, so cost is bounded. If the figure must cover every run, store per-node
+durations in a slim column or table (or pre-aggregate daily). The approval-wait query has no index for its
+`approvals.created_at` filter; approval volume is low, so add one only if it shows up as slow.

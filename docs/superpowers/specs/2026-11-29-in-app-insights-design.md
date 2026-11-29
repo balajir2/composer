@@ -83,7 +83,7 @@ Pure async functions over an `AsyncSession`. Each takes `scope: InsightsScope`, 
     - the 10 most recent failed runs. Each has `execution_id`, workflow, time, code, and `viewable: bool`. `error` text is included only when it is viewable.
   - `speed(...)` returns three things:
     - per workflow: runs, median and max duration, over finished runs only;
-    - the top 10 steps by median `node_results[*].durationMs`, each with workflow, node label, median and max;
+    - the top 10 steps by median `node_results[*].durationMs`, each with workflow, node label, median and max. They are measured over the **2,000 most recent runs** in scope and range: each step record also holds that step's full input and output, so reading every run in a 90-day window would load every prompt and response. The page says the figure is sampled;
     - approval wait (median and max), one sample per decided pause. Each sample is `approvals.created_at` minus the `ended_at` of the attempt that paused. That attempt is the one in `execution_attempts` with `result = 'paused'` and `ordinal` one below the resume attempt whose `approval_id` is the decision. This handles several approvals in one run. The run's `_pending_approval_since` variable can't be used, because it keeps only the latest pause and the run's final variables can overwrite it. Attempt history starts with revision `0005` (2026-11-27), so earlier pauses are not counted, and the page says so.
   - `tokens(...)` returns tokens per UTC day by model, and per workflow and model.
 - **Definitions:**
@@ -134,7 +134,8 @@ Pure async functions over an `AsyncSession`. Each takes `scope: InsightsScope`, 
 ## Performance
 
 - Every query is limited by a range of at most 90 days and uses the indexes above.
-- The slowest-steps query unnests `node_results` only for runs in range and ranks in SQL (`LIMIT 10`).
+- The slowest-steps query unnests `node_results` for at most the 2,000 most recent runs in range, and ranks in SQL (`LIMIT 10`).
+- `build_insights` sets `SET LOCAL statement_timeout = '10s'`, so a slow page fails cleanly with a 500 instead of holding database resources.
 - **Target:** `GET /insights` under 300 ms with 100k runs in range, checked by a coarse integration test on seeded data.
 
 ## Security and privacy
