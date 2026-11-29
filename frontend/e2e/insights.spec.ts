@@ -20,9 +20,14 @@ test.afterEach(async () => {
 function promoteToAdmin(email: string): void {
   const scriptPath = path.join(__dirname, "..", "scripts", "promote_admin.py");
   const pythonBin =
-    process.platform === "win32"
-      ? "d:/GitHub/composer/.venv/Scripts/python.exe"
-      : "d:/GitHub/composer/.venv/bin/python";
+    process.env.COMPOSER_PYTHON ??
+    path.join(
+      __dirname,
+      "..",
+      "..",
+      ".venv",
+      process.platform === "win32" ? "Scripts/python.exe" : "bin/python"
+    );
   execSync(`"${pythonBin}" "${scriptPath}" "${email}"`, { stdio: "inherit" });
 }
 

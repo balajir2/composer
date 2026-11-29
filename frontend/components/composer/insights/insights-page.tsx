@@ -30,6 +30,10 @@ const MODEL_COLOURS = [
   "fill-slate-400",
 ];
 
+// Approval wait is measured from execution_attempts, which records from this date
+// (Alembic revision 0005_execution_attempts).
+const ATTEMPT_HISTORY_START = "27 Nov 2026";
+
 const fmtInt = (n: number) => n.toLocaleString();
 const fmtSeconds = (s: number | null | undefined) =>
   s == null
@@ -211,53 +215,55 @@ function Body({ data }: { data: InsightsResponse }) {
               {fmtSeconds(data.speed.approvalWait.maxSeconds)} ({data.speed.approvalWait.decisions}{" "}
               decisions).{" "}
               <span className="text-muted-foreground">
-                Counted from 27 Nov 2026, when attempt history began.
+                Counted from {ATTEMPT_HISTORY_START}, when attempt history began.
               </span>
             </p>
           </Section>
-          <Section title="LLM tokens">
-            <BarChart
-              series={models.map((m, i) => ({
-                key: m,
-                label: m,
-                className: MODEL_COLOURS[i % MODEL_COLOURS.length] ?? "fill-slate-400",
-              }))}
-              bars={tokenDays.map((day) => ({
-                label: fmtDay(day),
-                values: Object.fromEntries(
-                  data.tokens.byDay
-                    .filter((d) => d.day === day)
-                    .map((d) => [d.model, d.inputTokens + d.outputTokens])
-                ),
-              }))}
-            />
-            <table className="w-full text-sm" aria-label="LLM tokens by workflow">
-              <thead className="text-left text-muted-foreground">
-                <tr>
-                  <th scope="col">Workflow</th>
-                  <th scope="col">Model</th>
-                  <th scope="col">Calls</th>
-                  <th scope="col">Input</th>
-                  <th scope="col">Output</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.tokens.byWorkflow.map((t) => (
-                  <tr key={`${t.workflow.id}-${t.model}`} className="border-t">
-                    <td className="py-2 pr-4">{t.workflow.name}</td>
-                    <td>{t.model}</td>
-                    <td>{fmtInt(t.calls)}</td>
-                    <td>{fmtInt(t.inputTokens)}</td>
-                    <td>{fmtInt(t.outputTokens)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="text-sm text-muted-foreground">
-              Token counts start when Insights shipped; earlier runs show none.
-            </p>
-          </Section>
         </>
+      )}
+      {(h.runs > 0 || data.tokens.byDay.length > 0) && (
+        <Section title="LLM tokens">
+          <BarChart
+            series={models.map((m, i) => ({
+              key: m,
+              label: m,
+              className: MODEL_COLOURS[i % MODEL_COLOURS.length] ?? "fill-slate-400",
+            }))}
+            bars={tokenDays.map((day) => ({
+              label: fmtDay(day),
+              values: Object.fromEntries(
+                data.tokens.byDay
+                  .filter((d) => d.day === day)
+                  .map((d) => [d.model, d.inputTokens + d.outputTokens])
+              ),
+            }))}
+          />
+          <table className="w-full text-sm" aria-label="LLM tokens by workflow">
+            <thead className="text-left text-muted-foreground">
+              <tr>
+                <th scope="col">Workflow</th>
+                <th scope="col">Model</th>
+                <th scope="col">Calls</th>
+                <th scope="col">Input</th>
+                <th scope="col">Output</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.tokens.byWorkflow.map((t) => (
+                <tr key={`${t.workflow.id}-${t.model}`} className="border-t">
+                  <td className="py-2 pr-4">{t.workflow.name}</td>
+                  <td>{t.model}</td>
+                  <td>{fmtInt(t.calls)}</td>
+                  <td>{fmtInt(t.inputTokens)}</td>
+                  <td>{fmtInt(t.outputTokens)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-sm text-muted-foreground">
+            Token counts start when Insights shipped; earlier runs show none.
+          </p>
+        </Section>
       )}
     </>
   );
@@ -271,10 +277,13 @@ export function InsightsPage({ audience }: { audience: "admin" | "designer" }) {
   const range: InsightsRange = INSIGHTS_RANGES.includes(raw as InsightsRange)
     ? (raw as InsightsRange)
     : "7d";
-  const mine = audience === "admin" && params.get("mine") === "true";
+  // The backend ignores mine for non-admins; an admin on the designer page still wants only their own.
+  const mine = audience === "designer" || params.get("mine") === "true";
   const q = useQuery({
     queryKey: ["insights", range, mine],
     queryFn: () => getInsights({ range, mine }),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
   const setParam = (key: string, value: string | null) => {

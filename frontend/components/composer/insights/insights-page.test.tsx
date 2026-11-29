@@ -128,14 +128,29 @@ describe("InsightsPage", () => {
     expect(screen.queryByLabelText("Only my workflows")).not.toBeInTheDocument();
   });
 
-  it("passes mine=true for an admin and ignores it for a designer", async () => {
+  it("passes mine=true for an admin who asks for it", async () => {
     nav.search = "range=7d&mine=true";
     renderPage("admin");
     await screen.findByText("Success rate");
     expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: true });
-    cleanup();
-    vi.mocked(getInsights).mockClear();
+  });
+
+  it("asks for mine on the designer page, even without the switch", async () => {
     renderPage("designer");
+    await screen.findByText("Success rate");
+    expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: true });
+  });
+
+  it("admin on the designer page gets mine: true", async () => {
+    // An admin's role is not visible to the page; the designer audience alone decides.
+    nav.search = "range=7d&mine=false";
+    renderPage("designer");
+    await screen.findByText("Success rate");
+    expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: true });
+  });
+
+  it("an admin on the admin page sees everything by default", async () => {
+    renderPage("admin");
     await screen.findByText("Success rate");
     expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: false });
   });
@@ -144,7 +159,7 @@ describe("InsightsPage", () => {
     nav.search = "range=1y";
     renderPage();
     await screen.findByText("Success rate");
-    expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: false });
+    expect(getInsights).toHaveBeenLastCalledWith({ range: "7d", mine: true });
     expect(screen.getByLabelText("Time range")).toHaveValue("7d");
   });
 
@@ -183,6 +198,28 @@ describe("InsightsPage", () => {
     renderPage();
     expect(await screen.findByText("No runs in this period")).toBeInTheDocument();
     expect(screen.queryByText("Volume")).not.toBeInTheDocument();
+  });
+
+  it("shows LLM tokens even when no run started in the period", async () => {
+    vi.mocked(getInsights).mockResolvedValue({
+      ...data,
+      headline: { ...data.headline, runs: 0 },
+      tokens: {
+        byDay: [{ day: "2026-11-28", model: "gpt-test", inputTokens: 10, outputTokens: 5 }],
+        byWorkflow: [],
+      },
+    });
+    renderPage();
+    expect(await screen.findByText("No runs in this period")).toBeInTheDocument();
+    expect(screen.getByText("LLM tokens")).toBeInTheDocument();
+  });
+
+  it("does not refetch on window focus", async () => {
+    renderPage();
+    await screen.findByText("Success rate");
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(getInsights).toHaveBeenCalledTimes(1);
   });
 
   it("shows a retry card when the request fails", async () => {
