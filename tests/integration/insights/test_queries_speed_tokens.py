@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.db.models import (
@@ -13,6 +14,8 @@ from src.db.models import (
     ExecutionAttempt,
     LlmUsage,
 )
+from src.insights import queries
+from src.insights.models import Tokens
 from src.insights.queries import build_insights, speed, tokens
 from src.insights.scope import InsightsScope
 from tests.integration.sqla_phase4a.conftest import Db, MakeUser, Member
@@ -220,3 +223,129 @@ async def test_ties_are_ordered_deterministically(
         [(wf_a, "x"), (wf_a, "y"), (wf_b, "x")]
     )
     assert [w.workflow.id for w in tk.by_workflow] == sorted([wf_a, wf_b])
+
+
+async def test_slowest_steps_sample_only_the_most_recent_runs(
+    db: Db,
+    member: Member,
+    sessionmaker_: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(queries, "_STEP_SAMPLE_RUNS", 2)
+    wf = await db.seed_workflow(member)
+    for hours, node, ms in ((0, "oldest", 9000), (1, "mid", 20), (2, "newest", 10)):
+        await db.seed_execution(
+            wf,
+            member,
+            started_at=T0 + timedelta(hours=hours),
+            completed_at=T0 + timedelta(hours=hours, seconds=1),
+            node_results={node: {"durationMs": ms}},
+        )
+    async with sessionmaker_() as s:
+        sp = await speed(s, _mine(member), SINCE, UNTIL)
+    assert [x.node_id for x in sp.slowest_steps] == ["mid", "newest"]
+
+
+async def test_non_numeric_or_giant_duration_values_are_ignored(
+    db: Db, member: Member, sessionmaker_: async_sessionmaker[AsyncSession]
+) -> None:
+    wf = await db.seed_workflow(member)
+    await db.seed_execution(
+        wf,
+        member,
+        started_at=T0,
+        completed_at=T0 + timedelta(seconds=1),
+        node_results={
+            "huge": {"durationMs": "9" * 20},
+            "text": {"durationMs": "fast"},
+            "ok": {"durationMs": 12},
+        },
+    )
+    async with sessionmaker_() as s:
+        sp = await speed(s, _mine(member), SINCE, UNTIL)
+    assert [x.node_id for x in sp.slowest_steps] == ["ok"]
+
+
+async def test_two_approvals_in_one_run_are_two_waits(
+    db: Db, member: Member, sessionmaker_: async_sessionmaker[AsyncSession]
+) -> None:
+    wf = await db.seed_workflow(member)
+    ex = await db.seed_execution(
+        wf, member, status="completed", started_at=T0, completed_at=T0 + timedelta(hours=3)
+    )
+    m = timedelta(minutes=1)
+    async with sessionmaker_() as s:
+        a1 = Approval(
+            execution_id=ex,
+            node_id="a1",
+            approver_user_id=member.id,
+            decision=ApprovalDecision.APPROVED,
+            created_at=T0 + 30 * m,
+        )
+        a2 = Approval(
+            execution_id=ex,
+            node_id="a2",
+            approver_user_id=member.id,
+            decision=ApprovalDecision.APPROVED,
+            created_at=T0 + 100 * m,
+        )
+        s.add_all([a1, a2])
+        await s.flush()
+        plan = (
+            (1, 0, 10, AttemptResult.PAUSED, AttemptTriggerKind.RUN, None),
+            (2, 30, 50, AttemptResult.PAUSED, AttemptTriggerKind.RESUME, a1.id),
+            (3, 100, 101, AttemptResult.COMPLETED, AttemptTriggerKind.RESUME, a2.id),
+        )
+        for ordinal, start, end, result, kind, approval_id in plan:
+            s.add(
+                ExecutionAttempt(
+                    execution_id=ex,
+                    ordinal=ordinal,
+                    started_at=T0 + start * m,
+                    ended_at=T0 + end * m,
+                    result=result,
+                    lease_owner="w",
+                    lease_expires_at=T0 + timedelta(hours=5),
+                    trigger_kind=kind,
+                    approval_id=approval_id,
+                )
+            )
+        await s.commit()
+    async with sessionmaker_() as s:
+        sp = await speed(s, _mine(member), SINCE, UNTIL)
+    assert sp.approval_wait.decisions == 2
+    assert sp.approval_wait.median_seconds == pytest.approx(2100)
+    assert sp.approval_wait.max_seconds == pytest.approx(3000)
+
+
+async def test_build_insights_runs_every_query_under_a_statement_timeout(
+    member: Member,
+    sessionmaker_: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    real_tokens = queries.tokens
+
+    async def spy(
+        session: AsyncSession, scope: InsightsScope, since: datetime, until: datetime
+    ) -> Tokens:
+        seen.append(str(await session.scalar(text("SHOW statement_timeout"))))
+        return await real_tokens(session, scope, since, until)
+
+    monkeypatch.setattr(queries, "tokens", spy)
+    async with sessionmaker_() as s:
+        await build_insights(
+            s, _mine(member), since=SINCE, until=UNTIL, range_key="7d", generated_at=T0
+        )
+    assert seen == ["10s"]
+
+
+async def test_admin_everything_scope_reports_all(
+    member: Member, sessionmaker_: async_sessionmaker[AsyncSession]
+) -> None:
+    scope = InsightsScope(owner_id=None, viewer_id=member.id, viewer_is_admin=True)
+    async with sessionmaker_() as s:
+        whole = await build_insights(
+            s, scope, since=SINCE, until=UNTIL, range_key="30d", generated_at=T0
+        )
+    assert whole.scope == "all" and whole.range == "30d"

@@ -36,6 +36,10 @@ _SCOPE = "(CAST(:owner AS text) IS NULL OR w.user_id = CAST(:owner AS text))"
 _RUN_WINDOW = "e.started_at >= :since AND e.started_at < :until"
 _RUN_FROM = "FROM workflow_executions e JOIN workflows w ON w.id = e.workflow_id"
 _DURATION = "EXTRACT(EPOCH FROM (e.completed_at - e.started_at))"
+# Slowest steps read node_results (each node's full input and output), so they are computed
+# over a bounded sample of the most recent runs, never the whole window.
+_STEP_SAMPLE_RUNS = 2000
+_STATEMENT_TIMEOUT = "10s"
 _FINISHED = "e.status IN ('completed', 'failed') AND e.completed_at IS NOT NULL"
 
 
@@ -215,19 +219,25 @@ async def speed(
             params,
         )
     ).all()
+    # Sampled (most recent runs only) and includes the completed nodes of unfinished runs.
     steps = (
         await session.execute(
             _sql(
-                "SELECT e.workflow_id, w.name, r.key, count(*), "
+                "WITH recent AS (SELECT e.id, e.workflow_id, w.name, e.node_results "
+                f"{_RUN_FROM} WHERE {_RUN_WINDOW} AND {_SCOPE} "
+                "ORDER BY e.started_at DESC, e.id DESC LIMIT :step_sample) "
+                "SELECT e.workflow_id, e.name, r.key, count(*), "
                 "percentile_cont(0.5) WITHIN GROUP (ORDER BY (r.value->>'durationMs')::float), "
                 "max((r.value->>'durationMs')::float) "
-                f"{_RUN_FROM} CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(e.node_results) = "
-                "'object' THEN e.node_results ELSE '{}'::jsonb END) AS r "
-                f"WHERE {_RUN_WINDOW} AND {_SCOPE} AND jsonb_typeof(r.value) = 'object' "
-                "AND (r.value->>'durationMs') ~ '^[0-9]+(\\.[0-9]+)?$' "
-                "GROUP BY e.workflow_id, w.name, r.key ORDER BY 5 DESC, e.workflow_id, r.key LIMIT 10"
+                "FROM recent e CROSS JOIN LATERAL jsonb_each(CASE WHEN "
+                "jsonb_typeof(e.node_results) = 'object' THEN e.node_results "
+                "ELSE '{}'::jsonb END) AS r "
+                "WHERE jsonb_typeof(r.value) = 'object' "
+                "AND (r.value->>'durationMs') ~ '^[0-9]{1,15}(\\.[0-9]+)?$' "
+                "GROUP BY e.workflow_id, e.name, r.key "
+                "ORDER BY 5 DESC, e.workflow_id, r.key LIMIT 10"
             ),
-            params,
+            {**params, "step_sample": _STEP_SAMPLE_RUNS},
         )
     ).all()
     wait = (
@@ -243,6 +253,9 @@ async def speed(
                 "JOIN approvals a ON a.id = r.approval_id "
                 "JOIN workflow_executions e ON e.id = r.execution_id "
                 "JOIN workflows w ON w.id = e.workflow_id "
+                # Only resume claims carry an approval today; a future recovery claim that
+                # also carried approval_id would need revisiting (see _CLAIMABLE in
+                # src/db/repos/executions.py).
                 "WHERE r.trigger_kind = 'resume' AND a.created_at >= :since AND a.created_at < :until "
                 f"AND {_SCOPE}"
             ),
@@ -336,6 +349,8 @@ async def build_insights(
     range_key: str,
     generated_at: datetime,
 ) -> InsightsResponse:
+    # Transaction-local: bounds every aggregate below, which all share this session.
+    await session.execute(text(f"SET LOCAL statement_timeout = '{_STATEMENT_TIMEOUT}'"))
     return InsightsResponse(
         range=range_key,  # type: ignore[arg-type]
         generated_at=generated_at,
