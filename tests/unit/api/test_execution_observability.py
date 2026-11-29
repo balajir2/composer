@@ -7,10 +7,10 @@ import pytest
 
 from src.api.execution_observability import (
     _attempt,
-    _failure_guidance,
     _recovery_state,
     _to_admin_observability,
     _to_owner_observability,
+    failure_guidance,
 )
 from src.db.models import AttemptResult, AttemptTriggerKind
 from src.db.repos.execution_attempts import AttemptRecord
@@ -92,16 +92,16 @@ def test_admin_projection_and_recovery_states() -> None:
     ],
 )
 def test_controlled_failure_codes_have_fixed_safe_guidance(code: str, message: str) -> None:
-    assert _failure_guidance(code) == message
+    assert failure_guidance(code) == message
 
 
 def test_absent_and_unknown_failure_codes_use_generic_guidance() -> None:
     assert (
-        _failure_guidance(None)
+        failure_guidance(None)
         == "This execution failed. Contact an administrator if the problem continues."
     )
     assert (
-        _failure_guidance("unknown")
+        failure_guidance("unknown")
         == "This execution failed. Contact an administrator if the problem continues."
     )
     assert _to_owner_observability(_execution(failure_code=None), 0, False).failure_guidance == (
