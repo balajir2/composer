@@ -3,8 +3,10 @@
 Attached to every chat model in src/llm/providers.py::build_chat_model. It writes only
 inside a workflow run (a current execution id); AI Builder chats and admin model tests
 have none, so they write nothing. Only counts, provider and model are stored.
+A streaming node must enable stream_usage=True (OpenAI) or no usage is reported.
 """
 
+import asyncio
 import logging
 from typing import Any
 from uuid import UUID
@@ -21,6 +23,8 @@ from src.engine.context import (
 )
 
 logger = logging.getLogger(__name__)
+
+_WRITE_TIMEOUT_SECONDS = 2.0
 
 
 def usage_from_result(response: LLMResult) -> tuple[int, int] | None:
@@ -42,7 +46,9 @@ def usage_from_result(response: LLMResult) -> tuple[int, int] | None:
 
 async def _write(sessionmaker: async_sessionmaker[AsyncSession], **row: Any) -> None:
     async with sessionmaker() as session:
-        await llm_usage_repo.record(session, **row)
+        if not await llm_usage_repo.record(session, **row):
+            logger.debug("insights: run no longer exists, token usage not recorded")
+            return
         await session.commit()
 
 
@@ -72,14 +78,15 @@ class UsageRecorder(AsyncCallbackHandler):
             counts = usage_from_result(response)
             if counts is None:
                 return
-            await _write(
-                sessionmaker,
-                execution_id=execution_id,
-                node_id=get_current_node_id(),
-                provider=self.provider,
-                model=self.model,
-                input_tokens=counts[0],
-                output_tokens=counts[1],
-            )
+            async with asyncio.timeout(_WRITE_TIMEOUT_SECONDS):
+                await _write(
+                    sessionmaker,
+                    execution_id=execution_id,
+                    node_id=get_current_node_id(),
+                    provider=self.provider,
+                    model=self.model,
+                    input_tokens=counts[0],
+                    output_tokens=counts[1],
+                )
         except Exception:
             logger.warning("insights: token usage not recorded", exc_info=True)

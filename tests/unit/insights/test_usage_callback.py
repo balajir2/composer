@@ -1,6 +1,8 @@
 """UsageRecorder: records counts inside a run, never fails the model call."""
 
+import asyncio
 import logging
+import time
 from typing import Any
 
 import pytest
@@ -122,6 +124,57 @@ async def test_malformed_usage_metadata_is_swallowed_and_logged(
 def test_sync_invoke_still_runs_the_async_handler(
     in_run: None, writes: list[dict[str, Any]]
 ) -> None:
+    # Only proves the counting path runs on a sync .invoke. With a real engine the pooled psycopg
+    # connections belong to the main loop, so a sync-path write would fail and be logged; nothing
+    # in src calls a chat model synchronously.
     reply = _model(AIMessage(content="hi", usage_metadata=_usage(3, 4))).invoke("q")  # type: ignore[arg-type]
     assert reply.content == "hi"
     assert [(w["input_tokens"], w["output_tokens"]) for w in writes] == [(3, 4)]
+
+
+async def test_a_hung_write_is_bounded_and_never_stalls_the_call(
+    in_run: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def _hang(sessionmaker: Any, **kwargs: Any) -> None:
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(usage_callback, "_write", _hang)
+    monkeypatch.setattr(usage_callback, "_WRITE_TIMEOUT_SECONDS", 0.05, raising=False)
+    started = time.monotonic()
+    with caplog.at_level(logging.WARNING, logger="src.insights.usage_callback"):
+        reply = await _model(AIMessage(content="ok", usage_metadata=_usage(2, 3))).ainvoke("q")  # type: ignore[arg-type]
+    assert time.monotonic() - started < 2
+    assert reply.content == "ok"
+    assert len([r for r in caplog.records if r.exc_info is not None]) == 1
+
+
+def test_build_chat_model_adds_the_recorder_to_a_callback_manager(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langchain_core.callbacks import BaseCallbackManager
+
+    from src.config import get_settings
+    from src.llm import providers
+
+    raw = GenericFakeChatModel(messages=iter([]))
+    raw.callbacks = BaseCallbackManager(handlers=[])
+
+    def _fake_build(*args: Any, **kwargs: Any) -> GenericFakeChatModel:
+        return raw
+
+    monkeypatch.setattr(providers, "_build_raw_chat_model", _fake_build)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    get_settings.cache_clear()
+    try:
+        model = providers.build_chat_model("openai/gpt-4o-mini")
+    finally:
+        get_settings.cache_clear()
+    assert isinstance(model.callbacks, BaseCallbackManager)
+    assert [h for h in model.callbacks.handlers if isinstance(h, UsageRecorder)]
+
+
+def test_llm_usage_ids_is_none_without_a_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests._llm_usage_reset import llm_usage_ids
+
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+    assert asyncio.run(llm_usage_ids()) is None

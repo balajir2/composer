@@ -15,6 +15,7 @@ from src.engine.context import (
     set_current_sessionmaker,
 )
 from src.insights.usage_callback import UsageRecorder
+from tests._llm_usage_reset import delete_llm_usage_except, llm_usage_ids
 from tests.integration.sqla_phase4a.conftest import Db, Member
 
 pytestmark = pytest.mark.integration
@@ -57,39 +58,47 @@ async def test_call_inside_a_run_writes_a_row(
     ] == [(workflow_id, "agent-1", "anthropic", "claude-test", 11, 4)]
 
 
-_inserted_id: list[str] = []
-
-
-async def test_leftover_usage_row_part_1_inserts(
+async def test_usage_sweep_deletes_only_rows_created_after_the_snapshot(
     db: Db, member: Member, sessionmaker_: async_sessionmaker[AsyncSession]
 ) -> None:
-    """Deliberately leaves a row behind; the autouse fixture must sweep it."""
     workflow_id = await db.seed_workflow(member)
     execution_id = await db.seed_execution(workflow_id, member, status="running")
+
+    async def _add(tag: str) -> str:
+        async with sessionmaker_() as s:
+            await record(
+                s,
+                execution_id=execution_id,
+                node_id=tag,
+                provider="p",
+                model="m",
+                input_tokens=1,
+                output_tokens=1,
+            )
+            await s.commit()
+            return (
+                await s.execute(
+                    select(LlmUsage.id).where(
+                        LlmUsage.execution_id == execution_id, LlmUsage.node_id == tag
+                    )
+                )
+            ).scalar_one()
+
+    pre_existing = await _add("before")
+    keep = await llm_usage_ids()
+    assert keep is not None and pre_existing in keep
+    created_later = await _add("after")
+
+    await delete_llm_usage_except(keep)
+
     async with sessionmaker_() as s:
-        await record(
-            s,
-            execution_id=execution_id,
-            node_id="n",
-            provider="p",
-            model="m",
-            input_tokens=1,
-            output_tokens=1,
+        left = set(
+            (
+                await s.execute(select(LlmUsage.id).where(LlmUsage.execution_id == execution_id))
+            ).scalars()
         )
-        await s.commit()
-        row = (
-            await s.execute(select(LlmUsage.id).where(LlmUsage.execution_id == execution_id))
-        ).scalar_one()
-    _inserted_id.append(row)
-
-
-async def test_leftover_usage_row_part_2_is_gone(
-    sessionmaker_: async_sessionmaker[AsyncSession],
-) -> None:
-    """Runs after part 1 (file order): its row must not have survived the fixture."""
-    assert _inserted_id, "part 1 did not run first"
-    async with sessionmaker_() as s:
-        remaining = (
-            await s.execute(select(LlmUsage.id).where(LlmUsage.id == _inserted_id[0]))
-        ).all()
-    assert remaining == []
+    try:
+        assert left == {pre_existing}
+        assert created_later not in left
+    finally:
+        await delete_llm_usage_except(keep - {pre_existing})

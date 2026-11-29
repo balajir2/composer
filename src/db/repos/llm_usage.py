@@ -1,6 +1,8 @@
 """Write token counts; workflow_id is copied from the run in the same statement."""
 
-from sqlalchemy import text
+from typing import Any, cast
+
+from sqlalchemy import CursorResult, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.ids import new_id
@@ -36,4 +38,4 @@ async def record(
             "output_tokens": output_tokens,
         },
     )
-    return result.rowcount == 1  # type: ignore[attr-defined]
+    return cast("CursorResult[Any]", result).rowcount == 1
