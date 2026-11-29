@@ -20,7 +20,10 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "Designer",
     href: "/designer",
-    items: [{ href: "/designer", label: "Workflows" }],
+    items: [
+      { href: "/designer", label: "Workflows" },
+      { href: "/designer/insights", label: "Insights" },
+    ],
   },
   {
     label: "Run workflows",
@@ -37,6 +40,7 @@ const NAV_GROUPS: NavGroup[] = [
     adminOnly: true,
     items: [
       { href: "/admin", label: "Dashboard" },
+      { href: "/admin/insights", label: "Insights" },
       { href: "/admin/users", label: "Users" },
       { href: "/admin/mcp-servers", label: "MCP servers" },
       { href: "/admin/tools", label: "Built-in tools" },
@@ -85,7 +89,13 @@ export function RoleNav({
             </Link>
             <div className="flex flex-col">
               {group.items.map((it) => {
-                const active = isActive(pathname, it.href);
+                // A sibling with a longer matching href wins, so "/designer/insights"
+                // does not also light up "Workflows" ("/designer").
+                const active =
+                  isActive(pathname, it.href) &&
+                  !group.items.some(
+                    (o) => o.href.length > it.href.length && isActive(pathname, o.href)
+                  );
                 return (
                   <Link
                     key={it.href}
