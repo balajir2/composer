@@ -139,11 +139,11 @@ async def test_a_hung_write_is_bounded_and_never_stalls_the_call(
         await asyncio.sleep(10)
 
     monkeypatch.setattr(usage_callback, "_write", _hang)
-    monkeypatch.setattr(usage_callback, "_WRITE_TIMEOUT_SECONDS", 0.05, raising=False)
+    monkeypatch.setattr(usage_callback, "_WRITE_TIMEOUT_SECONDS", 0.05)
     started = time.monotonic()
     with caplog.at_level(logging.WARNING, logger="src.insights.usage_callback"):
         reply = await _model(AIMessage(content="ok", usage_metadata=_usage(2, 3))).ainvoke("q")  # type: ignore[arg-type]
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 1
     assert reply.content == "ok"
     assert len([r for r in caplog.records if r.exc_info is not None]) == 1
 
