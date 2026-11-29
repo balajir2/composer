@@ -30,7 +30,7 @@ from src.insights.models import (
     WorkflowSpeed,
     WorkflowTokens,
 )
-from src.insights.scope import InsightsScope
+from src.insights.scope import InsightsScope, RangeKey
 
 _SCOPE = "(CAST(:owner AS text) IS NULL OR w.user_id = CAST(:owner AS text))"
 _RUN_WINDOW = "e.started_at >= :since AND e.started_at < :until"
@@ -346,13 +346,13 @@ async def build_insights(
     *,
     since: datetime,
     until: datetime,
-    range_key: str,
+    range_key: RangeKey,
     generated_at: datetime,
 ) -> InsightsResponse:
     # Transaction-local: bounds every aggregate below, which all share this session.
     await session.execute(text(f"SET LOCAL statement_timeout = '{_STATEMENT_TIMEOUT}'"))
     return InsightsResponse(
-        range=range_key,  # type: ignore[arg-type]
+        range=range_key,
         generated_at=generated_at,
         scope="all" if scope.owner_id is None else "mine",
         headline=await headline(session, scope, since, until),

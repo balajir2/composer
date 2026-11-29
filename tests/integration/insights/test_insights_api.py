@@ -155,3 +155,48 @@ async def test_rate_limit_returns_429_with_retry_after(
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+async def test_request_past_the_deadline_is_503_not_500(
+    member: Member, exec_api: ExecApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    import src.api.insights as route
+
+    async def slow(*_args: object, **_kwargs: object) -> None:
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(route, "build_insights", slow)
+    monkeypatch.setattr(route, "_REQUEST_DEADLINE_SECONDS", 0.05)
+    resp = await exec_api.client.get("/insights?range=24h", headers=member.headers)
+    assert resp.status_code == 503, resp.text
+    assert "shorter range" in resp.json()["detail"]
+    monkeypatch.undo()
+    assert (
+        await exec_api.client.get("/insights?range=24h", headers=member.headers)
+    ).status_code == 200
+
+
+async def test_busy_server_answers_503_with_retry_after_and_does_not_queue(
+    member: Member, exec_api: ExecApi
+) -> None:
+    import src.api.insights as route
+
+    held = 0
+    try:
+        while not route._SLOTS.locked():  # pyright: ignore[reportPrivateUsage]
+            await route._SLOTS.acquire()  # pyright: ignore[reportPrivateUsage]
+            held += 1
+        started = time.monotonic()
+        resp = await exec_api.client.get("/insights?range=24h", headers=member.headers)
+        assert time.monotonic() - started < 1
+        assert resp.status_code == 503, resp.text
+        assert resp.headers["Retry-After"] == "5"
+        assert "busy" in resp.json()["detail"]
+    finally:
+        for _ in range(held):
+            route._SLOTS.release()  # pyright: ignore[reportPrivateUsage]
+    ok = await exec_api.client.get("/insights?range=24h", headers=member.headers)
+    assert ok.status_code == 200, ok.text
+    assert not route._SLOTS.locked()  # pyright: ignore[reportPrivateUsage]

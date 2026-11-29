@@ -17,6 +17,7 @@ from src.engine.context import (
 )
 from src.insights import usage_callback
 from src.insights.usage_callback import UsageRecorder
+from src.warn_throttle import WarnThrottle
 
 
 def _model(message: AIMessage) -> GenericFakeChatModel:
@@ -178,3 +179,23 @@ def test_llm_usage_ids_is_none_without_a_test_database(monkeypatch: pytest.Monke
 
     monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
     assert asyncio.run(llm_usage_ids()) is None
+
+
+async def test_consecutive_failures_log_one_warning_with_traceback(
+    in_run: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def _boom(sessionmaker: Any, **kwargs: Any) -> None:
+        raise RuntimeError("pool exhausted")
+
+    monkeypatch.setattr(usage_callback, "_write", _boom)
+    monkeypatch.setattr(usage_callback, "_FAILURE_WARNINGS", WarnThrottle(interval_seconds=900))
+    with caplog.at_level(logging.WARNING, logger="src.insights.usage_callback"):
+        for _ in range(2):
+            await _model(AIMessage(content="ok", usage_metadata=_usage(1, 1))).ainvoke("q")  # type: ignore[arg-type]
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and warnings[0].exc_info is not None
+
+
+@pytest.fixture(autouse=True)
+def _fresh_failure_throttle(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usage_callback, "_FAILURE_WARNINGS", WarnThrottle(interval_seconds=900))
