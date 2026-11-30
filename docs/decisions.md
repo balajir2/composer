@@ -1085,7 +1085,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0038: In-app Insights from Postgres, not the telemetry pipeline
 
-**Date.** 2026-11-29. **Status.** Accepted; implemented on `feat/in-app-insights`.
+**Date.** 2026-11-29. **Status.** Accepted; live in production since PR #59 (merged `455b9d6`, deployed 2026-11-30).
 
 **Context.** People wanted to see workflow health inside Composer. OpenTelemetry export goes to Google Cloud, needs a collector sidecar, samples 10% of traces, is off in production, and today emits only provider and WebSocket metrics. Run status, failure codes, timings, attempts and approvals are already in Postgres; LLM token counts were stored nowhere.
 

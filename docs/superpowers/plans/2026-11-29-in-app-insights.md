@@ -1,6 +1,6 @@
 # In-app Insights Implementation Plan
 
-**Status:** Implemented on feat/in-app-insights (2026-11-29).
+**Status:** Shipped in PR #59 (merged `455b9d6`, deployed to production 2026-11-30).
 
 > **Amended during execution (2026-11-29):** Task 4 review added a `canceled` daily bucket (`DayVolume.canceled`), deterministic orderings, a scope guard in `InsightsScope.__post_init__`, and made `failure_guidance` return `str`. Task 8 code below includes the Canceled series. The committed code is authoritative where it differs from Tasks 1-4 here.
 
