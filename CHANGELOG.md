@@ -8,6 +8,23 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+Nothing yet.
+
+## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
+
+Everything below this heading is running in production. Recent deploys:
+
+| PR | Merge commit | Deployed | What it carried |
+|---|---|---|---|
+| #59 | `455b9d6` | 2026-11-30 | In-app Insights (revision `0007_llm_usage`, ADR-0038), documentation audit and configuration reference, AI Builder `transform` description fix, Composer logo |
+| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
+| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
+| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
+| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
+| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
+
+Production database schema: Alembic head `0007_llm_usage`.
+
 ### Added — in-app Insights (2026-11-29)
 
 - **Why:** the only way to see workflow health was OpenTelemetry export, which needs a collector, samples traces, is off in production and carries no run outcomes or token counts. Run status, failures, timings and approvals were already in Postgres, and LLM token counts were stored nowhere.
@@ -44,20 +61,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **Code and configuration issues found** (recorded in the audit report): Azure SSO cannot be enabled on a Cloud Run frontend build (accepted; SSO is not used); re-running `gcp-bootstrap.ps1` against the live service would replace its environment (kept as the from-zero rebuild record, never run against live); the AI Builder described `transform` as Python (fixed, see above); CI does not run ESLint; `deploy-gcp.yml` never updates the collector sidecar.
 - The full per-document checklist is in [docs/documentation-audit-2026-11-28.md](docs/documentation-audit-2026-11-28.md).
 - This CHANGELOG now separates unreleased work from what is live, fills in two `2026-11-xx` dates, and records the frontend image's move to Node 22, which shipped in PR #58 without an entry.
-
-## Live in production — `main` at `882cdb1` (deployed 2026-11-28)
-
-Everything below this heading is running in production. Recent deploys:
-
-| PR | Merge commit | Deployed | What it carried |
-|---|---|---|---|
-| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
-| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
-| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
-| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
-| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
-
-Production database schema: Alembic head `0006_drop_legacy_tables`.
 
 ### Changed — the frontend image runs on Node 22 (2026-11-28)
 

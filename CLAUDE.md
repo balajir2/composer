@@ -100,9 +100,9 @@ Backend phases 0–9 ≈ 10 weeks. UI phase 10 ≈ 3 weeks. Total ≈ 13 weeks.
 | Work | Status | Notes |
 |---|---|---|
 | Durable execution (Cloud Tasks) + shared rate limits | ✅ Live | ADR-0033/0034; Postgres-backed events and token buckets replace the in-memory ones; bounded processing attempts in `execution_attempts` (revision 0005) |
-| Prisma → SQLAlchemy 2 + Alembic (phases 0–7) | ✅ Live (PR #58, 2026-11-28) | ADR-0035/0036/0037; official LangGraph saver tables (0004); Prisma, asyncpg and the legacy checkpoint bridge removed; production at head `0006_drop_legacy_tables` |
+| Prisma → SQLAlchemy 2 + Alembic (phases 0–7) | ✅ Live (PR #58, 2026-11-28) | ADR-0035/0036/0037; official LangGraph saver tables (0004); Prisma, asyncpg and the legacy checkpoint bridge removed; head `0006_drop_legacy_tables` when it shipped (production is now at `0007_llm_usage`) |
 | Telemetry roadmap phases 0–5 (of 0–8) | ✅ Shipped (phase 5 in PR #57) | Plan: `docs/superpowers/plans/2026-11-20-telemetry-roadmap.md`; signal catalog in `docs/telemetry/`; execution observability UI and failure codes; safe exception log fields. OpenTelemetry export is off in production (`/ready` reports `telemetry: disabled`). Phases 6–8 (LLM/cost telemetry, audit ledger, GA hardening) not started |
-| In-app Insights (ADR-0038) | Built on `feat/in-app-insights`; ships with its PR | `GET /insights`, `/admin/insights` and `/designer/insights`, `llm_usage` table filled by a callback in `build_chat_model`. Alembic revision `0007_llm_usage` ships with this PR: production stays at head `0006_drop_legacy_tables` until it deploys |
+| In-app Insights (ADR-0038) | ✅ Live (PR #59, 2026-11-30) | `GET /insights`, `/admin/insights` and `/designer/insights`, `llm_usage` table filled by a callback in `build_chat_model`. Alembic revision `0007_llm_usage` is the production head |
 | Workflow validation: required branches + Join barrier | ✅ Live (PR #57) | Warn on save, refuse (422) on run / publish / promote / invoke / resume; a Join fed by parallel paths waits for all of them and runs once |
 
 Open follow-ups live in [`docs/deferred-backlog.md`](docs/deferred-backlog.md).
