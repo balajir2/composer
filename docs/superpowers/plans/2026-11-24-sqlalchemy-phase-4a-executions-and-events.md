@@ -1,5 +1,7 @@
 # SQLAlchemy Migration Phase 4a — Executions and Events — Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #45 (merged 2026-11-25), together with phase 4b as one change. Part of the Prisma to SQLAlchemy migration, which is complete (PR #58).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Move every read and write of `workflow_executions` (except the approval-resume paths), `execution_events` and `rate_limit_buckets` from Prisma to SQLAlchemy repository modules, including the work claim, the stuck-execution sweeper and every guarded status update outside the resume paths, with no change in behaviour except the deliberate fixes listed below.

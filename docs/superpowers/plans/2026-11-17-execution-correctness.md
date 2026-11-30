@@ -1,5 +1,7 @@
 # Execution Correctness Implementation Plan
 
+> **Status (2026-11-28):** Shipped in `main` 2026-11-17 to 2026-11-18 (attempt timing, lease and orphan handling; ADR-0034), then extended by `execution_attempts` in PR #57. Prisma-era details (for example the `20261117000000_execution_attempt_timing` migration) are historical: Alembic is now the only migration tool.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make cancellation terminal, align every active-processing deadline below Cloud Tasks' 30-minute limit, and prevent sweepers or executor races from corrupting durable execution state.

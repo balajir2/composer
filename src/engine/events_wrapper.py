@@ -19,6 +19,8 @@ from src.engine.context import (
     get_current_event_bus,
     get_current_execution_id,
     get_current_sessionmaker,
+    reset_current_node_id,
+    set_current_node_id,
 )
 from src.engine.events import ExecutionEvent
 from src.engine.events_notify import notify_execution_event
@@ -200,7 +202,11 @@ def wrap_executor_with_events(
         started_at = datetime.now(UTC).isoformat()
 
         try:
-            result = await executor.arun(state)
+            node_token = set_current_node_id(node.id)
+            try:
+                result = await executor.arun(state)
+            finally:
+                reset_current_node_id(node_token)
             if execution_id is not None and sessionmaker is not None:
                 await ensure_execution_running(sessionmaker, execution_id)
         except GraphBubbleUp:

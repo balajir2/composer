@@ -1,5 +1,7 @@
 # Builder Node Completeness Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #21 (merged 2026-11-20), with follow-ups in PR #26.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** "Build with AI" produces workflows whose nodes are actually filled in (instructions, guardrail checks, models, declared variables), never stores duplicate edges by any path, and has tests that catch a misbehaving model before users do.

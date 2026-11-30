@@ -8,6 +8,12 @@
 > model), the remainder of P1-5, and P2-1 through P2-4 — see `docs/deferred-backlog.md`. For the
 > newer audit, see `docs/claude-system-audit-fix-list.md`. Re-verify any item against the code
 > before acting on it.
+>
+> **Update (2026-11-28):** P3-1's "stay on Prisma" outcome (ADR-0031) was superseded by ADR-0035:
+> Composer is now on SQLAlchemy 2.x + Alembic and Prisma is gone (migration complete at Alembic
+> `0006_drop_legacy_tables`, PR #58), so every Prisma, `prisma migrate` and `PrismaCheckpointSaver`
+> mention below is historical. P0-5, P1-5 (remainder) and P2-1 to P2-4 are still open; the current
+> open list is `docs/deferred-backlog.md`, including its "Open follow-ups (2026-11-28)".
 
 ## Purpose
 
@@ -1063,7 +1069,9 @@ Reduce maintenance risk without changing external behavior.
 > **Status (2026-07-21): not started — deferred.** See `docs/deferred-backlog.md` §P2-4. Note that
 > this section's recommended upgrade order lists "replace or contain Prisma Client Python risk" as
 > step 2 — that step is resolved by ADR-0031 (stay on Prisma Python; see P3-1 below), which unblocks
-> the rest of the sequence without a persistence-layer migration.
+> the rest of the sequence without a persistence-layer migration. (2026-11-28: ADR-0031 was later
+> superseded by ADR-0035; the persistence move to SQLAlchemy + Alembic is done. The frontend is now on
+> React 19 and ESLint 9; see `docs/deferred-backlog.md` §P2-4.)
 
 ### Objective
 
@@ -1141,6 +1149,9 @@ Resolved versions observed in the local environment:
 >
 > **Pending (2026-11-20):** the owner has decided to plan an incremental Prisma → SQLAlchemy
 > migration. That decision has no ADR yet; once one supersedes ADR-0031, update this note to link it.
+>
+> **Update (2026-11-28):** ADR-0035 superseded ADR-0031 and the migration is complete: Prisma was removed
+> (ADR-0037) and the legacy tables were dropped by Alembic `0006_drop_legacy_tables`.
 
 ### Objective
 

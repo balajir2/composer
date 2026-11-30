@@ -27,7 +27,7 @@ These are commitments to customers. To meet them in practice, our backup + resto
 
 | Component | What's in it | Where it lives | Frequency |
 |---|---|---|---|
-| Postgres (workflows, executions, users, secrets) | The complete application state | Neon (or your Postgres host) | Continuous WAL archiving + daily logical backup |
+| Postgres (workflows, executions, users, secrets) | The complete application state, including all execution state (see [Where execution state lives](#where-execution-state-lives)) | Neon (or your Postgres host) | Continuous WAL archiving + daily logical backup |
 | Encryption key (`ENCRYPTION_KEY`) | The key that decrypts secrets at rest | Host's secret store | Whenever it's set; rotation requires explicit replacement |
 | JWT signing secret (`JWT_SECRET`) | The key that signs session tokens | Host's secret store | Same |
 | LLM keys (also encrypted in Postgres) | Already in the Postgres backup | n/a beyond Postgres | Same |
@@ -40,6 +40,23 @@ Importantly, we **do not** independently back up:
 - Vector DB contents (the customer's vector-DB hosts own those)
 - MCP server data (the third-party MCP server owns it)
 - Documents uploaded for extraction (we don't store them at all — see [`../saas/privacy.md`](../saas/privacy.md))
+
+### Where execution state lives
+
+Everything a run needs to continue, show history or be audited is in Postgres, so a database restore brings it back together. Nothing about a run is kept only in Cloud Run memory or in Cloud Tasks.
+
+| Tables | What they hold |
+|---|---|
+| `workflow_executions` | One row per run: status (`queued`, `running`, `waiting_approval`, `completed`, `failed`, `canceled`), lease, `thread_id`, `failure_code`, `pending_attempt_approval_id` |
+| `execution_attempts` | One row per processing attempt (Alembic `0005_execution_attempts`): ordinal, trigger kind, lease owner and expiry, result, `failure_code`, approval link |
+| `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` | The official LangGraph saver tables (Alembic `0004_langgraph_saver_tables`): the state a paused or running graph resumes from. `checkpoint_migrations` records the saver schema version that startup checks; never run `AsyncPostgresSaver.setup()` against a restored database |
+| `execution_events` | The sequence-numbered event history replayed over `GET /executions/{id}/ws` (retention `EXECUTION_EVENTS_RETENTION_DAYS`, default 30) |
+| `approvals` | Approval decisions (approver, decision, note) linked to an execution and node |
+| `llm_usage` | LLM token counts per model response (Alembic `0007_llm_usage`): ids, provider, model and counts, never text. Feeds Insights; nothing else records token counts, so a restore that predates a row loses it |
+
+The tables `langgraph_checkpoints` and `langgraph_checkpoint_writes` no longer exist (dropped by `0006_drop_legacy_tables`); a backup older than 2026-11-28 may still contain them, and they are not used.
+
+The queue (Cloud Tasks) holds only a pointer to an execution id. After a restore the queue and the database can disagree, which the next section covers.
 
 ## What "loss" looks like
 
@@ -68,7 +85,7 @@ If any of these isn't true today, fix it before you need this runbook for real.
 - [ ] The encryption key has been **tested for restoration** at least once — you've decrypted a known secret using the stored key, not just confirmed the file exists.
 - [ ] You have admin access to the Postgres host's UI (not just the application's connection string).
 - [ ] You have access to the container registry where backend images live.
-- [ ] You have sign-in access to the frontend host (Vercel etc.) to roll back deployments.
+- [ ] You have sign-in access to the frontend host (Cloud Run console / `gcloud`, or Vercel on the alternate path) to roll back deployments.
 - [ ] At least two team members have all of the above access (no single point of human failure).
 - [ ] The DR drill (below) has been run within the last 6 months.
 
@@ -103,12 +120,23 @@ The fastest path is point-in-time restore (PITR), which Neon and RDS both suppor
    SELECT count(*) FROM workflow_executions WHERE status = 'completed';
    ```
    The numbers should match what you'd expect from the timestamp. If they're zero, the restore failed — try a different timestamp.
-3. **Cut traffic to the new database.** Update the backend's `DATABASE_URL` env var to the new connection string. Restart the backend (or roll new replicas).
+3. **Cut traffic to the new database.** On Cloud Run, add a new version to the Secret Manager secret `composer-database-url` (the deploy workflow reads the same secret to run migrations), then force a new revision so the backend picks it up (see "Rotate a secret" in [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#rotate-a-secret)). Elsewhere, update the backend's `DATABASE_URL` and restart.
+   - Compare the restored database's revision with the deployed image: `uv run alembic current` (direct, non-pooler `DATABASE_URL`) against `uv run alembic heads`. If the restore point is older than the image's head, run `uv run alembic upgrade head` before sending traffic; until then `/ready` returns 503 with `schema: mismatch`. If the restore point is newer than the image, see [Rollback in production-deployment.md](production-deployment.md#rollback).
+   - Reconcile in-flight runs (next section) before telling users the service is healthy.
 4. **Smoke test.** Run the smoke test from [production-deployment.md](production-deployment.md#phase-8--production-smoke-test). If it passes, you're done.
 5. **Communicate to customers.** Post the resolution update per [incident-response.md](incident-response.md). Be honest about what was lost between the RPO timestamp and the disaster.
 6. **Schedule the postmortem**.
 
 **Estimated time**: 1-2 hours for Neon (branching is fast); 2-4 hours for RDS (instance restore is slower).
+
+#### Reconcile runs after any restore
+
+A restore rewinds `workflow_executions`, `execution_attempts` and the saver tables together, but not what already happened outside the database: Cloud Tasks may still hold or redeliver tasks, and external side effects (emails, HTTP calls, Jira writes) are not undone.
+
+1. Let the next `composer-sweep` run (or call `POST /internal/sweep` with a valid OIDC token): it fails attempts whose lease expired (`lease_expired`) and lease-less abandoned attempts (`orphaned_running`) and closes attempt rows left open by terminal executions (`closed_by_reconciliation`). Nothing is replayed automatically.
+2. Runs restored in `waiting_approval` still have their checkpoint and pending-approval state (the `approvals` row is only written when someone decides), so approving them resumes normally. A restored `queued` run starts from the beginning when its delivery arrives. A restored `running` run whose lease has expired is failed by the sweeper with `lease_expired`. Only a run whose resume is delivered after the restore lost its checkpoint fails with `checkpoint_missing`; it fails closed rather than restarting from scratch, and the user starts a new run.
+3. Runs that finished after the restore point are gone from the database but their external effects remain; tell affected users which window is lost.
+4. Check `GET /ready` returns 200 and that `execution_events` still replays for a restored run.
 
 ### B. Region-wide cloud outage
 
@@ -178,7 +206,7 @@ The backup you wanted to restore from is itself corrupt.
 
 Pre-deploy testing missed something; the deployed version misbehaves.
 
-1. **Roll back via the host's UI** (Vercel: previous deployment → Promote; backend: previous container tag).
+1. **Roll back via the host.** On Cloud Run, shift traffic to the previous revision with `gcloud run services update-traffic` (see [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#rollback)); on the alternate Vercel path, promote the previous deployment. If the bad release shipped a migration, rolling back the image does not roll back the database: read [Rollback in production-deployment.md](production-deployment.md#rollback) first (an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap; going below `0007_llm_usage` first needs the `llm_usage` rows exported and truncated, see Rollback in production-deployment.md).
 2. **Validate** with the smoke test.
 3. **Investigate offline** in your dev environment.
 4. **Re-deploy with a fix** once the regression is identified + tested.

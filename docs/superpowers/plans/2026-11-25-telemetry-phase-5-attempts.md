@@ -1,5 +1,7 @@
 # Telemetry Phase 5.1 Durable Processing Attempts Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #57 (merged 2026-11-27): durable execution attempts and Alembic `0005_execution_attempts`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Persist immutable processing-attempt history for every successfully claimed execution so later owner/admin APIs and UI can explain pauses, failures, leases, resumes, and recovery without inventing history for legacy rows.

@@ -1,5 +1,7 @@
 # Design: "Test this expression" preview for transform / data-transform panels
 
+> **Status (2026-11-28):** Implemented 2026-07-22 (`src/api/expressions.py`).
+
 **Date:** 2026-07-22
 **Status:** Approved, ready for implementation plan
 

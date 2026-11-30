@@ -1,5 +1,7 @@
 # SQLAlchemy Migration Phase 6 — Removal — Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #56 (merged 2026-11-27; ADR-0037): Prisma, asyncpg and Node.js removed from the backend; Alembic builds the base schema.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Remove Prisma from Composer: the `prisma`, `asyncpg` and `asyncpg-stubs` packages, the `prisma/` directory (schema plus 20 migrations), every `prisma generate` / `prisma migrate` step in the Dockerfile and the workflows, Node.js from the image build, and the last Prisma-shaped test code. After this phase Alembic alone can build a fresh database, and no existing database (production, Neon branches, dev databases) changes or breaks.

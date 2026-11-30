@@ -1,5 +1,7 @@
 # Design: Deterministic final-output for fan-out / multiple End nodes, plus an explicit Join node
 
+> **Status (2026-11-28):** Implemented 2026-07-21 (`final_outputs` and the Join node; plan: `docs/superpowers/plans/2026-07-20-deterministic-final-output-and-join-node.md`). The Join's barrier behaviour was revised in PR #57 (2026-11-27).
+
 **Date:** 2026-07-20
 **Status:** Approved (design phase) — implementation plan not yet written
 **Origin:** A narrowly-scoped carve-out of `docs/claude-improvement-backlog.md`'s P0-8 ("Strengthen

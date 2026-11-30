@@ -23,12 +23,12 @@ archive/
 │   ├── 2026-04-15-composer-*.docx                              ← email-ready DOCX copies
 │   └── 2026-04-20-composer-python-port-design.md               ← The pivot design (active during build)
 └── phase-history/
-    ├── specs/                                                  ← 16 phase design specs
+    ├── specs/                                                  ← 23 phase design specs
     │   ├── 2026-04-20-phase-1-execution-engine-design.md
     │   ├── 2026-04-20-phase-2-agent-executor-design.md
     │   ├── ... (one per phase 1–10)
     │   └── 2026-04-22-phase-10-composer-frontend-design.md
-    └── plans/                                                  ← 16 phase implementation plans
+    └── plans/                                                  ← 23 phase implementation plans
         ├── 2026-04-20-phase-1-execution-engine-plan.md
         ├── ... (one per phase)
         └── 2026-04-23-phase-10-composer-frontend-plan.md

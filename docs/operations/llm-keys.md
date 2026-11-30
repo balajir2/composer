@@ -47,7 +47,7 @@ Ops machine
 
 ## 2. Supported providers
 
-Eleven providers are recognized. The `composer keys` CLI and the `/admin/llm-keys/{provider}` endpoint
+Fourteen providers are recognized. The `composer keys` CLI and the `/admin/llm-keys/{provider}` endpoint
 accept these exact lowercase strings:
 
 | Provider string | Env var synced to Vercel |
@@ -56,6 +56,8 @@ accept these exact lowercase strings:
 | `openai` | `OPENAI_API_KEY` |
 | `google` | `GOOGLE_API_KEY` |
 | `groq` | `GROQ_API_KEY` |
+| `deepseek` | `DEEPSEEK_API_KEY` |
+| `qwen` | `QWEN_API_KEY` |
 | `langsmith` | `LANGCHAIN_API_KEY` |
 | `tavily` | `TAVILY_API_KEY` |
 | `firecrawl` | `FIRECRAWL_API_KEY` |
@@ -63,6 +65,7 @@ accept these exact lowercase strings:
 | `browserless` | `BROWSERLESS_API_KEY` |
 | `gamma` | `GAMMA_API_KEY` |
 | `resend` | `RESEND_API_KEY` |
+| `typesafe` | `TYPESAFE_API_KEY` |
 
 Passing any other provider string returns HTTP 422 (API) or a CLI error.
 
@@ -94,14 +97,11 @@ repo root with `DATABASE_URL` set in the environment (or in `.env`).
 composer keys list
 ```
 
-Output:
+Output (one line per key, or `(no keys set)`):
 
 ```
-provider       prefix    updated
--------------- --------- -------------------------
-anthropic      sk-ant    2026-04-22T10:00:00+00:00
-openai         sk-12a    2026-04-21T09:30:00+00:00
-langsmith      lsv2_p    2026-04-20T14:00:00+00:00
+  anthropic        sk-ant...  (updated 2026-04-22 10:00:00+00:00)
+  openai           sk-12a...  (updated 2026-04-21 09:30:00+00:00)
 ```
 
 Only the prefix is shown — never the full key.
@@ -162,14 +162,10 @@ The sync:
 1. Reads all rows from `llm_api_keys`, decrypts each key.
 2. Maps each provider to its env var name (see table in §2).
 3. Upserts the env var in Vercel for `production` + `preview` environments.
-4. Prints a diff summary:
+4. Prints a summary line (it posts every key each time, so it does not distinguish added from unchanged):
 
 ```
-Sync complete:
-  added:     [gamma]
-  updated:   [anthropic, openai]
-  unchanged: [groq, langsmith, tavily, firecrawl, serper, browserless]
-  pruned:    []
+sync summary: posted=['ANTHROPIC_API_KEY', 'OPENAI_API_KEY'], pruned=[]
 ```
 
 **After every sync, trigger a Vercel redeploy** so the running app picks up the new values (Vercel
@@ -187,7 +183,7 @@ composer keys sync --target vercel --prune
 
 `--prune` removes Vercel env vars for providers that exist in Vercel but have been deleted from
 Postgres. Without `--prune`, deleted Postgres rows leave stale Vercel vars in place (harmless but
-messy). `--prune` only removes the 10 recognized provider env vars; it does not touch unrelated
+messy). `--prune` only removes the recognized provider env vars listed in §2; it does not touch unrelated
 Vercel env vars.
 
 ---
@@ -292,8 +288,7 @@ This can happen if a key was manually added to Vercel or if the Postgres row was
 
 ### sync fails for some providers but succeeds for others
 
-`composer keys sync` reports per-key failures and exits non-zero. Check the output — Vercel API rate
-limits or transient errors cause partial failures. Re-running the sync is safe; it is idempotent.
+`composer keys sync` stops at the first Vercel error and exits non-zero, so keys later in the list may not have been posted. Check the output — Vercel API rate limits or transient errors are the usual cause. Re-running the sync is safe; it is idempotent.
 
 ### App starts up with empty provider key
 

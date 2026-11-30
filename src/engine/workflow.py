@@ -337,7 +337,7 @@ class UserApprovalNode(BaseModel):
     data: UserApprovalNodeData
 
 
-# ─── transform (Phase 4 — E2B Python SDK) ────────────────────────────────
+# ─── transform (Phase 4a — one simpleeval expression over state) ─────────
 
 
 class TransformNodeData(BaseNodeData):

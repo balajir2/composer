@@ -1,6 +1,6 @@
 # Telemetry signal catalog
 
-This is the binding **roadmap target**, not an inventory of emitted instruments. The canonical names, types, units and attribute sets come from the [roadmap](../superpowers/plans/2026-11-20-telemetry-roadmap.md). Every metric below is owned by execution operations, uses the operational retention class (finite retention, deployment policy to be set before export), and has the bounded-metadata redaction classification. Never export a value until it has been mapped to the listed vocabulary; map unknown values to `other` where present. A missing failure code maps to `none`. `model_family` is deliberately restricted to `other` until a reviewed finite mapping exists; never emit raw model names. Controlled vocabularies include contract-level aggregation values and do not create runtime execution states.
+This is the binding **contract** for vendor-neutral telemetry, not an inventory of emitted instruments; see "Implementation status" below for what the code emits today. The canonical names, types, units and attribute sets come from the [roadmap](../superpowers/plans/2026-11-20-telemetry-roadmap.md). Every metric below is owned by execution operations, uses the operational retention class (finite retention, deployment policy to be set before export), and has the bounded-metadata redaction classification. Never export a value until it has been mapped to the listed vocabulary; map unknown values to `other` where present. A missing failure code maps to `none`. `model_family` is deliberately restricted to `other` until a reviewed finite mapping exists; never emit raw model names. Controlled vocabularies include contract-level aggregation values and do not create runtime execution states.
 
 ## Machine-readable contract
 
@@ -350,10 +350,24 @@ This is the binding **roadmap target**, not an inventory of emitted instruments.
 }
 ```
 
+> In-app Insights (`/admin/insights`, `/designer/insights`, ADR-0038) is a separate, Postgres-backed view of runs and LLM token counts. It does not use OpenTelemetry and works with telemetry disabled.
+
+## Implementation status
+
+Verified against `src/telemetry/` and its call sites (2026-11-28). Telemetry export is opt-in (`TELEMETRY_ENABLED=false` by default) and uses OTLP over HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT`; `src/telemetry/attributes.py` enforces the vocabularies and attribute sets above (unknown attributes are dropped, unknown values map to `other`, a missing `failure_code` maps to `none`). Export is refused (fails closed) when OTLP header settings are present, and in production unless the endpoint is `https` or loopback.
+
+| Signal | State |
+|---|---|
+| `composer.provider.request`, `composer.provider.request.duration` | Emitted: around agent LLM calls, agent tool calls and MCP client requests (`src/executors/agent.py`, `src/mcp/client.py`). MCP calls use provider `other`. |
+| `composer.websocket.connection.duration`, `composer.websocket.reconnect`, `composer.websocket.replay.count`, `composer.websocket.send.failure` | Emitted from `src/api/events_ws.py`. |
+| `composer.execution.started`, `.terminal`, `.attempt.duration`, `.queue_wait`, `.node.duration`, `.approval_wait`, `.lease_expired`, `.orphaned`, `.recovery`; `composer.llm.tokens`, `composer.llm.cost`; `composer.maintenance.sweep` | Contract only: defined and validated in `src/telemetry/attributes.py` but not yet emitted by application code. |
+| Spans | One server span per HTTP request except `/health` (tracer `composer.http`, name `METHOD route`, attributes `request_id`, `http.request.method`, `http.route`, `http.response.status_code`, `error.type` of `cancelled` or `internal_error`). W3C `traceparent`/`tracestate` is injected into Cloud Tasks headers (`src/execution/cloud_tasks.py`) and extracted in `POST /internal/claim-and-run`. The other target spans are not yet instrumented. |
+| Logs | JSON formatter (`src/telemetry/logging.py`) with approved operational events, bounded integer fields and the safe exception fields below. |
+
 ## Inventory and interpretation
 
 - Execution statuses are `queued`, `running`, `waiting_approval`, `completed`, `failed`, `canceled`; the first three are active, the latter three terminal. Cancellation is terminal, never a recovery or replay signal. Sources: `src/api/execution_status.py`, `src/api/run.py`.
-- Concrete persisted failure codes: `execution_error`, `execution_timeout`, `orphaned_running`, `lease_expired`, `checkpoint_missing`, `checkpoint_sync_failed`, and `checkpoint_incompatible` (`src/engine/langgraph_executor.py`, `src/api/internal.py`, `src/maintenance/execution_sweeper.py`). A missing checkpoint fails a resume instead of restarting it; a probe-read failure (`checkpoint_sync_failed`) leaves the saved state intact and is recoverable. Some failures, including enqueue and approval expiry, have no failure code; use `none`.
+- Concrete persisted failure codes: `execution_error`, `execution_timeout`, `orphaned_running`, `lease_expired`, `checkpoint_missing`, `checkpoint_sync_failed`, and `checkpoint_incompatible` (`src/engine/langgraph_executor.py`, `src/api/internal.py`, `src/maintenance/execution_sweeper.py`). A missing checkpoint fails a resume instead of restarting it. `checkpoint_sync_failed` means the saved state could not be read at the start of a resume (the name is kept from an earlier design, and stored rows and dashboards use it); the graph never ran and the saved state is intact. `checkpoint_incompatible` means the workflow was edited while the run was paused and its Join inputs no longer fit the saved progress, so the run cannot resume. Some failures, including enqueue and approval expiry, have no failure code; use `none`.
 - There is no persisted trigger-kind enum. Worker delivery kinds are `run` and `resume` (`src/api/internal.py`); `trigger_kind` uses these bounded values as a delivery classification, not an invented execution status or initiator identity.
 - Processing attempts are persisted in `execution_attempts`. A real claim creates an opaque `attempt_id`; the first real post-migration claim receives ordinal 1. `AttemptResult` (`running`, `paused`, `completed`, `failed`, `canceled`) is durable history and is separate from the aggregation `result` vocabulary above. A paused attempt is immutable if the execution is canceled later or its approval expires. Legacy executions with no attempt rows have unavailable history; `delivery_attempts` and summary timestamps do not manufacture attempt records. Recovery attempts and transitions are deferred to Task 7.2.
 - Execution observability views (read-only, Phase 5.2/5.3; `src/api/execution_observability.py`): `GET /executions/{id}/observability` and `GET /executions/{id}/attempts` (default `limit=50`, maximum `100`, ordinal ascending). Access is the execution's runner or an administrator; a missing or unauthorized execution is `404`, including for a workflow assignee who did not run it. Owners see lifecycle status, timestamps, attempt count and per-attempt ordinal, timing, result, trigger kind, a fixed safe `failureGuidance` message per controlled failure code (generic for unknown or absent codes) and `hasApproval` as a boolean. Administrators additionally see `adminDiagnostics` (thread ID, structured failure code, delivery attempts, lease owner and expiry) and, per attempt, lease, failure code, recovery-source attempt ID, approval ID, actor user ID and reason reference. Neither role receives checkpoint data, payloads or raw error text, and the repository records are never serialized directly. `recoveryState` is `ineligible_canceled` for canceled executions, `assessment_required` for failed ones and `not_applicable` otherwise; Phase 5 adds no recovery action. An existing execution with no attempt rows returns `historyAvailable=false` with an empty page, which is different from a missing execution. These endpoints expose no metrics and no new telemetry instruments.
@@ -361,6 +375,10 @@ This is the binding **roadmap target**, not an inventory of emitted instruments.
 - Node types are the `NODE_CLASSES` keys in `src/builder/builder_tools.py`. The provider list includes the six LLM dispatch providers in `src/llm/providers.py` and the additional managed key providers in `src/api/admin_llm_keys.py`; `other` covers any other tool provider.
 - Maintenance components correspond to `/internal/sweep` response fields. Sweep results include `scanned`, `marked_failed`, `errored`, and event `deleted`; races can be scanned without being marked failed. A null component denotes failure, not zero. `success` and `failure` are aggregation outcomes, not stored states.
 - `operation`, `result`, `decision`, `expired`, `eligibility_reason`, `token_type`, `cost_source`, and `environment` are finite telemetry vocabularies. Provider outcomes include bounded timeout, rate-limit, authentication, provider-error and cancellation categories. Recovery is a future capability; `eligible` is a telemetry classification, not an existing recovery state. New categories require contract review.
+
+## Operational log events
+
+Besides the exception fields below, JSON log lines carry `level`, `logger`, correlation IDs (`request_id`, `trace_id`, `span_id`, and `execution_id`, `attempt_id`, `node_id` when bound) and, for approved events only, an `event` name with bounded integer fields (0 to 1,000,000,000; anything else is dropped). Approved events (`src/telemetry/logging.py`): `startup`, `shutdown`, `config.cors_empty`, `http.access` (fields `method`, `status_code`), and the sweeper events `sweeper.started`, `sweeper.disabled`, `sweeper.orphaned`, `sweeper.approvals`, `sweeper.leases`, `sweeper.events_deleted`, `sweeper.error`. Log messages and their arguments are never emitted.
 
 ## Log exception fields
 
@@ -377,7 +395,7 @@ Privacy rationale: these are class names and code locations only. The exception 
 
 ## Span names and correlation
 
-Target spans: `composer.execution.enqueue`, `composer.execution.claim`, `composer.execution.attempt`, `composer.checkpoint.load`, `composer.node.execute`, `composer.provider.call`, `composer.tool.call`, `composer.checkpoint.save`, and `composer.event.persist`, under the HTTP request. Cloud Tasks breaks synchronous parentage: propagate W3C context in task headers and link delayed/retried deliveries by opaque execution/attempt correlation. `request_id`, `workflow_id`, `execution_id`, `thread_id`, `attempt_id`, and `node_id` may appear in access-controlled traces and logs, never metrics. The claim path now creates and binds `attempt_id`; export and span instrumentation remain future work. Apply the [privacy contract](privacy-and-cardinality.md) before export.
+Target spans (only the HTTP server span exists today): `composer.execution.enqueue`, `composer.execution.claim`, `composer.execution.attempt`, `composer.checkpoint.load`, `composer.node.execute`, `composer.provider.call`, `composer.tool.call`, `composer.checkpoint.save`, and `composer.event.persist`, under the HTTP request. Cloud Tasks breaks synchronous parentage: propagate W3C context in task headers and link delayed/retried deliveries by opaque execution/attempt correlation. `request_id`, `workflow_id`, `execution_id`, `thread_id`, `attempt_id`, and `node_id` may appear in access-controlled traces and logs, never metrics. The claim path creates and binds `attempt_id`. Only the HTTP server span and Cloud Tasks context propagation exist today (see Implementation status); the other spans remain future work. Apply the [privacy contract](privacy-and-cardinality.md) before export.
 
 ## Baseline query definitions
 
@@ -398,7 +416,7 @@ The duration queries measure elapsed execution wall time from row creation to te
 
 ### Target PromQL
 
-These PromQL templates describe future OTLP-to-Prometheus translation (dots become underscores, counters gain `_total`, histogram buckets gain `_bucket`); the backend and exporter do not exist yet. Record definitions only, never customer results. Use a 5-minute window and aggregate away labels:
+These PromQL templates describe future OTLP-to-Prometheus translation (dots become underscores, counters gain `_total`, histogram buckets gain `_bucket`); the OTLP exporter exists but is off by default, only part of the metric set is emitted (see Implementation status), and no Prometheus backend is provisioned by this repository. Record definitions only, never customer results. Use a 5-minute window and aggregate away labels:
 
 | Question | Query |
 |---|---|

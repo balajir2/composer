@@ -17,6 +17,7 @@ EXPECTED_TABLES = {
     "execution_attempts",
     "llm_api_keys",
     "llm_models",
+    "llm_usage",
     "mcp_oauth_states",
     "mcp_oauth_tokens",
     "mcp_servers",
@@ -56,6 +57,8 @@ def test_foreign_keys_cascade_like_prisma_created_them() -> None:
         ("workflow_assignments", "assigned_by_id", "users", "SET NULL", None),
         ("workflow_executions", "workflow_id", "workflows", "CASCADE", "CASCADE"),
         ("workflow_executions", "pending_attempt_approval_id", "approvals", "SET NULL", None),
+        ("llm_usage", "execution_id", "workflow_executions", "CASCADE", "CASCADE"),
+        ("llm_usage", "workflow_id", "workflows", "CASCADE", "CASCADE"),
     }
 
 

@@ -39,7 +39,7 @@ For what each node type does in general (every field, not just the ones a given 
 | 20 | [File Watch to Summarize and Email](#20-file-watch-to-summarize-and-email) | Intermediate | LLM + Resend | **Yes** — `composer watch` CLI setup |
 | 21 | [Decision Node Routing (TypeSafe Jev)](#21-decision-node-routing-typesafe-jev) | Intermediate | LLM + TypeSafe | **Yes** — TypeSafe key + `jev-latest` model |
 
-Deployment-level API keys (Anthropic/OpenAI/Google/Groq, Tavily, Firecrawl, Gamma, Resend, Arcade, OpenAI-for-embeddings) are set once by an admin under **Admin → LLM keys** — see [admin-guide.md](admin-guide.md). They apply to every workflow; individual templates don't carry their own copies. The two exceptions are **Jira** and **Confluence** node credentials, which are entered per-node (see designer-guide.md's [`jira`](designer-guide.md#jira)/[`confluence`](designer-guide.md#confluence) sections) — no example template currently uses either node, but if you add one to a cloned template, expect to fill in domain/email/API token yourself.
+Deployment-level API keys (Anthropic/OpenAI/Google/Groq, Tavily, Firecrawl, Gamma, Resend, TypeSafe, OpenAI-for-embeddings) are set once by an admin under **Admin → LLM keys**; the Arcade key is the exception and is set as the `ARCADE_API_KEY` deployment environment variable — see [admin-guide.md](admin-guide.md). They apply to every workflow; individual templates don't carry their own copies. The two exceptions are **Jira** and **Confluence** node credentials, which are entered per-node (see designer-guide.md's [`jira`](designer-guide.md#jira)/[`confluence`](designer-guide.md#confluence) sections) — no example template currently uses either node, but if you add one to a cloned template, expect to fill in domain/email/API token yourself.
 
 ---
 
@@ -175,6 +175,8 @@ An agent drafts content; execution pauses at a `user-approval` gate; on approve,
 | `format` | text | No | "LinkedIn post (200 words, professional tone)" |
 
 **One-time node configuration:** none required to run it, but two optional fields on the `user-approval` node are worth knowing about if you want the reviewer to be notified by email rather than watching the Runs page: **Approver email** and **Approver CC** (see [designer-guide.md](designer-guide.md#user-approval)). Left blank, the workflow still pauses correctly — you just have to go check the Runs page yourself to approve/reject.
+
+**Both branches are wired.** The `user-approval` node has both its `approved` and `rejected` exits connected (rejected goes to the revision agent). Keep it that way if you edit the clone: a missing branch saves with a warning but the workflow will not run, and the same check blocks publishing and resuming.
 
 **How to run it:** after submitting the form, the execution pauses at `waiting_approval`. Go to **Runs → History**, open the execution, and click Approve or Reject (with an optional note) to let it continue.
 
@@ -374,7 +376,7 @@ Draft a report with an agent, require human approval, then send it by email thro
 
 **Required external services:** a Resend account with `RESEND_API_KEY` configured, **and** the domain in `from_email` must be verified in that Resend account. This is the one template where a default Start-input value (`from_email`) will not work as-is in a real run — you must replace `reports@example.com` with an address on a domain you've verified in Resend, every time you run it (or change the default value on your cloned copy so you don't have to retype it).
 
-**One-time node configuration:** none on the nodes themselves — the `email` node's `emailFrom`/`emailTo` are wired to the Start inputs already (`{{from_email}}`/`{{recipient_email}}`).
+**One-time node configuration:** none on the nodes themselves — the `email` node's `emailFrom`/`emailTo` are wired to the Start inputs already (`{{from_email}}`/`{{recipient_email}}`). `from_email` is a required Start input, so the run form needs a value; if you instead clear the `email` node's From field on your clone, the node falls back to the platform's verified sender (`RESEND_FROM_EMAIL`) rather than failing. The `rejected` exit goes straight to `end`, which satisfies the approval's both-branches rule.
 
 ---
 
@@ -391,7 +393,7 @@ Draft an outline with an agent, then hand it to Arcade.dev's `Google.CreateDocum
 | `topic` | text | Yes | "Q3 product roadmap outline" |
 | `arcade_user_id` | text | No | "workflow-builder" — the Arcade end-user identity used to resolve which OAuth connection to use |
 
-**Required external services:** `ARCADE_API_KEY`.
+**Required external services:** `ARCADE_API_KEY`, set as a deployment environment variable (it is not one of the providers on Admin → LLM keys).
 
 **One-time node configuration:** none on the node itself, but expect a one-time interactive step:
 

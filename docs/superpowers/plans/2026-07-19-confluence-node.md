@@ -1,5 +1,7 @@
 # Confluence Node Implementation Plan
 
+> **Status (2026-11-28):** Shipped. The Confluence node merged 2026-07-19 (`dcfa0e6`); `src/executors/confluence.py` is in the codebase.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A new `confluence` node type — fully deterministic (no LLM), four operations: `create_or_update_page`, `get_page`, `get_property`, `set_property` — using Confluence Cloud REST API v1 (`/wiki/rest/api/content`) with Basic auth (email + API token), matching the encrypted-per-node credential pattern the `jira` node already uses.

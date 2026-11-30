@@ -1,5 +1,7 @@
 # SQLAlchemy Migration Phase 4b — Approvals and Resume — Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #45 (merged 2026-11-25), together with phase 4a. Part of the Prisma to SQLAlchemy migration, which is complete (PR #58).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Move the last execution-table Prisma queries (the in-app approval resume `POST /executions/{id}/resume`, the emailed-link `GET /approvals/email/{token}` and `POST /approvals/email/{token}/confirm`, and every write to `approvals`) to SQLAlchemy repository functions, so that after this phase no code in `src` queries `workflow_executions`, `approvals` or `execution_events` through Prisma.

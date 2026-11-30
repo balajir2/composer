@@ -1,5 +1,7 @@
 # Design: Date / DateTime field types for the Start node
 
+> **Status (2026-11-28):** Implemented; merged 2026-07-20 (`62a4fee`). The "plan not yet written" status below is out of date.
+
 **Date:** 2026-07-20
 **Status:** Approved (design phase) — implementation plan not yet written
 **Origin:** User request while working a customer's "Jira-Driven Weekly Tracking" workflow, which

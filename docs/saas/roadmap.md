@@ -2,7 +2,7 @@
 
 > **Audience:** customers, prospects, partners, internal contributors.
 > **Maintained by:** Balaji Rajan (`balajirajan@gmail.com`)
-> **Last reviewed:** 2026-11-20. Dates below are historical targets unless reconfirmed by the owner; this roadmap is directional, not a release commitment.
+> **Last reviewed:** 2026-11-28. Dates below are historical targets unless reconfirmed by the owner; this roadmap is directional, not a release commitment.
 > **Status:** Directional planning for product and fundraising discussions; not a contractual
 > delivery commitment and not evidence that every listed item is staffed or funded.
 
@@ -20,6 +20,11 @@ This is what we plan to ship over the next four quarters, what we've shipped rec
 | 21 reference templates | 2026-11-02 | Includes the decision-node routing example in addition to the earlier file-watch pipeline |
 | Single + bulk delete on /runs/history | 2026-04-30 | Members delete their own; admin overrides (with the "admin can't delete other users' workflows" carve-out preserved) |
 | MCP base64-blob sanitiser | 2026-05-04 | Closes the OAB-reported defect class; Highspot xlsx fetches no longer OOM the agent context |
+| In-app Insights | 2026-11 | Admins and designers see runs, success rate, failures, speed, approval wait and LLM token counts inside Composer, live from Postgres; designers see only workflows they own. New `llm_usage` table (counts only) |
+| SQLAlchemy 2 + Alembic persistence (Prisma removed) | 2026-11 | Alembic is the only migration tool (head `0006_drop_legacy_tables` when it shipped); the Prisma client, CLI and `_prisma_migrations` table are gone, and checkpoints use the official LangGraph Postgres saver tables |
+| Execution observability + processing attempts | 2026-11 | `execution_attempts` history and read-only `GET /executions/{id}/observability` and `/attempts` views for runners and administrators |
+| Join barrier + save/run validation | 2026-11 | A Join fed by parallel paths waits for every path and runs once; missing branches and Join problems warn on save and are refused (422) on run, publish, promote, external invoke and resume |
+| Opt-in OpenTelemetry export (partial) | 2026-11 | OTLP metrics for provider calls and WebSocket delivery, an HTTP server span, and safe exception logging; the remaining cataloged signals are not yet emitted |
 | Attempt-health sweepers | 2026-11-19 | Expired leases and lease-less orphaned attempts are failed with compare-and-set guards; processing is not replayed and durable thread data remains available |
 | Resilient detached-task wrapper for `/api/run/{slug}` | 2026-05-04 | Uncaught crashes from the async invocation path now persist failure before re-raising |
 | World-class SaaS documentation overhaul | 2026-05-04 | This folder. Security / privacy / compliance / SLA / multi-tenancy / pricing / roadmap / support / customer onboarding + new operational runbooks |
@@ -46,7 +51,7 @@ available funding.
 
 | Item | Why it matters | Status |
 |---|---|---|
-| **Vendor-neutral telemetry + immutable audit log + human-assisted recovery** | Application telemetry is currently host/log-provider dependent, execution history is not a complete audit ledger, and failed flows have no controlled checkpoint override/restart UI. These three controls should be designed together so every override is attributable and observable. | Design required; no committed date |
+| **Vendor-neutral telemetry + immutable audit log + human-assisted recovery** | Opt-in OpenTelemetry export exists but covers only part of the cataloged signals, execution history is not a complete audit ledger, and failed flows have no controlled checkpoint override/restart UI. These three controls should be designed together so every override is attributable and observable. | Design required; no committed date |
 | **Postgres row-level security for shared-tenant prep** | Defence in depth before shared tenancy lands — RLS policies on every customer-data table, with `app.current_org_id` set per request. | Candidate; no committed date |
 | **Customer data export endpoint** | A self-service export would replace custom SQL for GDPR/CCPA access requests. | Candidate; no committed date |
 | **Bring-your-own-encryption-key (KMS-backed)** | Per-organisation KEK with KMS-issued data keys and a rotation runbook. | Candidate; no committed date |

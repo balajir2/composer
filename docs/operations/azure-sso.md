@@ -88,13 +88,13 @@ Set these as secrets on the `composer-backend` Cloud Run service (Secret Manager
 |---|---|
 | `SSO_ENABLED` | `true` |
 | `SSO_AZURE_AD_TENANT_ID` | Directory (tenant) ID from §2. |
-| `SSO_AZURE_AD_CLIENT_ID` | Application (client) ID from §2. |
+| `SSO_AZURE_AD_CLIENT_ID` | Optional and informational: the backend settings do not read it (`src/config.py` defines only `SSO_ENABLED`, `SSO_AZURE_AD_TENANT_ID` and `SSO_AZURE_AD_EXPECTED_AUDIENCE`), so setting it has no effect. |
 | `SSO_AZURE_AD_EXPECTED_AUDIENCE` | Same as `SSO_AZURE_AD_CLIENT_ID` (or `api://<client-id>` if you have an API scope). |
 
 ```powershell
 gcloud run services update composer-backend `
   --region=us-central1 `
-  --update-secrets=SSO_ENABLED=composer-sso-enabled:latest,SSO_AZURE_AD_TENANT_ID=composer-sso-tenant-id:latest,SSO_AZURE_AD_CLIENT_ID=composer-sso-client-id:latest,SSO_AZURE_AD_EXPECTED_AUDIENCE=composer-sso-audience:latest
+  --update-secrets=SSO_ENABLED=composer-sso-enabled:latest,SSO_AZURE_AD_TENANT_ID=composer-sso-tenant-id:latest,SSO_AZURE_AD_EXPECTED_AUDIENCE=composer-sso-audience:latest
 ```
 
 (Create each Secret Manager secret first via `gcloud secrets create <name> --data-file=<path>` if it doesn't already exist — see gcp-cloud-run-setup.md's secret-creation steps.)
@@ -132,10 +132,16 @@ gcloud run services update composer-frontend `
 
 `NEXT_PUBLIC_*` vars are baked in at build time, not read at runtime — after setting them, trigger a
 rebuild + redeploy rather than just a config update: push to `main` (GitHub Actions rebuilds and
-redeploys both services automatically — see gcp-cloud-run-setup.md's Step 5) or re-run
-`.\scripts\gcp-bootstrap.ps1`. On the alternate Vercel path, the equivalent is `npx vercel --prod`.
+redeploys both services automatically — see gcp-cloud-run-setup.md's Step 5). On the alternate Vercel path, the equivalent is `npx vercel --prod`.
 
-The "Continue with Azure" button will now appear on the `/login` page.
+> **Known gap (verified 2026-11-28).** `frontend/app/(auth)/login/page.tsx` is a client component, so
+> `NEXT_PUBLIC_AZURE_SSO_ENABLED` is inlined at image build time. `frontend/Dockerfile` declares build
+> args only for `NEXT_PUBLIC_COMPOSER_API_URL` and `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY`, and
+> `.github/workflows/deploy-gcp.yml` passes only those two. A runtime `--update-secrets` value
+> therefore does not make the button appear in the deployed image; enabling it needs an `ARG` in the
+> Dockerfile and a matching `build-args` line in the workflow (a code change, not a config change).
+
+Once the flag is baked into the frontend image, the "Continue with Azure" button appears on the `/login` page.
 
 ---
 

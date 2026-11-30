@@ -12,6 +12,8 @@ source audit doc.
 
 Status legend: 🔴 not started · 🟡 partially resolved · 🟢 resolved (see linked ADR).
 
+> **Reviewed 2026-11-28 against the code on `main` (882cdb1).** P0-5, P2-1, P2-2 and P2-3 are still open (no `Credential`/connections model, no dry-run mode, and `src/engine/workflow.py` (894 lines), `src/api/workflows.py` (906) and `src/tools/providers/jira.py` (569) are still single modules). P1-2, P1-4 and P3-1 stay resolved, with the notes added below. New open follow-ups are collected under "Open follow-ups (2026-11-28)" at the end.
+
 ---
 
 ## 🟡 P0-5 — Centralize and protect workflow credentials (disclosure gap PATCHED, model still deferred)
@@ -68,6 +70,8 @@ executions whose worker died mid-run.
 `feat/durable-execution-cloud-tasks` (forked from `main` at `9f1b131`). See ADR-0033's
 "Implemented by" section for the full task-by-commit breakdown, including the real production bug
 Task 15's integration testing caught and the fast-follow items logged along the way.
+
+**Later changes:** the claim now locks with `FOR NO KEY UPDATE SKIP LOCKED` (commit `4381dce`, merged in PR #57), so a losing resume's foreign-key check cannot block the winner's claim; bounded attempts and the `execution_attempts` table followed in ADR-0034. The persistence layer is now SQLAlchemy + Alembic (ADR-0035), not Prisma.
 
 **Full spec:** `docs/claude-improvement-backlog.md` §P1-2.
 
@@ -173,7 +177,7 @@ concurrent work settles.
 
 ## 🟡 P2-4 — Improve dependency and build reproducibility (PARTIALLY RESOLVED)
 
-**Update (2026-11-20):** the frontend is now on Next.js 15.5.28, CI uses `npm ci`, backend installs use the committed `uv.lock`, and CI audits production dependencies and container images. NextAuth remains a beta release and React Flow remains v11; compatibility-set pinning and upgrade cadence remain open policy work.
+**Update (2026-11-28):** the frontend is on Next.js 15.5.28, React 19.3, ESLint 9 (flat `eslint.config.mjs`, `npm run lint` = `eslint .`), Vitest 5 and Node 22, with the Dependabot catch-up merged in PR #58. CI uses `npm ci`, backend installs use the committed `uv.lock`, and CI audits production dependencies and container images. NextAuth is still a beta release (`^5.0.0-beta.31`) and React Flow is still v11 (`reactflow`); compatibility-set pinning and upgrade cadence remain open policy work. TypeScript 7 and ESLint 10 are held back (see the follow-ups at the end).
 
 **Why it's a decision:** This is a policy question (how strict should pinning be, what's the
 upgrade cadence) plus a sequencing question — the audit's own recommended order puts this behind
@@ -189,9 +193,11 @@ table and the audit's recommended upgrade order).
 
 ---
 
-## 🟢 P3-1 — Evaluate the long-term Python persistence stack (RESOLVED)
+## 🟢 P3-1 — Evaluate the long-term Python persistence stack (RESOLVED, later superseded)
 
 **Resolved 2026-07-13 — see ADR-0031 in `docs/decisions.md`.**
+
+> **Superseded 2026-11-20 (ADR-0035):** the "stay on Prisma" outcome below was reversed. Composer moved to SQLAlchemy 2.x async + Alembic on psycopg 3; Prisma was removed in phase 6 (ADR-0037) and the migration was completed in phase 7 (Alembic `0006_drop_legacy_tables`, PR #58). The row-locking POC script named below no longer exists. The text below is the 2026-07-13 outcome, kept as history.
 
 **Outcome:** Stay on Prisma Python, don't migrate now. The archived-repo risk (confirmed via
 `gh api`: archived, no commits since 2025-04-10) is real, but a POC
@@ -215,8 +221,8 @@ pattern the POC validated, whenever P1-2 itself is picked up.
 
 Dependencies between these argue for roughly this sequence, not strict P0→P3 priority order:
 
-1. ~~**P3-1** (persistence ADR)~~ — **done**, see ADR-0031. Decision: stay on Prisma; P1-2 can
-   proceed directly using the validated row-locking pattern.
+1. ~~**P3-1** (persistence ADR)~~ — **done**, see ADR-0031 (later superseded by ADR-0035: the
+   stack moved to SQLAlchemy + Alembic and Prisma is gone).
 2. ~~**P0-5** (disclosure gap)~~ — **patched** 2026-07-13; the concrete security gap (plaintext
    secrets in public workflow/MCP reads) is closed. The `Credential`/`Connection` model decision
    (needed for P2-2's reuse/rotation UX) is still open — see the updated P0-5 entry above.
@@ -230,4 +236,74 @@ Dependencies between these argue for roughly this sequence, not strict P0→P3 p
    decision.
 6. **P2-3** (module splits) — whenever the concurrent-session file contention on
    `workflow.py`/`langgraph_executor.py` settles.
-7. **P2-4** (dependency reproducibility) — ongoing hygiene; the Next.js 15 upgrade and lockfile-based CI are complete, while NextAuth/React Flow migrations and compatibility policy remain.
+7. **P2-4** (dependency reproducibility) — ongoing hygiene; the Next.js 15 upgrade, the React 19 / ESLint 9 / Node 22 catch-up and lockfile-based CI are complete, while NextAuth/React Flow migrations and compatibility policy remain.
+
+---
+
+## Open follow-ups (2026-11-28)
+
+Small items found while finishing the SQLAlchemy migration and the Join work. Each is a defect or
+hygiene task, not a product decision; none blocks production.
+
+## 🔴 Non-Join steps reached by two parallel paths still run twice
+
+A Join fed by parallel paths is now a barrier: it waits for every path and runs once (and the
+three shapes that cannot wait correctly are refused at run). A plain step (not a Join) that two
+parallel paths both reach is still triggered by each path in a different superstep, so it, and
+everything after it, runs twice. Save and run only warn or refuse for the Join and End cases
+(`join_collision` covers a collision *before a Join*). Question to answer: refuse the shape on
+run, or make every multi-input step wait like a Join?
+
+## 🔴 Two flaky integration tests
+
+- `tests/integration/sqla_phase4b/test_resume_races.py::test_in_app_resume_vs_email_confirm[3]`
+  (the `[3]` parametrised case) fails intermittently.
+- `tests/integration/db/repos/test_rate_limits.py::test_check_denies_within_the_lock_timeout_when_the_bucket_is_held`
+  fails intermittently around the lock timeout.
+
+Cause not yet diagnosed; both are suspected timing sensitivity, so check for a deterministic hand-off
+(an event or barrier) before loosening any assertion.
+
+## 🔴 Re-enable three React Compiler lint rules
+
+`frontend/eslint.config.mjs` switches off `react-hooks/set-state-in-effect`, `react-hooks/refs`
+and `react-hooks/incompatible-library` (new in eslint-plugin-react-hooks 7, bundled by
+eslint-config-next 16) to keep the lint gate where it was. About 23 spots need fixing first;
+then turn the rules back on.
+
+## 🔴 TypeScript 7 and ESLint 10
+
+Held back (Dependabot #51 and #42). TypeScript stays on 5.9.x: Next.js 15.5 `next build` cannot
+resolve the `@/*` alias under TS 7, and openapi-typescript and typescript-eslint peer-conflict.
+ESLint stays on 9.x: eslint-plugin-react, jsx-a11y and import (dependencies of
+eslint-config-next 16) peer `eslint <=9`. Revisit when Next.js supports TypeScript 7 and its lint
+config supports ESLint 10.
+
+## 🔴 Make the `test_legacy_tables_gone` allow-list per-line
+
+`tests/unit/db/test_legacy_tables_gone.py` allows whole files (the `ALLOWED` set) to mention the
+dropped tables and the old saver. A new use in an allowed file goes unnoticed. Allow specific
+lines or patterns instead.
+
+## 🟡 Redundant `workflow_executions_workflow_id_idx`
+
+Revision `0007_llm_usage` added `(workflow_id, started_at)` on `workflow_executions` for Insights. Its leading
+column makes the older single-column `workflow_executions_workflow_id_idx` redundant. It is kept for now
+because dropping it is a separate lock window on a hot table; drop it in a later revision to save write
+amplification, after confirming no plan relies on it (`EXPLAIN` the workflow-scoped queries).
+
+## 🟡 Insights: slim storage for step durations and approval-wait indexes
+
+The Insights "slowest steps" figure reads `workflow_executions.node_results`, whose step records also hold each
+step's full input and output. It is capped to the 2,000 most recent runs in the range, and every Insights query
+runs under a 10 s statement timeout, so cost is bounded. If the figure must cover every run, store per-node
+durations in a slim column or table (or pre-aggregate daily). The approval-wait query has no index for its
+`approvals.created_at` filter; approval volume is low, so add one only if it shows up as slow.
+
+## 🔴 `frontend/e2e/admin.spec.ts` is stale (admins now land on `/admin`)
+
+Its `loginAs` helper waits for `/runs` after sign-in, but admins are now redirected to `/admin`, so all four
+tests fail on that line before reaching their own checks (found 2026-11-29 while adding `e2e/insights.spec.ts`,
+whose copy waits for `/(runs|admin)/`). CI runs only the smoke specs (`auth`, `security-headers`,
+`builder-race`), so neither file runs in CI. Fix the helper (or move it into `e2e/fixtures/`) and consider
+adding the admin and insights specs to the CI smoke set.

@@ -1,5 +1,7 @@
 # SQLAlchemy Migration, Phase 0 (Foundation) Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #25 (merged 2026-11-20). Part of the Prisma to SQLAlchemy migration, which is complete (PR #58).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add SQLAlchemy 2.x (async, psycopg 3) and Alembic alongside Prisma, with models that exactly match the existing database, without changing any application behaviour.

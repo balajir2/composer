@@ -27,6 +27,7 @@ from src.api.events_ws import router as events_ws_router
 from src.api.execution_observability import router as execution_observability_router
 from src.api.executions import router as executions_router
 from src.api.expressions import router as expressions_router
+from src.api.insights import router as insights_router
 from src.api.internal import router as internal_router
 from src.api.llm_models import router as llm_models_router
 from src.api.llm_models_live import router as llm_models_live_router
@@ -249,6 +250,7 @@ def create_app() -> FastAPI:
     app.include_router(executions_router)
     app.include_router(execution_observability_router)
     app.include_router(expressions_router)
+    app.include_router(insights_router)
     app.include_router(events_ws_router)
     app.include_router(internal_router)
     app.include_router(mcp_servers_router)

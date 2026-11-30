@@ -1,5 +1,7 @@
 # Transform Expression Preview Implementation Plan
 
+> **Status (2026-11-28):** Shipped 2026-07-22 (`POST /expressions/evaluate-transform` and `/expressions/evaluate-data-transform`, `src/api/expressions.py`).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Let designers test a `transform`/`data-transform` node's simpleeval expression against sample state directly in the node panel, before saving, without running a full workflow execution.

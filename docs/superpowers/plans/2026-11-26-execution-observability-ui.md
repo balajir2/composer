@@ -1,5 +1,7 @@
 # Execution Observability API and UI Implementation Plan
 
+> **Status (2026-11-28):** Shipped in PR #57 (merged 2026-11-27): execution observability API and UI.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Complete telemetry Phase 5 by exposing role-safe durable execution observability APIs and rendering lifecycle, attempt, and administrator diagnostics in Composer.

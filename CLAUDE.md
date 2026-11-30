@@ -65,7 +65,9 @@ Supporting docs in `docs/design/` provide historical context and product/strateg
 
 ---
 
-## Current phase status (as of 2026-04-20)
+## Current phase status (as of 2026-11-28)
+
+All ten phases of the original plan are done and Composer is live in production (backend and frontend on GCP Cloud Run, Neon Postgres), deployed continuously from `main` by `deploy-gcp.yml`. The Notes column records what each phase delivered *at the time*; where the platform has since changed (Prisma → SQLAlchemy, in-memory → Postgres rate limits), the later work is listed in the second table.
 
 | Phase | Status | Notes |
 |---|---|---|
@@ -86,12 +88,24 @@ Supporting docs in `docs/design/` provide historical context and product/strateg
 | 6e — Vector-DB | ✅ Complete | 5 providers (Pinecone/Qdrant/Chroma/Weaviate/Milvus) + OpenAI embeddings; provider framework per ADR-0020; ~30 unit tests, smoke test manual |
 | 7b — Workflow CRUD | ✅ Complete | GET list/search, GET/PUT/DELETE by id, GET /executions list; owner-only PUT/DELETE; cascade via Prisma; verified against real Neon |
 | 7c — API auxiliaries | ⏸ | vector-db test endpoint, config endpoint (optional) |
-| 7d — Regression suite port from OAB | ⏸ | deferred; Composer's 600+ tests already cover behavioral parity |
+| 7d — Regression suite port from OAB | ⏸ | deferred; Composer's own suite (3,592 backend tests + 304 frontend unit tests + Playwright e2e, as of 2026-11-28) already covers behavioral parity |
 | 8 — Security + hardening | ✅ Complete | authz (private = 404 for non-owner; execution owner-only), size caps (100 nodes / 200 edges / 1 MB input), in-memory token-bucket rate limits, security regression tests; verified against real Neon (two-user) |
 | 9 — Cutover (Convex→Postgres migration, WebSocket) | ✅ Complete | OAB→Composer migration + email-based reconciliation; admin capabilities; Postgres-SoT LLM keys w/ Vercel sync; WebSocket replaces SSE (DES-007); deployment docs |
 | 10 — Composer frontend + enterprise UX | ✅ Complete | Next.js 15 + Tailwind + shadcn/ui; three role-aware audiences (Designer / End User / Admin); Azure SSO via NextAuth; production workflows + external-invoke API (`POST /api/run/{slug}` with per-user API keys); unified tools/MCPs catalog; Playwright e2e suite |
 
 Backend phases 0–9 ≈ 10 weeks. UI phase 10 ≈ 3 weeks. Total ≈ 13 weeks.
+
+### Platform work since the original plan
+
+| Work | Status | Notes |
+|---|---|---|
+| Durable execution (Cloud Tasks) + shared rate limits | ✅ Live | ADR-0033/0034; Postgres-backed events and token buckets replace the in-memory ones; bounded processing attempts in `execution_attempts` (revision 0005) |
+| Prisma → SQLAlchemy 2 + Alembic (phases 0–7) | ✅ Live (PR #58, 2026-11-28) | ADR-0035/0036/0037; official LangGraph saver tables (0004); Prisma, asyncpg and the legacy checkpoint bridge removed; production at head `0006_drop_legacy_tables` |
+| Telemetry roadmap phases 0–5 (of 0–8) | ✅ Shipped (phase 5 in PR #57) | Plan: `docs/superpowers/plans/2026-11-20-telemetry-roadmap.md`; signal catalog in `docs/telemetry/`; execution observability UI and failure codes; safe exception log fields. OpenTelemetry export is off in production (`/ready` reports `telemetry: disabled`). Phases 6–8 (LLM/cost telemetry, audit ledger, GA hardening) not started |
+| In-app Insights (ADR-0038) | Built on `feat/in-app-insights`; ships with its PR | `GET /insights`, `/admin/insights` and `/designer/insights`, `llm_usage` table filled by a callback in `build_chat_model`. Alembic revision `0007_llm_usage` ships with this PR: production stays at head `0006_drop_legacy_tables` until it deploys |
+| Workflow validation: required branches + Join barrier | ✅ Live (PR #57) | Warn on save, refuse (422) on run / publish / promote / invoke / resume; a Join fed by parallel paths waits for all of them and runs once |
+
+Open follow-ups live in [`docs/deferred-backlog.md`](docs/deferred-backlog.md).
 
 ---
 

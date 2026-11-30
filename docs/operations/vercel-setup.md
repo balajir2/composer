@@ -33,6 +33,7 @@ Assumes a Vercel account exists and you have owner or admin access to the projec
    - **Root Directory:** `frontend`
    - **Build Command:** _(default — `next build`)_
    - **Output Directory:** _(default)_
+   - **Node.js Version:** 22.x (the frontend image and CI use Node 22)
 4. Click **Deploy**. The first deploy will likely fail because env vars are not set yet — that is
    expected. Continue to §2.
 
@@ -50,6 +51,7 @@ unless noted.
 | `NEXTAUTH_SECRET` | 32-byte hex string — generate with `openssl rand -hex 32`. Unique per environment. |
 | `NEXTAUTH_URL` | The frontend's own public URL (e.g. `https://composer.example.com`) |
 | `AZURE_AD_TENANT_ID` / `AZURE_AD_CLIENT_ID` / `AZURE_AD_CLIENT_SECRET` | Only if Azure SSO is enabled — see [azure-sso.md](azure-sso.md) |
+| `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY` | Optional: the Google Picker API key for the Drive folder picker (the Cloud Run pipeline passes it as a build arg) |
 | `NEXT_PUBLIC_AZURE_SSO_ENABLED` | `true` to show the "Continue with Azure" button on `/login`; `false` otherwise |
 
 All backend-side concerns — `DATABASE_URL`, `JWT_SECRET`, `ENCRYPTION_KEY`, LLM provider keys,
@@ -94,8 +96,10 @@ model doesn't support WebSocket connections longer than the platform's idle time
 FastAPI backend needs a genuinely long-running host instead:
 
 - **Cloud Run** (recommended, and what's actually deployed today) — see
-  [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md). CPU-always-allocated keeps WebSocket
-  connections alive.
+  [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md). Cloud Run supports WebSocket connections
+  (capped at the 60-minute request timeout the service is deployed with); the service runs with
+  default CPU throttling, since durable execution is driven by Cloud Tasks pushes rather than a
+  background loop.
 - Any other long-lived container platform (Fly.io, Render, AWS App Runner, a VM) would also work,
   but isn't what CI/CD (`deploy-gcp.yml`) currently targets.
 

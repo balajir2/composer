@@ -15,6 +15,7 @@ from fastapi import FastAPI
 
 from tests._attempt_reset import attempt_ids, delete_attempts_except
 from tests._checkpoint_reset import checkpoint_thread_ids, delete_checkpoint_threads_except
+from tests._llm_usage_reset import delete_llm_usage_except, llm_usage_ids
 from tests._rate_limit_reset import reset_rate_limit_buckets
 from tests.integration._rows import Rows
 
@@ -32,6 +33,15 @@ async def _clean_attempt_rows() -> AsyncIterator[None]:  # pyright: ignore[repor
     yield
     if before is not None:
         await delete_attempts_except(before)
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _clean_llm_usage_rows() -> AsyncIterator[None]:  # pyright: ignore[reportUnusedFunction]
+    """Delete the llm_usage rows a test left behind (0007 downgrade refuses over them). See _llm_usage_reset.py."""
+    before = await llm_usage_ids()
+    yield
+    if before is not None:
+        await delete_llm_usage_except(before)
 
 
 @pytest_asyncio.fixture(autouse=True)

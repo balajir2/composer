@@ -1,5 +1,7 @@
 # Execution Correctness: Cancellation, Deadlines, and Durable Threads
 
+> **Status (2026-11-28):** Implemented (attempt timing, leases, orphan handling: ADR-0034, 2026-11-17 to 2026-11-18); the "awaiting review" status below is out of date.
+
 **Date:** 2026-11-17
 
 **Status:** Approved in discussion; awaiting review of written specification

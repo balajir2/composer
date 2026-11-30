@@ -79,6 +79,9 @@ ANTHROPIC_API_KEY=sk-ant-...                   # at least one LLM provider
 
 # Optional — only push the ones you've signed up for
 OPENAI_API_KEY=sk-...
+GOOGLE_OAUTH_CLIENT_ID=...                     # Google Drive file trigger
+GOOGLE_OAUTH_CLIENT_SECRET=...
+GOOGLE_PICKER_API_KEY=...
 GOOGLE_API_KEY=...
 GROQ_API_KEY=gsk_...
 TAVILY_API_KEY=tvly-...
@@ -92,7 +95,7 @@ Anything missing in `.env` is skipped quietly (the script logs which were skippe
 
 ## Step 2 — Run the first deploy
 
-Apply `uv run alembic upgrade head` against the intended database **before** running the deploy script for this release (the GitHub deploy workflow does this automatically; use the direct non-pooler host). Alembic is the only migration tool: on an empty database revision `0001_baseline` creates the base schema, then the later revisions run. Verify `20261117000000_execution_attempt_timing` is applied: new code and workers require the nullable `running_since` and `failure_code` columns. There is no client to generate: the backend image contains no Prisma client or Node.js, and no migration tooling either (see the note on `alembic.ini` in [production-deployment.md](production-deployment.md#phase-3--run-migrations--seed-templates)). Historical rows are preserved without backfill. New claims and approval resumes stamp fresh attempt timestamps; inspect legacy running rows without `runningSince` separately. See [production deployment order](production-deployment.md#phase-3--run-migrations--seed-templates).
+Apply `uv run alembic upgrade head` against the intended database **before** running the deploy script for this release (the GitHub deploy workflow does this automatically; use the direct non-pooler host). Alembic is the only migration tool: on an empty database revision `0001_baseline` creates the base schema, then the later revisions run. Confirm with `uv run alembic current` that it prints the head revision (`uv run alembic heads`): new code and workers require the columns and tables that revisions up to head create, for example the nullable `running_since` and `failure_code` columns (in the `0001_baseline` schema) and the `execution_attempts` table (`0005_execution_attempts`). There is no client to generate: the backend image contains no Prisma and no Node.js, and migrations are not run from it (it contains the `alembic` package and revisions, which `/ready` reads, but no `alembic.ini`; see the note in [production-deployment.md](production-deployment.md#phase-3--run-migrations--seed-templates)). Historical rows are preserved without backfill. New claims and approval resumes stamp fresh attempt timestamps; inspect legacy running rows without `runningSince` separately. See [production deployment order](production-deployment.md#phase-3--run-migrations--seed-templates).
 
 The backend uses these three timing settings:
 
@@ -229,11 +232,12 @@ GitHub repo → Settings → Secrets and variables → Actions → New repositor
 |---|---|
 | `GCP_SA_KEY` | the full contents of `composer-deployer-key.json` |
 
-Add repository variables (same page, "Variables" tab):
+Add repository variables (same page, "Variables" tab). The frontend build also reads an optional repository secret `GOOGLE_PICKER_API_KEY` (passed as the `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY` build arg).
 
 | Variable name | Value | Purpose |
 |---|---|---|
 | `COMPOSER_API_URL` | `https://api.composer.your-domain.com` (or the backend `*.run.app` URL) | Baked into the frontend image as `NEXT_PUBLIC_COMPOSER_API_URL`, **and** set as `BACKEND_PUBLIC_URL` on the backend Cloud Run service every deploy (used to build the links inside emailed approve/reject notifications — see `src/engine/approval_email.py`) |
+| `CLOUD_TASKS_SERVICE_ACCOUNT` | `composer-tasks@composer-497608.iam.gserviceaccount.com` (created by the bootstrap script's step 1a) | **Required.** The workflow's preflight step fails the deploy when it is unset or empty, and a later step writes it onto the backend as `CLOUD_TASKS_SERVICE_ACCOUNT`, together with `GCP_PROJECT_ID` and `GCP_REGION`. `/internal/*` rejects every call without it and production refuses to start (`src/config_validation.py`) |
 | `COMPOSER_FRONTEND_URL` | `https://composer.your-domain.com` (or the frontend `*.run.app` URL) | Set as `NEXTAUTH_URL` on the frontend Cloud Run service, **and** as `FRONTEND_URL` on the backend Cloud Run service every deploy (used to redirect reviewers after an emailed approve/reject link resolves — see `src/api/approval_email.py`) |
 
 ### 5.3 — Delete the local key file
@@ -248,10 +252,11 @@ The key is now only in GitHub Secrets where it belongs.
 
 Any push to `main` triggers `.github/workflows/deploy-gcp.yml`. It:
 
+0. Only one deploy runs at a time (`concurrency: deploy-gcp-production`, no cancellation). Pushes that change only `docs/**`, root-level `*.md` files or `.github/ISSUE_TEMPLATE/**` do not trigger it (a Markdown file in a subfolder, such as `frontend/README.md`, still deploys).
 1. Authenticates as `composer-deployer` using the JSON key.
-2. Builds + pushes both images to Artifact Registry, tagged with the commit SHA + `latest`.
+2. Builds + pushes the backend image to Artifact Registry (tagged with the commit SHA + `latest`, with SBOM and provenance attestations), then fails early if the `CLOUD_TASKS_SERVICE_ACCOUNT` repository variable is unset. The frontend image is built after the backend deploys, because it bakes in the backend URL. The workflow does **not** build or update the `otel-collector` sidecar image; only the bootstrap script does.
 3. Applies database migrations from the workflow's own checkout, against the direct (non-pooler) database URL: `uv run alembic upgrade head`, then `uv run alembic current`. Alembic is the only migration tool.
-4. Deploys both Cloud Run services (frontend depends on backend so it picks up the right API URL).
+4. Deploys the backend (`gcloud run deploy --image=...`), re-sets `BACKEND_PUBLIC_URL`, `FRONTEND_URL` (when `COMPOSER_FRONTEND_URL` is set) and the Cloud Tasks env vars, and smoke-tests `GET /ready` (five attempts, five seconds apart). Then it builds and deploys the frontend (it depends on the backend so it picks up the right API URL), sets `NEXTAUTH_URL`, and finally updates the backend's `COMPOSER_FRONTEND_ORIGINS` CORS allowlist.
 5. The live backend service uses the default TCP startup probe on port 8080 (not `/ready`) and `/health` for liveness; `/ready` is used by the deployment smoke test. Do not make `/ready` the startup probe while a rollback or mixed-version window is possible: an old revision on a migrated database reports a schema mismatch there. See the rollback runbook in [production-deployment.md](production-deployment.md).
 
 You can also trigger manually via the Actions tab → Deploy to GCP Cloud Run → Run workflow.
@@ -330,6 +335,8 @@ gcloud run services update-traffic composer-backend `
   --region=us-central1 `
   --to-revisions=composer-backend-00007-xyz=100
 ```
+
+Rolling back the image does not roll back the database. If the target revision predates the head migration (`0007_llm_usage` today), read [Rollback in production-deployment.md](production-deployment.md#rollback) first: an image from before the phase 7 cleanup needs `alembic downgrade 0005_execution_attempts` run **before** the traffic swap. Going below `0007_llm_usage` needs the `llm_usage` rows exported and truncated first (the downgrade refuses otherwise).
 
 ### Rotate a secret
 
@@ -449,6 +456,7 @@ Check who you're authenticated as: `gcloud auth list`. If running locally, your 
 The readiness probe returns 503 when the database is unreachable, the Alembic schema is behind, or critical runtime initialization has not completed. Check:
 - `DATABASE_URL` points at a reachable Neon endpoint and the expected Alembic migration is applied
 - `JWT_SECRET` and `ENCRYPTION_KEY` are set
+- The body of the 503 names the failing component (`components.database`, `components.schema`, `components.runtime`); `schema: mismatch` means the database's Alembic revision is not this image's head (after a rollback this is expected and traffic still flows)
 - The Neon endpoint isn't suspended (paste the URL into [https://console.neon.tech](https://console.neon.tech) and wake it)
 
 `/health` is the process liveness endpoint and does not check database readiness.

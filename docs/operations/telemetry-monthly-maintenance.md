@@ -34,7 +34,7 @@ When telemetry is enabled, keep normal successful-request traces sampled at the 
 ### 2. Service health and SLOs
 
 - [ ] Confirm the external `/health` availability SLI meets the 99.9% rolling 30-day objective.
-- [ ] Confirm `/ready` returns HTTP 200 and reports database `ready`, schema `current`, and runtime `ready`.
+- [ ] Confirm `/ready` returns HTTP 200 and reports database `ready`, schema `current`, and runtime `ready`. Note `components.telemetry` (`disabled`, `ready` or `degraded`) in the same body.
 - [ ] Review successful execution results using the source and minimum-sample rules in [telemetry-slos.md](telemetry-slos.md).
 - [ ] Review provider failure and latency panels, WebSocket delivery panels, and alert history.
 - [ ] Investigate any five-minute availability interruption, breached SLO, repeated alert, or unexplained gap in expected telemetry.
@@ -43,7 +43,7 @@ Telemetry being `disabled` is valid when production telemetry has not been activ
 
 ### 3. Collector and export path
 
-- [ ] Confirm the deployed collector image version matches [`deploy/otel-collector/Dockerfile`](../../deploy/otel-collector/Dockerfile).
+- [ ] Confirm the deployed collector image version matches [`deploy/otel-collector/Dockerfile`](../../deploy/otel-collector/Dockerfile). The collector image is built and pushed only by `scripts/gcp-bootstrap.ps1` and the staging telemetry workflow; the production deploy workflow (`deploy-gcp.yml`) does not rebuild it, so a collector Dockerfile change needs a deliberate rollout.
 - [ ] Check collector logs for authentication failures, rejected data, queue saturation, retry exhaustion, out-of-memory termination, or restart loops.
 - [ ] Confirm traces, metrics, and logs have arrived recently for a known production request without searching for payload content or secrets.
 - [ ] Confirm the collector still listens only on loopback for OTLP and health endpoints.

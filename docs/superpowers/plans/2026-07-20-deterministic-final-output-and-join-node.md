@@ -1,5 +1,7 @@
 # Deterministic Final-Output and Join Node Implementation Plan
 
+> **Status (2026-11-28):** Shipped (2026-07-21: `final_outputs` keyed by End node id, plus the Join node). The Join's behaviour was later changed: a Join fed by parallel paths is now a barrier that waits for every path and runs once (PR #57, 2026-11-27); the "same superstep" assumption in this plan was wrong.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix the race where two `End` nodes firing in the same LangGraph superstep silently lose one branch's output, and add an explicit `join` node type plus a validation rule (every `End` node must have exactly one incoming edge) so designers have a self-documenting way to converge parallel branches.

@@ -1,5 +1,7 @@
 # Jira Extract Operation Implementation Plan
 
+> **Status (2026-11-28):** Shipped 2026-07-19 (commits `41b24df` to `504cbd5`); the Jira node has the extract operation in `src/executors/jira.py`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a deterministic `operation: "extract"` mode to the existing `jira` node type — paginated, field-explicit, no-LLM bulk JQL search — alongside the current agentic `operation: "agent"` mode (the default, unchanged).

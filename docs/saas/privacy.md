@@ -31,7 +31,10 @@ The full schema is defined by the SQLAlchemy models in [`../../src/db/models/`](
 |---|---|---|
 | `workflows` | Full node + edge graph, name, description, tags, `isPublic`/`isProduction` flags, owner, slug, timestamps | Possibly — workflows can encode prompts, examples, and references. Treat as confidential by default. |
 | `workflow_executions` | Input, output, variables, node results, status, error, timestamps, owning user | Possibly — execution input is whatever the caller submits |
-| `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` | Per-step state snapshots used by LangGraph for resumability | Possibly — same content as execution input/output |
+| `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` | Per-step state snapshots in the official LangGraph Postgres saver tables, used for resume and approval pauses | Possibly — same content as execution input/output |
+| `execution_events` | Persisted, sequence-numbered execution events streamed over the WebSocket and replayed on reconnect | Possibly — events can carry node inputs/outputs |
+| `execution_attempts` | Bounded processing attempts per execution (status, lease, timestamps, failure code) used by durable execution | No |
+| `llm_usage` | One row per LLM response inside a workflow run: execution, workflow and node ids, provider, model, input and output token counts, timestamp. Counts only: never prompt or response text. Retained as long as the run it belongs to; deleted with the run or workflow (cascade). Feeds the Insights page | No |
 | `approvals` | Human-approval decisions, the deciding user, optional feedback string | Possibly — feedback may include PII |
 | Document upload (`POST /uploads/extract-text`) | **Not stored** — extracted text is returned to the caller; the request stream is closed and bytes released | n/a |
 
@@ -39,7 +42,8 @@ The full schema is defined by the SQLAlchemy models in [`../../src/db/models/`](
 
 | Source | What's captured | Where it lives |
 |---|---|---|
-| Backend logs | Application lifecycle, execution, security, and error messages emitted by Python logging; exact fields depend on the code path and host configuration | Container host; retention per host configuration |
+| Backend logs | Structured JSON logs: log levels, logger names, request/trace/execution correlation IDs, approved operational events with bounded counts, and, on errors, only exception class names and code locations (never exception messages, argument values or file paths; see the [telemetry catalog](../telemetry/signal-catalog.md)). Other third-party log lines depend on the host configuration | Container host; retention per host configuration |
+| OpenTelemetry metrics + traces (optional) | Bounded-vocabulary metrics (provider request counts/durations, WebSocket counters) and one span per HTTP request; no prompts, payloads or identifiers as metric attributes | Operator-chosen OTLP collector; off by default (`TELEMETRY_ENABLED=false`) |
 | LangSmith (optional) | Full prompt + tool-call trace per execution run | LangSmith SaaS; opt-in via `LANGCHAIN_TRACING_V2=true` |
 | Frontend host analytics (optional) | Host-provided page or runtime metrics only when the operator enables them | Deployment provider; opt-in and retention are provider-specific |
 
@@ -56,7 +60,7 @@ Composer contains no built-in product-analytics or phone-home client. Data can s
 
 The document-upload feature (`POST /uploads/extract-text`) is the most privacy-sensitive code path because customers upload contracts, transcripts, and policy docs through it. The contract:
 
-> Composer reads the upload stream into memory, extracts plain text via pypdf / python-docx, returns the text to the caller, and releases all buffers. **Nothing is written to disk. Nothing is written to Postgres. Nothing is shipped to LangSmith or any other observability sink** beyond the standard request-completion log line ("upload extracted, N bytes, M chars, took T ms").
+> Composer reads the upload stream into memory, extracts plain text via pypdf / python-docx, returns the text to the caller, and releases all buffers. **Nothing is written to disk. Nothing is written to Postgres. Nothing is shipped to LangSmith or any other observability sink** beyond the standard HTTP access log line and, on a failed extraction, an error log entry.
 
 If you need persistent storage for uploaded documents — for re-running, audit trail, or cross-execution reference — the recommended pattern is to upload to your own object storage and have your workflow read from there via an HTTP node.
 
@@ -70,6 +74,7 @@ Composer doesn't enforce retention from the application — it persists everythi
 | Per-user API keys | Until revoked or expired | Runs → API keys → Revoke (immediate); rows kept for the audit trail |
 | Workflows | Indefinite — these are the customer's product | Owner deletes via UI; admin can reassign before deletion |
 | Execution rows + checkpoints | 90 days for runs of published workflows; 30 days for draft runs (recommended) | Manual via the runs page; bulk-delete + delete-all are admin-accessible. Periodic Postgres-level pruning on `started_at` is reasonable. |
+| Execution events (`execution_events`) | 30 days by default (`execution_events_retention_days`), deleted by the maintenance sweep | Automatic |
 | Approval records | Same as the parent execution | Cascaded by FK |
 | Backend logs | 30–90 days at the host level | Configure on the container host |
 | LangSmith traces | Per LangSmith plan (typically 14–365 days) | Configure in LangSmith |
@@ -110,6 +115,8 @@ Composer routes data to a small set of third parties, each of which has its own 
 | **MCP servers** (per workflow) | Whatever the workflow's MCP nodes call them with | External integrations | Per server |
 | **LangSmith** (optional) | Full execution trace including prompts + tool calls + outputs | Tracing + debugging | US — opt-out by leaving `LANGCHAIN_TRACING_V2=false` |
 | **Pinecone / Qdrant / Chroma / Weaviate / Milvus** (optional) | Vector embeddings + metadata of customer documents | RAG retrieval | Per provider |
+| **Resend** (transactional email) | Recipient address and message content for password-reset emails, approval emails and `email` node messages, when `RESEND_API_KEY` is configured | Email delivery | Per Resend's data location policy |
+| **Google Cloud Tasks / Cloud Scheduler** (reference deployment) | Task payloads identify the execution (IDs and delivery kind), not workflow data | Durable execution dispatch + sweeps | Per configured GCP region |
 | **Neon** (recommended Postgres host) | Everything in the database | Hosting | Per region selected at provisioning |
 | **Frontend/backend host** (GCP Cloud Run in the current reference deployment; Vercel is an alternate frontend path) | Request metadata and data proxied through the application | Hosting | Per configured deployment region |
 

@@ -8,15 +8,15 @@ state, and published APIs in one inspectable system.
 
 Composer is an **early commercial product** with an operational backend, visual Designer, Runs and
 Approvals experience, administration console, production invocation API, and 21 reference
-templates. The current repository collects 1,751 backend tests across unit, regression, and
-integration suites.
+templates. The current repository collects 3,592 backend tests (2,601 unit and 991
+integration-marked) plus 304 frontend Vitest tests, alongside Playwright end-to-end suites.
 
 Durable queued execution, cross-instance execution events, and cross-instance rate limits now run
 on Cloud Tasks and Postgres (ADR-0033), so the strongest deployment shape is no longer limited by
 single-instance assumptions. What's still tracked openly in the
 [Improvement Backlog](claude-improvement-backlog.md): a single canonical credential/connection
 model (today's per-integration encrypt-at-rest/redact-on-read pattern covers Jira, Confluence,
-vector-DB, HTTP, and MCP secrets, but not shared rotation/ownership) and framework modernization.
+vector-DB, HTTP, and MCP secrets, but not shared rotation/ownership) and ongoing dependency modernization.
 
 ## Who Composer serves
 
@@ -52,14 +52,15 @@ vector-DB, HTTP, and MCP secrets, but not shared rotation/ownership) and framewo
 
 | Area | Shipped capability |
 |---|---|
-| Workflow design | 24 Designer node types, variables, aliases, branching, loops, autosave, templates, draft runs. |
+| Workflow design | 26 Designer node types, variables, aliases, branching, judgment-call routing, loops, Join barriers for parallel paths, autosave, templates, draft runs. Half-wired canvases save with warnings and are refused at run, publish, and invoke time. |
 | AI models | Anthropic, OpenAI, Google, and Groq families; model catalogue and verification; structured output. |
 | Enterprise tools | MCP with static/OAuth auth, Jira, Confluence, HTTP (SSRF-guarded), email, Arcade, Gamma, search, scrape, and browser providers. |
 | Data | Five vector DBs, ingestion/upsert, retrieval, embeddings, transforms, structured extraction, document upload, folder-watch triggers and file delivery (local disk or Google Drive). |
 | Human oversight | Checkpointed approve/reject steps, in-app decisions, emailed decision links with optional attachments, approval records and expiry. |
 | Product integration | Published workflow endpoints, per-user API keys, sync/async invocation, idempotent retries, execution cancellation, WebSocket events. |
 | Administration | Users, roles, sharing, models, encrypted LLM keys, MCP servers, deployment settings, run history. |
-| Operations | PostgreSQL checkpoints, durable Cloud Tasks execution queueing, guarded attempt-health sweepers, host logs, optional LangSmith integration, deployment and incident runbooks. Vendor-neutral telemetry and a dedicated immutable audit ledger remain roadmap items. |
+| Insights | In-app Insights page for admins and designers: runs, success rate, failures, speed, approval wait and LLM token counts, live from Postgres; designers see only workflows they own. |
+| Operations | PostgreSQL checkpoints, durable Cloud Tasks execution queueing with bounded processing attempts, an execution lifecycle and attempt-timeline view with failure codes, guarded attempt-health sweepers, host logs with safe exception fields, optional LangSmith integration, deployment and incident runbooks. Vendor-neutral telemetry and a dedicated immutable audit ledger remain roadmap items. |
 
 See [Product Capabilities](product-capabilities.md) and the [Designer Guide](designer-guide.md) for
 the complete feature catalogue.
@@ -92,17 +93,16 @@ deployment model.
 
 | Layer | Current choice |
 |---|---|
-| Backend | Python 3.11/3.12, FastAPI, Pydantic |
+| Backend | Python 3.11/3.12 (3.12 in the container image), FastAPI, Pydantic |
 | Workflow runtime | LangGraph and LangChain |
 | Persistence | PostgreSQL through SQLAlchemy 2 (async, psycopg 3) with Alembic migrations, and the official LangGraph Postgres checkpointer |
-| Frontend | Next.js App Router, React, Tailwind, shadcn/ui, React Flow |
+| Frontend | Next.js 15 App Router, React 19, Tailwind, shadcn/ui, React Flow |
 | Authentication | NextAuth, Composer JWTs, Azure AD/standalone modes, per-user API keys |
 | Real-time | WebSocket execution events |
-| Security primitives | AES-256-GCM, bcrypt, sandboxed expressions, E2B code execution |
+| Security primitives | AES-256-GCM, bcrypt, sandboxed `simpleeval` expressions (no arbitrary code execution) |
 | Observability | Structured logs and optional LangSmith traces |
 
-The architecture is sound for the product, with one modernization watch-item: moving the frontend
-to supported Next.js/React/React Flow lines. The archived Prisma Client Python dependency that
+The architecture is sound for the product. The frontend already runs Next.js 15 and React 19; React Flow is still on the 11.x line. The archived Prisma Client Python dependency that
 earlier versions of this page flagged is gone: ADR-0035 replaced it with SQLAlchemy 2 and Alembic,
 and ADR-0037 records its removal. See [Architecture](architecture.md) and
 [Engineering Decisions](decisions.md).

@@ -14,6 +14,7 @@ from langchain_openai import ChatOpenAI  # pyright: ignore[reportMissingImports]
 
 from src.config import get_settings
 from src.engine.context import LangSmithConfig
+from src.insights.usage_callback import UsageRecorder
 
 
 class UnsupportedProviderError(ValueError):
@@ -132,6 +133,12 @@ def build_chat_model(
         temperature=temperature,
         extra=extra,
     )
+    provider, _, model_name = model_string.partition("/")
+    existing = model.callbacks
+    if existing is None or isinstance(existing, list):
+        model.callbacks = [*(existing or []), UsageRecorder(provider, model_name)]
+    else:  # a BaseCallbackManager
+        existing.add_handler(UsageRecorder(provider, model_name), inherit=False)
     if langsmith_config is not None and langsmith_config.tracing_v2:
         return cast(
             "BaseChatModel",

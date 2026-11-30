@@ -19,7 +19,7 @@ In our experience, deployments hit limits in roughly this order:
 3. **Backend memory** — large document uploads + concurrent agent executions hold a lot of state in memory; eventually a replica OOMs.
 4. **WebSocket connection limit** — if you have many long-running executions with active stream subscribers.
 5. **Postgres compute** — query latency rises before connections saturate, but it's usually a sign of a missing index, not raw capacity.
-6. **Frontend host bandwidth** — Vercel scales this for you; rarely a bottleneck.
+6. **Frontend host bandwidth** — Cloud Run (or Vercel on the alternate path) scales this for you; rarely a bottleneck.
 
 The sequence isn't strict — a workflow that uploads enormous documents + calls an LLM in a tight loop will hit memory before connections. Capacity reviews should look at all four in parallel.
 
@@ -33,7 +33,7 @@ The sequence isn't strict — a workflow that uploads enormous documents + calls
 | External-invoke p95 latency drift up | Either workflow regression or upstream slowness | Compare against LangSmith — is the LLM the bottleneck or Composer? |
 | LLM provider 429 rate climbing | Per-key rate limit being approached | Upgrade the LLM provider's plan tier or split traffic across multiple keys |
 | WebSocket connection count approaching backend's per-process limit | Long-running executions stacking up | Investigate; usually a workflow with too-long iteration cap |
-| Stuck-row sweeper marking lots of rows | Backend was killed or saturated; rows are leftovers | Investigate why backends crashed; add capacity if recurring |
+| `/internal/sweep` reporting many `leases_expired` or `orphaned_running` | Backend instances were killed, OOMed or saturated mid-run; those attempts failed (they are not replayed) | Investigate why instances died (Cloud Run restarts, memory); add capacity if recurring |
 
 ## Backend compute (horizontal scaling)
 
@@ -48,9 +48,13 @@ What still has a per-replica wrinkle:
 - **WebSocket connections** for a given execution are held open by whichever replica serves that connection. If that replica is restarted mid-execution, the WS drops — but reconnecting (to any replica) now replays missed events from the durable `execution_events` table via a reconnect cursor before resubscribing live (`GET /executions/{id}/ws`), closing the old in-memory event bus's missed-event and no-cross-instance-visibility gaps (see [`../archive/incident-history/2026-04-30-execution-status-truth.md`](../archive/incident-history/2026-04-30-execution-status-truth.md) for the earlier design this replaced). For deployments with many long-running executions, rolling restarts still cause a visible reconnect blip, just not data loss.
 - **Rate limiting is correct across replicas.** The Postgres-backed `rate_limit_buckets` table (ADR-0033/P1-4) replaced the old in-memory per-replica token bucket, so the configured per-route limit is the actual effective limit regardless of replica count — no N× multiplication to account for.
 
+### Current Cloud Run configuration
+
+The bootstrap script deploys `composer-backend` with 1 vCPU, 1 GiB, `--concurrency=80`, `--min-instances=0`, `--max-instances=3`, CPU boost and a 3600 s request timeout (see [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#scale-cost-up-or-down)). Each execution is a Cloud Tasks push to `POST /internal/claim-and-run` that holds one request slot for the life of one processing attempt, up to `EXECUTION_MAX_RUNTIME_SECONDS` + `EXECUTION_SHUTDOWN_GRACE_SECONDS` (1770 s by default). At 3 instances that is at most 240 concurrent requests shared between API traffic and running executions, so long-running workflows consume the pool before RPS does. Raise `--max-instances` before raising `--concurrency`. Memory is the usual first limit: every concurrent agent execution lives in one instance's 1 GiB.
+
 ### Sizing rule of thumb
 
-Start with **2 replicas, 1 vCPU + 1 GiB RAM each**. That handles ~30 RPS sustained on the API surface for typical workflows. Scale horizontally as RPS grows; scale vertically (more RAM per replica) only when you see frequent OOM kills.
+On a host without Cloud Run's autoscaling, start with **2 replicas, 1 vCPU + 1 GiB RAM each**. That handles ~30 RPS sustained on the API surface for typical workflows. Scale horizontally as RPS grows; scale vertically (more RAM per replica) only when you see frequent OOM kills.
 
 ## Database
 
@@ -71,7 +75,7 @@ Scaling up costs more per hour; scaling down recovers it. Neon's auto-suspend on
 
 ### Postgres connections
 
-Each backend request acquires a connection from the pool. The SQLAlchemy pool (`DB_POOL_SIZE` and `DB_MAX_OVERFLOW`, 5 + 5 per instance by default) and the LangGraph saver's separate psycopg pool (`CHECKPOINTER_POOL_MAX_SIZE`, 5) are conservative, and there is one LISTEN connection per process on the direct endpoint. At higher RPS:
+Each backend request acquires a connection from the pool. The SQLAlchemy pool (`DB_POOL_SIZE` and `DB_MAX_OVERFLOW`, 5 + 5 per instance by default) and the LangGraph saver's separate psycopg pool (`CHECKPOINTER_POOL_MAX_SIZE`, 5) are conservative, and there is one LISTEN connection per process on the direct endpoint. At the defaults one instance uses at most 15 pooler connections (SQLAlchemy 5 + 5 overflow, saver pool 5) plus 1 direct connection, so 3 instances use at most 45 pooler and 3 direct connections, plus one-shot direct connections during deploys and migrations. At higher RPS:
 
 - **Increase the per-replica pool size** if your Postgres host can support it (each connection has memory cost on the DB side)
 - **Switch to a connection pooler** (PgBouncer in transaction mode, or Neon's built-in pooler). One pooled connection per request, not per backend connection.
@@ -93,7 +97,8 @@ If you add a read replica, set the application to route reads (workflow lists, e
 Postgres storage grows with execution volume:
 
 - Each `workflow_executions` row is small (~1 KB plus the size of input/output JSON)
-- Each `checkpoints` row is variable — proportional to workflow state size
+- Each `checkpoints` / `checkpoint_blobs` / `checkpoint_writes` row (LangGraph saver tables) is variable — proportional to workflow state size
+- Each processing attempt adds one small `execution_attempts` row; `execution_events` rows are deleted after `EXECUTION_EVENTS_RETENTION_DAYS` (default 30) by the sweep
 - Backups multiply this by retention
 
 For a typical customer running 10K executions/month with average input/output sizes of 1 KB each:
@@ -144,13 +149,13 @@ For deployments where this matters (lots of designer activity simultaneously, or
 
 If you're seeing WebSocket drops at lower volumes, check:
 
-- Load balancer idle timeout (Vercel: ~1 min for serverless; Fly: configurable for long-running)
+- Cloud Run's request timeout (the backend is deployed with 3600 s, which caps a WebSocket at 60 minutes; the frontend reconnects and replays missed events) and any load balancer idle timeout in front of it
 - Backend's WebSocket framework defaults
 - Browser-side connection limits (rare; usually a deployment configuration issue)
 
 ## Frontend host
 
-Vercel scales the frontend automatically — function instances spin up under load. Limits to watch:
+Cloud Run scales `composer-frontend` automatically (max 3 instances by the bootstrap defaults; raise `--max-instances` if it saturates). On the alternate Vercel path, Vercel scales it automatically instead. Vercel-specific limits to watch:
 
 - **Build minutes per month** — most plans have a cap; running frequent deploys consumes them
 - **Bandwidth** — usually not a concern for a B2B SaaS with low public traffic

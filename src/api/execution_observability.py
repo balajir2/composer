@@ -89,7 +89,7 @@ class ExecutionAttemptPage(BaseModel):
     items: list[ExecutionAttemptRead]
 
 
-def _failure_guidance(code: str | None) -> str | None:
+def failure_guidance(code: str | None) -> str:
     return _GENERIC_GUIDANCE if code is None else _GUIDANCE.get(code, _GENERIC_GUIDANCE)
 
 
@@ -112,7 +112,7 @@ def _base_observability(record: ExecutionRecord, count: int, history: bool) -> d
         "historyAvailable": history,
         "attemptCount": count,
         "failureGuidance": (
-            _failure_guidance(record.failure_code) if record.status == "failed" else None
+            failure_guidance(record.failure_code) if record.status == "failed" else None
         ),
         "recoveryState": _recovery_state(record.status),
         "observedAt": datetime.now(UTC),
@@ -148,7 +148,7 @@ def _attempt(record: AttemptRecord, *, admin: bool) -> ExecutionAttemptRead:
         "result": record.result.value,
         "triggerKind": record.trigger_kind.value,
         "failureGuidance": (
-            _failure_guidance(record.failure_code) if record.result.value == "failed" else None
+            failure_guidance(record.failure_code) if record.result.value == "failed" else None
         ),
         "hasApproval": record.approval_id is not None,
     }
