@@ -90,7 +90,7 @@ export function DesignerExecutionPanel({
     refetchInterval: TERMINAL_STATES.has(status) ? false : 2000,
   });
 
-  const [syncedExecution, setSyncedExecution] = useState(execution);
+  const [syncedExecution, setSyncedExecution] = useState<typeof execution>(undefined);
   if (execution !== syncedExecution) {
     setSyncedExecution(execution);
     if (execution && TERMINAL_STATES.has(execution.status)) {

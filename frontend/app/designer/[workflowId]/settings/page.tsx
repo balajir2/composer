@@ -50,7 +50,7 @@ export default function WorkflowSettingsPage() {
 
   // Seed form fields when workflow data loads.
   // Done during render (not in an effect) so the stale form never paints.
-  const [seededFrom, setSeededFrom] = useState(workflow);
+  const [seededFrom, setSeededFrom] = useState<typeof workflow>(undefined);
   if (workflow && workflow !== seededFrom) {
     setSeededFrom(workflow);
     setName(workflow.name);

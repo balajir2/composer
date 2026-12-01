@@ -124,6 +124,7 @@ export default function ExecutionPage() {
     if (executionStatus === undefined) return;
     // A missed terminal socket event must still fetch the final durable
     // lifecycle and attempts before polling stops.
+    // A redundant invalidate is possible when the socket terminal event arrives first.
     if (ACTIVE_STATES.has(previousStatus.current ?? "") && TERMINAL_STATES.has(executionStatus)) {
       void queryClient.invalidateQueries({ queryKey: ["execution-observability", executionId] });
       void queryClient.invalidateQueries({ queryKey: ["execution-attempts", executionId] });

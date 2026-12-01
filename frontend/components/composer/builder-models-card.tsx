@@ -30,7 +30,7 @@ export function BuilderModelsCard() {
   const [allowed, setAllowed] = useState<Set<string>>(new Set());
 
   // Seeded during render (not in an effect) whenever the saved settings change.
-  const [seededFrom, setSeededFrom] = useState(settings.data);
+  const [seededFrom, setSeededFrom] = useState<typeof settings.data>(undefined);
   if (settings.data && settings.data !== seededFrom) {
     setSeededFrom(settings.data);
     setDefaultModel(settings.data.defaultModel);

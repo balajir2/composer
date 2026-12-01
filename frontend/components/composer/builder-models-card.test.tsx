@@ -17,8 +17,9 @@ function model(provider: string, modelId: string, enabled = true) {
   return { id: `${provider}-${modelId}`, provider, modelId, label: null, enabled };
 }
 
-function renderCard() {
+function renderCard(prefill?: { defaultModel: string; allowedModels: string[] }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (prefill) qc.setQueryData(["admin-builder-models"], prefill);
   return render(
     <QueryClientProvider client={qc}>
       <BuilderModelsCard />
@@ -49,6 +50,21 @@ describe("BuilderModelsCard", () => {
     expect(sonnet.disabled).toBe(true); // the default cannot be un-allowed
     expect(screen.getByLabelText("Allow openai/gpt-5")).toBeTruthy();
     expect(screen.queryByLabelText("Allow groq/llama")).toBeNull(); // disabled in the catalog
+  });
+
+  it("seeds from settings already in the query cache on the first render", async () => {
+    // The refetch never settles, so only the cached value can seed the form.
+    adminGetBuilderModels.mockReturnValue(new Promise(() => {}));
+    renderCard({
+      defaultModel: "openai/gpt-5",
+      allowedModels: ["openai/gpt-5", "anthropic/sonnet"],
+    });
+
+    const gpt = (await screen.findByLabelText("Allow openai/gpt-5")) as HTMLInputElement;
+    const sonnet = screen.getByLabelText("Allow anthropic/sonnet") as HTMLInputElement;
+    expect(gpt.checked).toBe(true);
+    expect(gpt.disabled).toBe(true); // now the default
+    expect(sonnet.checked).toBe(true);
   });
 
   it("saves the chosen allow-list", async () => {
