@@ -524,6 +524,29 @@ class _ExecutableGraph:
                 stack.pop()
         return postorder[::-1]
 
+    def is_reentry(self, edge: WorkflowEdge) -> bool:
+        """A loop re-entry (back) edge: it leads to a step no later in the planning order."""
+        return self.rank[edge.target] <= self.rank[edge.source]
+
+    def per_iteration_sources(self) -> dict[str, str]:
+        """Steps reached once per loop iteration from outside the loop, mapped to the fan-out.
+
+        A fan-out inside a loop (a step on a cycle with two or more successors)
+        that also sends a path out of the loop sends a token down that path on
+        every iteration. A `while` exit is a branch, not a fan-out, so a normal
+        loop exit is not included.
+        """
+        out: dict[str, str] = {}
+        for fan_out in sorted(self.fan_outs, key=self.rank.__getitem__):
+            loop = self.forward(fan_out, frozenset())
+            if fan_out not in loop:
+                continue  # not on a cycle
+            cycle = {n for n in loop if fan_out in self.forward(n, frozenset())} | {fan_out}
+            for successor in sorted(self.successors[fan_out] - cycle):
+                for node_id in {successor} | self.forward(successor, frozenset()):
+                    out.setdefault(node_id, fan_out)
+        return out
+
     def is_sink(self, node_id: str) -> bool:
         return self.nodes[node_id].type == "end" or not self.successors[node_id]
 
@@ -564,8 +587,14 @@ class _ExecutableGraph:
         (a token that has been through it is the step's own output, not an
         input) or back into the fan-out (that is its next run). A step already
         planned to wait (`plans`) merges what it waited for into one token;
-        any other step passes tokens through. Steps not planned yet are later
-        in `self.order`, which is only possible behind a loop re-entry edge.
+        any other step passes tokens through. Tokens are NOT carried over a
+        loop re-entry edge: going round the loop starts the next iteration,
+        which is not a parallel path of the iteration that sent it. A step fed
+        from inside a loop body and from after the loop's exit therefore takes
+        those inputs as alternatives (it runs once per arrival) and never
+        waits for a body that may run zero times. With re-entry edges cut, the
+        propagation only follows edges forward in `self.order`, so every step
+        it passes through is planned already.
 
         Fixpoint iteration, in planning order so an acyclic region settles in
         one pass: every group on an edge originates either at a successor of
@@ -580,6 +609,8 @@ class _ExecutableGraph:
         out: dict[str, frozenset[_Group]] = {}
 
         def on_edge(edge: WorkflowEdge) -> frozenset[_Group]:
+            if self.is_reentry(edge):
+                return frozenset()  # the next iteration, not a parallel path of this one
             if edge.source == fan_out:
                 return frozenset({frozenset({edge.target})})
             return out.get(edge.source, frozenset())
@@ -717,11 +748,13 @@ def analyze_barriers(nodes: dict[str, WorkflowNode], edges: list[WorkflowEdge]) 
     paths its inputs stand for, and a step that waits merges the paths it
     waited for into one token for everything after it. Steps are planned in
     `_ExecutableGraph.order` (topological once loop re-entry edges are
-    removed), so every step upstream of a step is planned before it. On an
-    acyclic canvas the plan is therefore exact; behind a loop re-entry edge a
-    not-yet-planned loop step is taken to pass tokens through, which only
-    concerns edges re-entering a loop and is what keeps loop re-entry an
-    alternative (a merge) rather than a wait.
+    removed), so every step upstream of a step is planned before it. Tokens
+    are never carried over a loop re-entry edge (that is the next iteration,
+    not a parallel path), so the token walk only moves forward in that order
+    and only ever meets planned steps: the plan is exact for the model, with
+    or without loops. Loop re-entry stays an alternative (a merge), and a step
+    fed from a loop body and from after the loop runs once per arrival
+    instead of waiting for a body that may not run.
 
     One request analyses the same canvas several times (the shape check, the
     run-gate warnings, the compile), so results are kept in a small LRU keyed
@@ -842,6 +875,7 @@ def collect_workflow_violations(workflow: Workflow) -> list[str]:
     # edges leaving one branch), so the End would finish twice.
     analysis = analyze_barriers(nodes, clean_edges)
     executable_edges = dedupe_edges(clean_edges)
+    per_iteration = _ExecutableGraph(nodes, clean_edges).per_iteration_sources()
     for end_id in end_ids:
         incoming = [
             e
@@ -849,6 +883,15 @@ def collect_workflow_violations(workflow: Workflow) -> list[str]:
             if e.target == end_id and nodes[e.source].type not in _VISUAL_ONLY_TYPES
         ]
         if len(incoming) == 1:
+            continue
+        looped = per_iteration.get(end_id)
+        if looped is not None and len(incoming) > 1:
+            violations.append(
+                f"End node {end_id!r} can be reached once per loop iteration: "
+                f"{_quoted_label(nodes[looped])} is inside a loop and also sends a path out "
+                f"of it on every iteration, so the End would finish more than once. Let that "
+                f"path rejoin the loop, or end it at a step reached only after the loop."
+            )
             continue
         plan = analysis.plans.get(end_id)
         if plan is not None and not plan.unordered_pairs:
