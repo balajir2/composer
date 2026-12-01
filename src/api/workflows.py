@@ -364,14 +364,16 @@ class WorkflowWarning(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     # missing_branch and join_mixed_inputs stop the canvas running (run, publish,
-    # promote, invoke and resume refuse it). unknown_variable and join_lane_escapes (a
+    # promote, invoke and resume refuse it). unknown_variable, join_lane_escapes (a
     # parallel path can finish without reaching a step that waits for it, which then
-    # does not run) only advise.
+    # does not run) and loop_repeats (a step or End a loop reaches once per iteration)
+    # only advise.
     code: Literal[
         "missing_branch",
         "unknown_variable",
         "join_mixed_inputs",
         "join_lane_escapes",
+        "loop_repeats",
     ] = "missing_branch"
     node_id: str = Field(alias="nodeId")
     # The unconnected branch for `missing_branch`; None for warnings about a whole step.

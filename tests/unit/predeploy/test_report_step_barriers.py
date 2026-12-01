@@ -188,3 +188,23 @@ def test_paused_and_in_flight_runs_are_shown_for_an_affected_workflow() -> None:
     text = format_report([report])
     assert "   runs: 2 paused at an approval, 1 in flight" in text
     assert "2 paused and 1 in-flight runs on affected workflows." in text
+
+
+def test_loop_warning_is_reported_apart_from_lane_escapes() -> None:
+    w = _n("w", "while", {"condition": "False", "maxIterations": 3})
+    report = report_workflow(
+        "w10",
+        "Loop",
+        [S, w, _ss("u"), END, _n("end2", "end")],
+        [
+            _ed("s", "w"),
+            _ed("w", "u", "body"),
+            _ed("u", "w"),
+            _ed("u", "end2"),
+            _ed("w", "end", "exit"),
+        ],
+    )
+    assert report.lane_escape_warnings == []
+    (warning,) = report.loop_warnings
+    assert warning.startswith('End "end2" finishes once per loop iteration')
+    assert "loop warning:" in format_report([report])

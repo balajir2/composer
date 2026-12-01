@@ -68,7 +68,10 @@ async def test_step_fed_from_a_loop_body_and_its_exit_runs_once_per_arrival(
     wf = _body_side_exit(iterations)
     plan = _plan(wf, "M")
     assert plan is not None and not plan.waits  # body and exit are alternatives
-    assert find_barrier_problems(wf) == []
+    assert {(p.node_id, p.code, p.blocking) for p in find_barrier_problems(wf)} == {
+        ("M", "loop_repeats", False),
+        ("end", "loop_repeats", False),
+    }
     validate_workflow_runnable(wf)
     run = await _run(wf, thread=f"a{iterations}")
     counts = _real(run.counts)
@@ -128,3 +131,60 @@ def test_end_after_a_loop_with_a_waiting_body_is_accepted() -> None:
         ],
     )
     assert collect_workflow_violations(wf) == []
+
+
+def _labelled(wf: Workflow, labels: dict[str, str]) -> Workflow:
+    nodes = [n.model_dump(by_alias=True, mode="json") for n in wf.nodes]
+    for n in nodes:
+        if n["id"] in labels:
+            n["data"]["label"] = labels[n["id"]]
+    edges = [e.model_dump(by_alias=True, mode="json", exclude_none=True) for e in wf.edges]
+    return _wf(nodes, edges)
+
+
+def test_step_fed_from_a_loop_body_and_after_the_loop_warns_on_save() -> None:
+    """Shape A runs M once per iteration plus once after the loop: allowed, but said on save,
+    for M and for the End after it (which finishes as often)."""
+    wf = _labelled(_body_side_exit(3), {"w": "Loop"})
+    problems = {p.node_id: p for p in find_barrier_problems(wf)}
+    assert set(problems) == {"M", "end"}
+    assert all(p.code == "loop_repeats" and not p.blocking for p in problems.values())
+    assert problems["M"].message == (
+        'Step "M" runs once per loop iteration of "Loop" (w), plus once after the loop ends.'
+    )
+    assert problems["end"].message.startswith(
+        'End "end" finishes once per loop iteration of "Loop" (w)'
+    )
+    validate_workflow_runnable(wf)  # a warning only
+
+
+async def test_single_input_end_reached_once_per_iteration_warns_and_still_runs() -> None:
+    """w body -> u; u -> w and u -> end2; w exit -> end. end2 finishes once per iteration, as
+    before ADR-0040; not refused (live workflows may rely on it), but warned on save."""
+    wf = _wf(
+        [S, _while("w", 3), _ss("u"), END, _n("end2", "end")],
+        [
+            _ed("s", "w"),
+            _ed("w", "u", "body"),
+            _ed("u", "w"),
+            _ed("u", "end2"),
+            _ed("w", "end", "exit"),
+        ],
+    )
+    assert collect_workflow_violations(wf) == []
+    (problem,) = find_barrier_problems(wf)
+    assert problem.code == "loop_repeats" and problem.node_id == "end2" and not problem.blocking
+    assert problem.message.startswith('End "end2" finishes once per loop iteration of "w"')
+    validate_workflow_runnable(wf)
+    run = await _run(wf, thread="single-end")
+    counts = _real(run.counts)
+    assert counts["end2"] == counts["u"] == 2
+    assert counts["end"] == 1
+
+
+def test_a_loop_without_a_side_path_has_no_loop_warning() -> None:
+    wf = _wf(
+        [S, _while("w", 3), _ss("u"), END],
+        [_ed("s", "w"), _ed("w", "u", "body"), _ed("u", "w"), _ed("w", "end", "exit")],
+    )
+    assert find_barrier_problems(wf) == []

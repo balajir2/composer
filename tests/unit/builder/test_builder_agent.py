@@ -773,3 +773,38 @@ def test_repair_prompt_lists_advice_separately_from_what_must_be_fixed() -> None
     assert "- Fix me." in prompt
     assert "Advisory" in prompt and "- Mind this." in prompt
     assert prompt.index("- Fix me.") < prompt.index("- Mind this.")
+
+
+def test_loop_repeats_warning_reaches_the_builder_as_advice() -> None:
+    from src.builder.builder_agent import _turn_advice  # pyright: ignore[reportPrivateUsage]
+    from src.engine.workflow import Workflow as _Workflow
+
+    def n(node_id: str, kind: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {
+            "id": node_id,
+            "type": kind,
+            "position": {"x": 0, "y": 0},
+            "data": {"label": node_id, **(data or {})},
+        }
+
+    wf = _Workflow.model_validate(
+        {
+            "name": "t",
+            "nodes": [
+                n("s", "start"),
+                n("w", "while", {"condition": "False", "maxIterations": 3}),
+                n("u", "set-state", {"stateKey": "k", "stateValue": "v"}),
+                n("end", "end"),
+                n("end2", "end"),
+            ],
+            "edges": [
+                {"id": "1", "source": "s", "target": "w"},
+                {"id": "2", "source": "w", "target": "u", "branch": "body"},
+                {"id": "3", "source": "u", "target": "w"},
+                {"id": "4", "source": "u", "target": "end2"},
+                {"id": "5", "source": "w", "target": "end", "branch": "exit"},
+            ],
+        }
+    )
+    (advice,) = _turn_advice(wf)
+    assert advice.startswith('End "end2" finishes once per loop iteration')

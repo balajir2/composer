@@ -56,6 +56,7 @@ class WorkflowReport:
     new_waiting_steps: list[str] = field(default_factory=lambda: [])
     joins_already_waiting: list[str] = field(default_factory=lambda: [])
     lane_escape_warnings: list[str] = field(default_factory=lambda: [])
+    loop_warnings: list[str] = field(default_factory=lambda: [])
     still_refused: list[str] = field(default_factory=lambda: [])
     runnable_before: bool = False
     runnable_now: bool = False
@@ -78,6 +79,7 @@ class WorkflowReport:
         return bool(
             self.new_waiting_steps
             or self.lane_escape_warnings
+            or self.loop_warnings
             or self.still_refused
             or self.newly_refused
             or self.newly_runnable
@@ -147,6 +149,8 @@ def report_workflow(
     for problem in analysis.problems:
         if problem.blocking:
             report.still_refused.append(problem.message)
+        elif problem.code == "loop_repeats":
+            report.loop_warnings.append(problem.message)
         else:
             report.lane_escape_warnings.append(problem.message)
 
@@ -173,6 +177,8 @@ def format_report(reports: list[WorkflowReport]) -> str:
             lines.append(f"   Join already waited (unchanged): {step}")
         for message in r.lane_escape_warnings:
             lines.append(f"   warning: {message}")
+        for message in r.loop_warnings:
+            lines.append(f"   loop warning: {message}")
         for message in r.still_refused:
             lines.append(f"   still refused: {message}")
         if r.newly_refused:
@@ -193,6 +199,7 @@ def format_report(reports: list[WorkflowReport]) -> str:
         f"{len(broken)} do not parse; "
         f"{sum(len(r.new_waiting_steps) for r in reports)} steps now wait; "
         f"{sum(len(r.lane_escape_warnings) for r in reports)} lane-escape warnings; "
+        f"{sum(len(r.loop_warnings) for r in reports)} loop warnings; "
         f"{sum(1 for r in reports if r.still_refused)} with a refused step; "
         f"{sum(1 for r in reports if r.newly_refused)} runnable before and refused now; "
         f"{sum(1 for r in reports if r.newly_runnable)} refused before and runnable now; "

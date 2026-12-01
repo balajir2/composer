@@ -276,7 +276,7 @@ def dedupe_edges(edges: list[WorkflowEdge]) -> list[WorkflowEdge]:
 
 JOIN_RELAY_PREFIX = "__join_lane__"
 
-BarrierProblemCode = Literal["join_mixed_inputs", "join_lane_escapes"]
+BarrierProblemCode = Literal["join_mixed_inputs", "join_lane_escapes", "loop_repeats"]
 
 
 # (source, target, branch): what identifies an edge once duplicates are dropped.
@@ -366,10 +366,12 @@ class StepPlan:
 @dataclass(frozen=True)
 class BarrierAnalysis:
     plans: dict[str, StepPlan] = field(default_factory=lambda: {})
+    # Advisory `loop_repeats` warnings (steps a loop reaches once per iteration).
+    loop_warnings: tuple[BarrierProblem, ...] = ()
 
     @property
     def problems(self) -> list[BarrierProblem]:
-        return [p for plan in self.plans.values() for p in plan.problems]
+        return [*(p for plan in self.plans.values() for p in plan.problems), *self.loop_warnings]
 
     @property
     def refusals(self) -> list[BarrierProblem]:
@@ -529,23 +531,35 @@ class _ExecutableGraph:
         """A loop re-entry (back) edge: it leads to a step no later in the planning order."""
         return self.rank[edge.target] <= self.rank[edge.source]
 
-    def per_iteration_sources(self) -> dict[str, str]:
-        """Steps reached once per loop iteration from outside the loop, mapped to the fan-out.
+    def cycle_of(self, node_id: str) -> set[str]:
+        """The steps on a loop with `node_id` (empty if it is on none)."""
+        loop = self.forward(node_id, frozenset())
+        if node_id not in loop:
+            return set()
+        return {n for n in loop if node_id in self.forward(n, frozenset())} | {node_id}
 
-        A fan-out inside a loop (a step on a cycle with two or more successors)
-        that also sends a path out of the loop sends a token down that path on
-        every iteration. A `while` exit is a branch, not a fan-out, so a normal
-        loop exit is not included.
+    def per_iteration_sources(self) -> dict[str, tuple[str, str]]:
+        """Steps reached once per loop iteration from outside the loop.
+
+        Maps each such step to (the fan-out sending the path, the step that
+        names the loop: its first `while`, else the fan-out). A fan-out inside a
+        loop (a step on a cycle with two or more successors) that also sends a
+        path out of the loop sends a token down that path on every iteration.
+        A `while` exit is a branch, not a fan-out, so a normal loop exit is not
+        included.
         """
-        out: dict[str, str] = {}
+        out: dict[str, tuple[str, str]] = {}
         for fan_out in sorted(self.fan_outs, key=self.rank.__getitem__):
-            loop = self.forward(fan_out, frozenset())
-            if fan_out not in loop:
-                continue  # not on a cycle
-            cycle = {n for n in loop if fan_out in self.forward(n, frozenset())} | {fan_out}
+            cycle = self.cycle_of(fan_out)
+            if not cycle:
+                continue
+            whiles = sorted(
+                (n for n in cycle if self.nodes[n].type == "while"), key=self.rank.__getitem__
+            )
+            loop = whiles[0] if whiles else fan_out
             for successor in sorted(self.successors[fan_out] - cycle):
                 for node_id in {successor} | self.forward(successor, frozenset()):
-                    out.setdefault(node_id, fan_out)
+                    out.setdefault(node_id, (fan_out, loop))
         return out
 
     def is_sink(self, node_id: str) -> bool:
@@ -805,7 +819,54 @@ def _analyze_barriers_uncached(
     for node_id in graph.order:
         if len(graph.incoming[node_id]) >= 2:
             plans[node_id] = plan_step(graph, node_id, plans)
-    return BarrierAnalysis(plans)
+    return BarrierAnalysis(plans, _loop_warnings(graph))
+
+
+def _loop_warnings(graph: _ExecutableGraph) -> tuple[BarrierProblem, ...]:
+    """Advisory warnings for steps a loop reaches once per iteration (ADR-0040).
+
+    Going round a loop is not a parallel path, so such a step does not wait:
+    it runs once per arrival. That is allowed but said on save for a step fed
+    both by that per-iteration path and by another input (for example from
+    after the loop), and for an End with a single input that finishes once
+    per iteration. An End with several such inputs is refused instead (the
+    End rule), and a step fed only from the loop is simply part of it.
+    """
+    out: list[BarrierProblem] = []
+    per_iteration = graph.per_iteration_sources()
+    for node_id in sorted(per_iteration, key=graph.rank.__getitem__):
+        fan_out, loop = per_iteration[node_id]
+        node = graph.nodes[node_id]
+        loop_label = _quoted_label(graph.nodes[loop])
+        incoming = graph.incoming[node_id]
+        if node.type == "end":
+            if len(incoming) != 1:
+                continue  # refused by the End rule
+            out.append(
+                BarrierProblem(
+                    node_id,
+                    "loop_repeats",
+                    f"End {_quoted_label(node)} finishes once per loop iteration of "
+                    f"{loop_label}: {_quoted_label(graph.nodes[fan_out])} inside the loop also "
+                    f"sends a path to it on every iteration, so the run's output for it is "
+                    f"the last iteration's.",
+                    False,
+                )
+            )
+            continue
+        cycle = graph.cycle_of(fan_out)
+        others = [e for e in incoming if e.source not in per_iteration and e.source not in cycle]
+        if len(incoming) >= 2 and others:
+            out.append(
+                BarrierProblem(
+                    node_id,
+                    "loop_repeats",
+                    f"Step {_quoted_label(node)} runs once per loop iteration of {loop_label}, "
+                    f"plus once after the loop ends.",
+                    False,
+                )
+            )
+    return tuple(out)
 
 
 def _analyze_workflow(workflow: Workflow) -> BarrierAnalysis:
@@ -904,7 +965,7 @@ def collect_workflow_violations(workflow: Workflow) -> list[str]:
         if looped is not None and len(incoming) > 1:
             violations.append(
                 f"End node {end_id!r} can be reached once per loop iteration: "
-                f"{_quoted_label(nodes[looped])} is inside a loop and also sends a path out "
+                f"{_quoted_label(nodes[looped[0]])} is inside a loop and also sends a path out "
                 f"of it on every iteration, so the End would finish more than once. Let that "
                 f"path rejoin the loop, or end it at a step reached only after the loop."
             )

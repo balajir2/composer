@@ -35,7 +35,7 @@ class RunnableWarning(NamedTuple):
     """One problem with a stored canvas, shown on save."""
 
     node_id: str
-    code: Literal["missing_branch", "join_mixed_inputs", "join_lane_escapes"]
+    code: Literal["missing_branch", "join_mixed_inputs", "join_lane_escapes", "loop_repeats"]
     branch: str | None  # the unconnected branch for `missing_branch`, else None
     message: str
     # True: run, publish, promote, invoke and resume refuse the canvas.
