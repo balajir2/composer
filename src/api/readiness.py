@@ -6,7 +6,6 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.config import get_settings
 from src.db.health import DatabaseHealth, alembic_head_revision, check_database
 
 router = APIRouter(tags=["system"])
@@ -55,19 +54,6 @@ async def readiness(request: Request, response: Response) -> dict[str, Any]:
             database_state = "unavailable"
 
     runtime_state = "draining" if draining else ("ready" if runtime_initialized else "initializing")
-    telemetry_runtime = getattr(state, "telemetry_runtime", None)
-    settings = get_settings()
-    if not settings.telemetry_enabled:
-        telemetry_state = "disabled"
-    elif (
-        telemetry_runtime is not None
-        and telemetry_runtime.tracer_provider is not None
-        and telemetry_runtime.meter_provider is not None
-    ):
-        telemetry_state = "ready"
-    else:
-        telemetry_state = "degraded"
-
     ready = database_state == "ready" and schema_state == "current" and runtime_state == "ready"
     if not ready:
         response.status_code = 503
@@ -77,6 +63,5 @@ async def readiness(request: Request, response: Response) -> dict[str, Any]:
             "database": database_state,
             "schema": schema_state,
             "runtime": runtime_state,
-            "telemetry": telemetry_state,
         },
     }

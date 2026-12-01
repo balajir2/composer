@@ -32,7 +32,7 @@ The repository includes technical controls that may contribute to a SOC 2 progra
 | **CC1 — Control environment** | Org-level governance + Composer-specific code review + ADR-backed change management | Formal information-security policy needs sign-off |
 | **CC2 — Communication & information** | All policies in this folder + onboarding docs | Internal policy distribution log |
 | **CC3 — Risk assessment** | Threat model in [security.md](security.md); incident-class write-ups in [archive/incident-history](../archive/incident-history/) | Annual formal risk-assessment ritual |
-| **CC4 — Monitoring** | Application logs, persisted execution events, optional LangSmith tracing | Vendor-neutral application telemetry, alert policy, and evidence-retention process |
+| **CC4 — Monitoring** | Application logs, persisted execution events, optional LangSmith tracing | Metric and trace export, alert policy, and evidence-retention process |
 | **CC5 — Control activities** | RBAC + access reviews via admin UI + SQL audit | Quarterly access-review attestation |
 | **CC6 — Logical & physical access** | RBAC, MFA via Azure AD when SSO enabled, least-privilege DB roles | Documented termination procedure |
 | **CC7 — System operations** | Runbooks under `../operations/` | Change-management ticket trail (we use git, but auditors usually want issue-tracker linkage) |

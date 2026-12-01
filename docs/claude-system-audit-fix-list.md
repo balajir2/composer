@@ -4,6 +4,8 @@
 
 > **Status (2026-11-28):** Historical. Persistence is now SQLAlchemy + Alembic (Prisma removed, ADR-0035/0037), so "Python/Prisma checks" below is out of date. CI is `ci.yml`, `deploy-gcp.yml`, `live-provider-smoke.yml` and `telemetry-staging.yml`; Node is 22 and the frontend is on React 19 and ESLint 9.
 
+> **Note 2026-11-30:** `telemetry-staging.yml` was deleted with the OpenTelemetry export (ADR-0039).
+
 **Audit date:** 2026-11-02  
 **Scope:** backend, frontend, CI/CD, container/runtime configuration, dependency exposure, and automated test coverage.
 

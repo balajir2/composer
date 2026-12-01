@@ -30,7 +30,7 @@ Composer writes one JSON object per line to stdout (`src/telemetry/logging.py`; 
 | `logger` | Module path (e.g., `src.api.executions`) |
 | `event` | Present on approved operational events (table below) and on `http.access` lines |
 | `method`, `status_code` | On `http.access` lines (uvicorn access log reduced to these) |
-| `trace_id`, `span_id`, `request_id`, `execution_id`, `attempt_id`, `node_id` | Correlation ids, present when the record was written inside that context |
+| `request_id`, `execution_id`, `attempt_id`, `node_id` | Correlation ids, present when the record was written inside that context |
 | `exception.type`, `exception.chain`, `exception.frames`, `exception.root_frames` | On records that carry an exception: class names and `module:function` frames only, never the exception message or file paths. Lines are capped at 4 KiB; outer frames are dropped first |
 
 Log level is controlled by the `LOG_LEVEL` env var (default `INFO`). Raising it to `DEBUG` does not add free text or payloads to the JSON lines, but only enable it temporarily during investigation.
@@ -80,7 +80,7 @@ Cloud Run is the current deployment target; Vercel is an alternate. The selected
 
 ### From the application
 
-The application has an OpenTelemetry runtime (`src/telemetry/`) that exports to the Cloud Run collector sidecar when `TELEMETRY_ENABLED=true`, and emits only six metrics: `composer.provider.request`, `composer.provider.request.duration` and four `composer.websocket.*` instruments (connection duration, reconnect, replay count, send failure). There is no Prometheus scrape endpoint, and no HTTP, execution-terminal, queue or cost metrics yet (see [telemetry-slos.md](telemetry-slos.md)). Everything else below is derived from logs and DB queries.
+The application exports no metrics (the OpenTelemetry runtime and collector sidecar were removed 2026-11-30, ADR-0039). Run volume, success rate, failure codes, durations and token counts are in the in-app Insights page (`/admin/insights`, `/designer/insights`), computed live from Postgres; request rate, latency and 5xx rate come from Cloud Run's built-in metrics. Everything else below is derived from logs and DB queries.
 
 | Metric | How to compute it | What good looks like |
 |---|---|---|
@@ -195,7 +195,7 @@ Honest about gaps:
 - **No per-customer cost attribution.** We can't (yet) tell you "Customer X cost $Y in tokens last month" without manual SQL across LangSmith + Composer rows. On the [`../saas/roadmap.md`](../saas/roadmap.md).
 - **No real-time per-execution token counter** during the run. LangSmith shows it after the fact.
 - **No SLO dashboards** that aggregate across plan tiers. The SLA is computed per-deployment via the external monitor; cross-deployment aggregation is manual today.
-- **Limited application telemetry.** The OpenTelemetry runtime and collector sidecar exist, but only provider-request and WebSocket metrics are emitted, plus sampled traces. There is no HTTP, queue, terminal-execution or cost metric and no Prometheus endpoint. Host telemetry, those signals and optional LangSmith tracing together must not be described as complete application observability.
+- **No application metrics or distributed traces.** Insights covers run outcomes and tokens from Postgres, Cloud Run covers request-level metrics, and optional LangSmith tracing covers a single run's steps. There is no request-level span, no provider-call counter and no WebSocket counter. These together must not be described as complete application observability.
 - **No immutable administrator audit ledger.** Execution events and business rows are useful operational evidence, but administrative changes are not all recorded in an append-only, exportable audit table.
 
 ## Adjacent docs
@@ -205,6 +205,6 @@ Honest about gaps:
 - [scaling.md](scaling.md) — capacity-related signals
 - [`../decisions.md`](../decisions.md) — ADR-0003 (LangSmith tracing config threading) is the source of truth on how traces flow
 
-## Telemetry contract roadmap
+## Logging contract
 
-The [signal catalog](../telemetry/signal-catalog.md) and [privacy and cardinality contract](../telemetry/privacy-and-cardinality.md) specify the vendor-neutral instrumentation and baseline query definitions. Log redaction, correlation ids and the provider/WebSocket instruments are implemented; the remaining catalogued instruments are not emitted yet (see [telemetry-slos.md](telemetry-slos.md#current-measurement-limits)). Host/log-derived measurements, the implemented telemetry and optional LangSmith tracing are the current capabilities; LangSmith may capture sensitive payloads and requires appropriate destination controls. Operational telemetry, durable audit and privileged recovery remain separate systems.
+The [log field contract](../telemetry/signal-catalog.md) and the [privacy contract](../telemetry/privacy-and-cardinality.md) specify what a log line may carry and the baseline SQL definitions. Log redaction, correlation ids and Insights are implemented; there is no metrics, trace or OTLP export (ADR-0039). LangSmith may capture sensitive payloads and requires appropriate destination controls. Operational logs, durable audit and privileged recovery remain separate systems.

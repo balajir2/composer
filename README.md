@@ -41,7 +41,7 @@ Composer turns a visual node graph into a running, observable, resumable AI work
 5. **Resume**: paused workflows pick up exactly where they left off after a human approval — given in-app or via a one-click emailed link — even across process restarts.
 6. **Publish**: a workflow becomes an external API endpoint (`POST /api/run/{slug}`) that customers' systems can call with a per-user API key — sync (block until done) or async (fire-and-forget with a stream URL).
 
-The whole loop is what most agentic-AI teams build from scratch: prompt + tool definitions + retry logic + human approval + durable execution history + operational visibility. Composer ships it as a single product. A dedicated immutable administrator audit log and vendor-neutral application telemetry remain roadmap items; see [SaaS Security](docs/saas/security.md#logging--audit-trail).
+The whole loop is what most agentic-AI teams build from scratch: prompt + tool definitions + retry logic + human approval + durable execution history + operational visibility. Composer ships it as a single product. A dedicated immutable administrator audit log remains a roadmap item (there is no metrics or trace export; in-app Insights covers run health); see [SaaS Security](docs/saas/security.md#logging--audit-trail).
 
 ---
 
@@ -299,7 +299,7 @@ composer/
 │   ├── db/                           #   SQLAlchemy models + repos + Alembic revisions (src/db/migrations)
 │   ├── checkpoints/                  #   LangGraph checkpointer (official Postgres saver)
 │   ├── maintenance/                  #   Attempt/approval/event-retention sweepers
-│   └── telemetry/                    #   Structured logging (safe exception fields) + OpenTelemetry providers
+│   └── telemetry/                    #   Structured logging (safe exception fields) + correlation IDs + redaction
 ├── frontend/                         # Next.js 15 app
 │   ├── app/                          #   App Router pages: designer/, runs/, admin/, (auth)/
 │   ├── components/composer/          #   Canvas, panels, role-aware nav

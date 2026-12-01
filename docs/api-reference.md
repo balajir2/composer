@@ -402,10 +402,10 @@ Token counts come from `llm_usage` and begin when the feature shipped; earlier r
 
 ```
 GET /health    →    {"status": "ok", "service": "composer", "version": "...", "environment": "..."}
-GET /ready     →    {"status": "ready", "components": {"database": "ready", "schema": "current", "runtime": "ready", "telemetry": "ready"}}
+GET /ready     →    {"status": "ready", "components": {"database": "ready", "schema": "current", "runtime": "ready"}}
 ```
 
-`/health` is process liveness and returns 200 while the process responds. `/ready` checks the SQLAlchemy database and Alembic head with a one-second timeout, plus runtime initialization and draining state. Database or schema failures return 503. Telemetry exporter degradation is diagnostic and does not make the service unready. The readiness response contains only bounded component classifications.
+`/health` is process liveness and returns 200 while the process responds. `/ready` checks the SQLAlchemy database and Alembic head with a one-second timeout, plus runtime initialization and draining state. Database or schema failures return 503. The readiness response contains only bounded component classifications.
 
 ## Error shapes
 

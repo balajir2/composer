@@ -36,8 +36,6 @@ from __future__ import annotations
 import asyncio
 import json as _json
 import logging
-from contextlib import suppress
-from contextvars import Context as ContextVarsContext
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -45,7 +43,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2 import id_token
-from opentelemetry import context as otel_context
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.api._runnable import runnable_warnings
@@ -70,7 +67,6 @@ from src.maintenance.execution_sweeper import (
 from src.storage_providers.google_drive import GoogleDriveProvider
 from src.storage_providers.text_extraction import extract_text
 from src.telemetry.context import bind_context
-from src.telemetry.propagation import extract_task_context
 from src.warn_throttle import WarnThrottle
 
 if TYPE_CHECKING:
@@ -435,28 +431,14 @@ async def claim_and_run(  # pyright: ignore[reportUnusedFunction]
     sessionmaker = require_sessionmaker(request)
     worker_id = f"{request.client.host if request.client else 'unknown'}:{id(request)}"
 
-    async def _run_claim() -> dict[str, str]:
-        return await claim_and_run_execution(
-            payload.execution_id,
-            payload.kind,
-            sessionmaker,
-            get_checkpointer(request),
-            get_event_bus(request),
-            worker_id=worker_id,
-        )
-
-    token = None
-    with suppress(Exception):
-        token = otel_context.attach(extract_task_context(request.headers))
-    if token is None:
-        # The current context API failed. Run under a fresh, empty Python
-        # context without calling attach again or inheriting stale lineage.
-        return await asyncio.create_task(_run_claim(), context=ContextVarsContext())
-    try:
-        return await _run_claim()
-    finally:
-        with suppress(Exception):
-            otel_context.detach(token)
+    return await claim_and_run_execution(
+        payload.execution_id,
+        payload.kind,
+        sessionmaker,
+        get_checkpointer(request),
+        get_event_bus(request),
+        worker_id=worker_id,
+    )
 
 
 @router.post("/internal/sweep", status_code=status.HTTP_200_OK)

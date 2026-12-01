@@ -39,31 +39,28 @@ Detection happens via:
 
 When any channel fires, the on-call engineer is paged. Multiple firings on the same incident are collapsed by the alerting tool.
 
-Current Google Cloud policy alerts include provider failure bursts and WebSocket send failures. See
-[telemetry SLO triage](#telemetry-slo-triage) before treating them as execution availability or
-successful-execution SLO breaches.
+Composer has no Google Cloud metric alert policies of its own (the OpenTelemetry export and its alerts
+were removed 2026-11-30, ADR-0039). Page on the external uptime checks, Cloud Run's built-in 5xx and
+latency metrics, and log-based alerts. See [telemetry SLO triage](#telemetry-slo-triage) before
+treating a signal as an execution availability or successful-execution SLO breach.
 
 ### Telemetry SLO triage
 
-Open the [Composer dashboard](../../deploy/monitoring/composer-dashboard.json) and
-[telemetry SLO definition](telemetry-slos.md). Check the external `/health` uptime history for
-service availability. For successful execution, use the aggregate terminal-execution query in the
-[signal catalog](../telemetry/signal-catalog.md#baseline-query-definitions); the corresponding
-terminal metric is not yet emitted. Do not infer workflow success from HTTP availability or provider
-trace volume. For service impact and severity, use the regular [SLA triage](#3-triage).
+Open the [SLO definition](telemetry-slos.md) and the in-app Insights page (`/admin/insights`). Check
+the external `/health` uptime history for service availability. For successful execution, use
+Insights or the aggregate terminal-execution query in the
+[log and query contract](../telemetry/signal-catalog.md#baseline-query-definitions). Do not infer
+workflow success from HTTP availability. For service impact and severity, use the regular
+[SLA triage](#3-triage).
 
-### Provider alerts
+### Provider and WebSocket trouble
 
-The provider alert requires at least five bounded failure outcomes in a five-minute window or at
-least twenty in an hour. Review the provider outcome and latency panels, then check the affected
-provider's status page and credential health. The metrics contain bounded provider and outcome
-labels only; use authorized traces or provider consoles for request-level diagnosis.
-
-### WebSocket alerts
-
-The WebSocket policy requires at least five send failures in five minutes or twenty in an hour.
-Check WebSocket delivery logs and reconnect trends, then confirm whether durable event persistence
-and replay are working. A send failure alone does not establish that the workflow execution failed.
+There is no provider-failure or WebSocket-send-failure alert. A provider outage shows up as failed
+executions in Insights (failure codes) and as `exception.type` values in the backend logs; check the
+affected provider's status page and credential health, then follow
+[Specific LLM provider is failing](#specific-llm-provider-is-failing). For WebSocket delivery, filter
+the backend logs to the `execution_id`; a send failure alone does not establish that the execution
+failed, because events are persisted and replayed on reconnect.
 
 ## 2. Acknowledge
 

@@ -21,7 +21,7 @@ Current guides and runbooks describe the present product. Files under `archive/`
 | **Call Composer's HTTP API or external-invoke endpoint** | [api-reference.md](api-reference.md) |
 | **Understand a specific engineering decision** | [decisions.md](decisions.md) (ADR record) |
 | **Host Composer as a SaaS — security, privacy, compliance, SLA, pricing** | [saas/](saas/) |
-| **Understand telemetry signals and what they may contain** | [telemetry/signal-catalog.md](telemetry/signal-catalog.md), [telemetry/privacy-and-cardinality.md](telemetry/privacy-and-cardinality.md) |
+| **Understand what a log line may contain** | [telemetry/signal-catalog.md](telemetry/signal-catalog.md), [telemetry/privacy-and-cardinality.md](telemetry/privacy-and-cardinality.md) |
 | **See known gaps and open follow-ups** | [deferred-backlog.md](deferred-backlog.md) |
 | **See what's changed recently, and what is live in production** | [/CHANGELOG.md](../CHANGELOG.md) (the *Live in production* heading names the deployed commit) |
 | **Review the latest documentation accuracy audit (per-document checklist)** | [documentation-audit-2026-11-28.md](documentation-audit-2026-11-28.md) |

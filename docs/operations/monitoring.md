@@ -1,44 +1,26 @@
 # Monitoring
 
-**Audience:** platform ops/SRE. Covers Google Cloud telemetry, LangSmith traces, backend (Cloud Run)
+**Audience:** platform ops/SRE. Covers in-app Insights, LangSmith traces, backend (Cloud Run)
 logs, optional Vercel frontend logs, error rate monitoring, rate-limit observability, and the
 post-cutover watchlist.
 
-## Google Cloud telemetry
+## What is monitored, and where
 
-The Cloud Run telemetry sidecar forwards OpenTelemetry metrics to Cloud Monitoring. Import the
-versioned [Composer dashboard](../../deploy/monitoring/composer-dashboard.json) and review the
-[telemetry SLIs, objectives, and current measurement limits](telemetry-slos.md). Current application
-metrics cover provider calls and WebSocket delivery; execution and HTTP SLOs still use their stated
-external or aggregate database sources until the corresponding catalogued instruments are emitted.
+Composer has no metrics, trace or OTLP export (removed 2026-11-30, ADR-0039). Health is read from four
+places:
 
-The [alert policy bundle](../../deploy/monitoring/alerts.yaml) currently covers sustained provider
-failures and WebSocket send failures. Each policy carries an owner, severity, window, and incident
-runbook anchor. The YAML file is a bundle of API policy objects; submit each item in `alertPolicies`
-as a separate Cloud Monitoring `AlertPolicy` create request. Google Cloud's API accepts policy
-objects from JSON or YAML files; see the [official API guide](https://docs.cloud.google.com/monitoring/alerts/policies-in-api).
-Set the active project in the gcloud configuration before import. Exercise alerts in staging and
-record the incident IDs and metric evidence in the deployment checklist before enabling paging.
+- **In-app Insights** (`/admin/insights`, `/designer/insights`): run volume, success rate, failure
+  codes, durations and token counts, computed live from Postgres (ADR-0038).
+- **Cloud Run built-in metrics** (request count, latency, 5xx rate, CPU, memory, instances), with the
+  `/health` and `/ready` uptime checks. See [telemetry-slos.md](telemetry-slos.md) for the objectives.
+- **Structured JSON logs** on stdout, shipped by Cloud Run to Cloud Logging, with a `request_id` on every
+  line (section 2 below).
+- **LangSmith traces** when enabled (section 1 below).
 
-Don't create filters for request rate, queue age, claims, exporter health, execution terminal status,
-token use, or cost until those metrics are emitted and their descriptors are visible in Cloud
-Monitoring. Collector queue/retry configuration is not an application exporter-health metric.
+Review the [monthly checklist](telemetry-monthly-maintenance.md) for cost, access and privacy.
 
-Complete the [monthly telemetry maintenance checklist](telemetry-monthly-maintenance.md) to review
-cost, signal volume, SLOs, export health, cardinality, privacy, access, retention, and configuration
-drift.
-
-The backend reports telemetry state in `GET /ready` under `components.telemetry`: `disabled` when
-`TELEMETRY_ENABLED` is false (the code default), `ready` when the tracer and meter providers started,
-`degraded` when telemetry is enabled but they did not. A `degraded` or `disabled` value never makes
-`/ready` fail. Note that `scripts/gcp-bootstrap.ps1` deploys the backend with `TELEMETRY_ENABLED=true`
-and `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`; check the live service's env vars and
-`/ready` before assuming production telemetry is on or off (the default trace sampler is
-`parentbased_traceidratio` at 0.10).
-
-Before production activation, follow the [staging telemetry activation runbook](telemetry-staging.md)
-to validate the collector, 10% trace sampling, budget guardrail, no-traffic canary, and evidence
-collection.
+`GET /ready` reports `database`, `schema` and `runtime` under `components`; it returns 503 when any of
+them is not ready. It has no `telemetry` component any more.
 
 ---
 
@@ -93,7 +75,8 @@ no effect when tracing is disabled.
 ## 2. Backend logs (Cloud Run) and frontend logs
 
 Composer's FastAPI app writes one JSON object per line to stdout (`src/telemetry/logging.py`):
-`level`, `logger`, an `event` name for approved operational events, correlation ids when present, and
+`level`, `logger`, an `event` name for approved operational events, correlation ids (`request_id` on every request's lines; `execution_id` and `attempt_id` only inside a Cloud Tasks
+claim-and-run; `workflow_id`, `thread_id` and `node_id` are not bound) when present, and
 for exceptions only the safe fields `exception.type`, `exception.chain`, `exception.frames` and
 `exception.root_frames` (no exception messages, no file paths). Uvicorn access lines are reduced to
 `event: http.access`, `method` and `status_code`. Prompts, node inputs and outputs, headers and
@@ -147,7 +130,7 @@ If your org uses Datadog, New Relic, or Sentry, configure the relevant SDK or lo
 2. Sentry is **not built in**: `Settings` has no Sentry option and `sentry-sdk` is not a dependency,
    so adopting it is a code change (new dependency, initialization in `src/main.py`) that needs
    review against the privacy contract in [../telemetry/privacy-and-cardinality.md](../telemetry/privacy-and-cardinality.md).
-   Today, rely on Cloud Run metrics, Cloud Logging, the Google Cloud telemetry above and LangSmith
+   Today, rely on Cloud Run metrics, Cloud Logging, Insights and LangSmith
    for error visibility.
 
 ### Key error signals to alert on

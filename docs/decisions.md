@@ -1097,6 +1097,28 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 - `0007` also adds indexes on `workflow_executions(started_at)` and `(workflow_id, started_at)`. Its downgrade refuses while `llm_usage` has rows, because nothing else records token counts: export the rows, `TRUNCATE llm_usage`, then downgrade.
 - No prices or cost; no charting dependency (the charts are SVG); no pre-aggregated rollups.
 
-**Consequences.** Numbers are exact and current. Token counts start when this shipped, so earlier runs show none. Query cost grows with runs in range; the indexes keep 100k runs fast, and rollups can be added behind the same API if needed. Rolling the database below `0007` needs the `llm_usage` rows exported and truncated first. OpenTelemetry remains for infrastructure signals.
+**Consequences.** Numbers are exact and current. Token counts start when this shipped, so earlier runs show none. Query cost grows with runs in range; the indexes keep 100k runs fast, and rollups can be added behind the same API if needed. Rolling the database below `0007` needs the `llm_usage` rows exported and truncated first. OpenTelemetry remains for infrastructure signals. (Superseded by ADR-0039: export removed 2026-11-30.)
 
 **Related.** ADR-0033 (Postgres-backed shared state). Spec: `docs/superpowers/specs/2026-11-29-in-app-insights-design.md`. Plan: `docs/superpowers/plans/2026-11-29-in-app-insights.md`.
+
+---
+
+## ADR-0039: Remove the OpenTelemetry export
+
+**Date.** 2026-11-30. **Status.** Accepted.
+
+**Context.** Composer carried an OpenTelemetry pipeline: an in-process runtime (`src/telemetry/runtime.py`) exporting OTLP traces and metrics to a collector sidecar on Cloud Run, which forwarded them to Google Cloud. It was switched off in production (`telemetry_enabled=False`; `/ready` reported `telemetry: disabled`). Only six metrics were ever emitted (provider requests and four WebSocket instruments) plus one HTTP server span, and the Cloud Monitoring dashboard and alerts read only those. ADR-0038 then put the product's operational visibility (run outcomes, failure codes, durations, token counts) in the app itself, computed from Postgres.
+
+**Decision.**
+- Remove the OTel export code: `src/telemetry/runtime.py`, `providers.py`, `attributes.py` and `propagation.py`; the HTTP span in the correlation middleware; the `provider_call` wrappers in the agent executor and MCP client; the WebSocket counters; the W3C `traceparent` injection into Cloud Tasks headers and its extraction in `/internal/claim-and-run`; the `telemetry` field in `GET /ready`; the `telemetry_enabled`, `otel_*`, `telemetry_export_timeout_seconds`, `telemetry_max_attribute_bytes` and `telemetry_service_namespace` settings; and the six `opentelemetry-*` dependencies.
+- Remove the collector (`deploy/otel-collector/`), its staging workflow (`.github/workflows/telemetry-staging.yml`), the collector sidecar, image build and Google Telemetry API grants in `scripts/gcp-bootstrap.ps1`, and the Cloud Monitoring dashboard and alert policies (`deploy/monitoring/`), every one of which read an OTel-only custom metric.
+- Keep what is not OTel export: structured JSON logs to stdout with redaction and the safe exception fields; request correlation (`request_id` on every request's log lines; `execution_id` and `attempt_id` only inside a Cloud Tasks claim-and-run; `workflow_id`, `thread_id` and `node_id` are not bound) without `trace_id` and `span_id`; Insights and `UsageRecorder`; execution observability and failure codes; `src/engine/context.py` and the events wrapper. Cloud Run built-in metrics and LangSmith remain the other monitoring paths.
+
+**Consequences.**
+- Fewer dependencies and less attack surface, and no collector sidecar, its image to patch, or Google Telemetry cost.
+- No distributed traces and no provider or WebSocket counters. Provider trouble now shows up as execution failure codes in Insights and as exception types in the logs.
+- Behaviour at the instrumented call sites is unchanged otherwise: `provider_call` never swallowed or altered exceptions, so unwrapping it changes nothing for callers.
+- Re-adding traces or metrics means restoring from git history at the commit before this change, and re-running the privacy review in `docs/telemetry/privacy-and-cardinality.md`.
+- A production Cloud Run revision created before this change may still carry an `otel-collector` sidecar container; it is inert (nothing sends to it) and can be removed with a reviewed service update. `deploy-gcp.yml` never built or updated it.
+
+**Related.** ADR-0038 (in-app Insights). The superseded plan is `docs/superpowers/plans/2026-11-20-telemetry-roadmap.md`.
