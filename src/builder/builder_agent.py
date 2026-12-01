@@ -24,6 +24,7 @@ from src.engine.graph_builder import (
     collect_missing_branches,
     collect_workflow_violations,
     dedupe_edges,
+    find_barrier_problems,
     find_missing_branches,
 )
 from src.engine.workflow import Workflow, WorkflowEdge
@@ -87,6 +88,15 @@ def _turn_issues(
     ]
 
 
+def _turn_advice(workflow: Workflow) -> list[str]:
+    """Advisory barrier warnings (a parallel path can skip a waiting step).
+
+    Before ADR-0040 these were refusals the builder had to repair; now the
+    canvas runs, so they are passed on as advice rather than forced repairs.
+    """
+    return [p.message for p in find_barrier_problems(workflow) if not p.blocking]
+
+
 def _flagged_node_settings(workflow: Workflow, issues: list[str]) -> list[str]:
     """`data` of each node an issue names, minus fields the builder must not see.
 
@@ -108,12 +118,17 @@ def _flagged_node_settings(workflow: Workflow, issues: list[str]) -> list[str]:
     return lines
 
 
-def _repair_prompt(issues: list[str], workflow: Workflow) -> str:
+def _repair_prompt(issues: list[str], workflow: Workflow, advice: list[str] | None = None) -> str:
     listed = "\n".join(f"- {i}" for i in issues)
     prompt = (
         "Automatic check: the workflow is not finished. Fix each item with the "
         f"tools, then reply with a one-line summary.\n{listed}"
     )
+    if advice:
+        prompt += (
+            "\n\nAdvisory (the workflow runs; change these only if they are not what the "
+            "user wants):\n" + "\n".join(f"- {a}" for a in advice)
+        )
     settings = _flagged_node_settings(workflow, issues)
     if settings:
         prompt += "\n\nCurrent settings of those nodes:\n" + "\n".join(settings)
@@ -348,7 +363,9 @@ async def run_builder_turn(
         # A HumanMessage, not a SystemMessage: Anthropic only accepts a system
         # prompt at the start of the conversation.
         session.messages.append(AIMessage(content=reply or _EMPTY_REPLY))
-        session.messages.append(HumanMessage(content=_repair_prompt(issues, updated)))
+        session.messages.append(
+            HumanMessage(content=_repair_prompt(issues, updated, _turn_advice(updated)))
+        )
         reply = await _tool_loop(
             model, ctx, session, model_catalog, max_iterations=REPAIR_ROUND_ITERATIONS
         )
@@ -360,6 +377,9 @@ async def run_builder_turn(
             break  # the round fixed nothing; another would only repeat it
     if issues:
         events.append({"type": "message", "content": "Remaining issues: " + "; ".join(issues[:5])})
+    advice = _turn_advice(updated)
+    if advice:
+        events.append({"type": "message", "content": "Note: " + "; ".join(advice[:5])})
     events.extend(ctx.events)
     events.append(
         {

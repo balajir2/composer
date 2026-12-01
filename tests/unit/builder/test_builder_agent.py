@@ -743,3 +743,33 @@ async def test_repair_prompt_attaches_settings_of_a_missing_branch_node_with_a_d
     assert '"Approve" (approval-1)' in feedback
     assert "Current settings" in feedback
     assert "- `approval-1` (user-approval)" in feedback
+
+
+def _lane_escape_workflow() -> Workflow:
+    from tests.unit.engine import test_join_barrier as tjb
+
+    wf, *_ = tjb._warned()["lane_escapes_to_end"]  # pyright: ignore[reportPrivateUsage]
+    return wf
+
+
+async def test_lane_escape_reaches_the_user_as_a_note_without_a_forced_repair() -> None:
+    """Before ADR-0040 a lane escape was a refusal the builder had to repair. It is advice now:
+    the builder must still pass it on (parity), but not force a repair round for it."""
+    model, events, _, _ = await _build(
+        [AIMessage(content="Nothing to change.")], workflow=_lane_escape_workflow()
+    )
+    assert len(model.seen) == 1  # no repair round
+    notes = [str(e["content"]) for e in events if e.get("type") == "message"]
+    assert any(n.startswith("Note:") and "can finish at" in n for n in notes), notes
+    assert not any("Remaining issues" in n for n in notes)
+
+
+def test_repair_prompt_lists_advice_separately_from_what_must_be_fixed() -> None:
+    from src.builder.builder_agent import (
+        _repair_prompt,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    prompt = _repair_prompt(["Fix me."], _empty_workflow(), advice=["Mind this."])
+    assert "- Fix me." in prompt
+    assert "Advisory" in prompt and "- Mind this." in prompt
+    assert prompt.index("- Fix me.") < prompt.index("- Mind this.")
