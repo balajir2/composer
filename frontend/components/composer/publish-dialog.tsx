@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -37,13 +37,15 @@ export function PublishDialog({ open, onOpenChange, workflow }: PublishDialogPro
   const [isPending, setIsPending] = useState(false);
 
   // Re-sync slug when dialog opens or workflow name changes.
-  useEffect(() => {
+  const [syncedFor, setSyncedFor] = useState({ open, name: workflow.name });
+  if (syncedFor.open !== open || syncedFor.name !== workflow.name) {
+    setSyncedFor({ open, name: workflow.name });
     if (open) {
       setSlug(slugify(workflow.name));
       setSlugError(null);
       setPublishError(null);
     }
-  }, [open, workflow.name]);
+  }
 
   const previewUrl = `${apiBase}/api/run/${slug || "<slug>"}`;
 

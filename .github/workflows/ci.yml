@@ -116,6 +116,9 @@ jobs:
       - name: Format check (Prettier)
         run: npm run format:check
 
+      - name: Lint (ESLint)
+        run: npm run lint
+
       - name: Type check (tsc)
         run: npm run type-check
 

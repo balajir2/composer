@@ -264,12 +264,12 @@ run, or make every multi-input step wait like a Join?
 Cause not yet diagnosed; both are suspected timing sensitivity, so check for a deterministic hand-off
 (an event or barrier) before loosening any assertion.
 
-## 🔴 Re-enable three React Compiler lint rules
+## 🟢 Re-enable three React Compiler lint rules (RESOLVED)
 
-`frontend/eslint.config.mjs` switches off `react-hooks/set-state-in-effect`, `react-hooks/refs`
-and `react-hooks/incompatible-library` (new in eslint-plugin-react-hooks 7, bundled by
-eslint-config-next 16) to keep the lint gate where it was. About 23 spots need fixing first;
-then turn the rules back on.
+**Resolved 2026-12-01.** `react-hooks/set-state-in-effect`, `react-hooks/refs` and
+`react-hooks/incompatible-library` are on again in `frontend/eslint.config.mjs`, with no `eslint-disable`
+added. The 23 flagged spots now sync state during render, write refs from effects, or use `useWatch`
+instead of `watch()`. `npm run lint` also runs in CI (the frontend job's Lint step).
 
 ## 🔴 TypeScript 7 and ESLint 10
 
@@ -300,10 +300,9 @@ runs under a 10 s statement timeout, so cost is bounded. If the figure must cove
 durations in a slim column or table (or pre-aggregate daily). The approval-wait query has no index for its
 `approvals.created_at` filter; approval volume is low, so add one only if it shows up as slow.
 
-## 🔴 `frontend/e2e/admin.spec.ts` is stale (admins now land on `/admin`)
+## 🟢 `frontend/e2e/admin.spec.ts` was stale (admins now land on `/admin`) (RESOLVED)
 
-Its `loginAs` helper waits for `/runs` after sign-in, but admins are now redirected to `/admin`, so all four
-tests fail on that line before reaching their own checks (found 2026-11-29 while adding `e2e/insights.spec.ts`,
-whose copy waits for `/(runs|admin)/`). CI runs only the smoke specs (`auth`, `security-headers`,
-`builder-race`), so neither file runs in CI. Fix the helper (or move it into `e2e/fixtures/`) and consider
-adding the admin and insights specs to the CI smoke set.
+**Resolved 2026-12-01.** The shared `loginAs` helper now lives in `frontend/e2e/fixtures/login.ts`, accepts
+`/runs` or `/admin`, and is used by both `admin.spec.ts` and `insights.spec.ts`. These two specs still need
+seeded data and stay out of the CI smoke set (`auth`, `security-headers`, `builder-race`). The fix was
+type-checked but not run against a live backend.

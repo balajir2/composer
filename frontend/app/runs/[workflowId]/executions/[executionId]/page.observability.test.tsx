@@ -311,3 +311,37 @@ it.each(["completed", "canceled"])(
     ).toBeVisible();
   }
 );
+it("refetches observability and attempts when only the poll sees running become completed", async () => {
+  // No socket terminal event: the polled execution row is the only signal.
+  vi.mocked(getExecution).mockResolvedValue({
+    id: "run-1",
+    workflowId: "flow-1",
+    status: "running",
+    startedAt: summary.startedAt,
+    threadId: "thread",
+    output: null,
+    nodeResults: {},
+  });
+  mount();
+  await screen.findByText("Attempt 2");
+  const summaryCalls = vi.mocked(getExecutionObservability).mock.calls.length;
+  const attemptCalls = vi.mocked(listExecutionAttempts).mock.calls.length;
+
+  vi.mocked(getExecution).mockResolvedValue({
+    id: "run-1",
+    workflowId: "flow-1",
+    status: "completed",
+    startedAt: summary.startedAt,
+    threadId: "thread",
+    output: "Final output",
+    nodeResults: {},
+  });
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["execution", "run-1"] });
+  });
+
+  await waitFor(() => {
+    expect(vi.mocked(getExecutionObservability).mock.calls.length).toBeGreaterThan(summaryCalls);
+    expect(vi.mocked(listExecutionAttempts).mock.calls.length).toBeGreaterThan(attemptCalls);
+  });
+});

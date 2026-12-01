@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -100,4 +100,24 @@ it("uses the backend canceled status when selecting Canceled", async () => {
   await waitFor(() =>
     expect(listExecutions).toHaveBeenLastCalledWith({ limit: 100, offset: 0, status: "canceled" })
   );
+});
+
+it("prunes a selected row that a refetch drops, without a filter change", async () => {
+  const other = { ...row, id: "run-2" };
+  vi.mocked(listExecutions).mockResolvedValue({
+    items: [row, other],
+    total: 2,
+    limit: 100,
+    offset: 0,
+  });
+  const client = mount();
+  fireEvent.click(await screen.findByLabelText("Select run-1"));
+  fireEvent.click(screen.getByLabelText("Select run-2"));
+  expect(screen.getByRole("button", { name: "Delete selected (2)" })).toBeVisible();
+
+  vi.mocked(listExecutions).mockResolvedValue({ items: [other], total: 1, limit: 100, offset: 0 });
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["executions"] });
+  });
+  expect(await screen.findByRole("button", { name: "Delete selected (1)" })).toBeVisible();
 });

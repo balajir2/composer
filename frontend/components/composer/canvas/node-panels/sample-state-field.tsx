@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,27 +20,27 @@ export interface SampleState {
  */
 export function useSampleState(workflowId?: string): SampleState {
   const [text, setText] = useState("{}");
-  const prefilled = useRef(false);
-  const userEdited = useRef(false);
+  const [userEdited, setUserEdited] = useState(false);
+  // The prefill is applied once, from the first query result, unless the user typed first.
+  const [prefilled, setPrefilled] = useState(false);
 
   const { data } = useQuery({
     queryKey: ["latest-execution-variables", workflowId],
     queryFn: () => listExecutions({ workflowId, limit: 1 }),
-    enabled: Boolean(workflowId) && !prefilled.current,
+    enabled: Boolean(workflowId) && !prefilled,
   });
 
-  useEffect(() => {
-    if (prefilled.current || !data || userEdited.current) return;
-    prefilled.current = true;
+  if (!prefilled && data && !userEdited) {
+    setPrefilled(true);
     const latest = data.items[0];
     const variables = latest?.variables as Record<string, unknown> | undefined;
     if (variables && Object.keys(variables).length > 0) {
       setText(JSON.stringify(variables, null, 2));
     }
-  }, [data]);
+  }
 
   function setTextTracked(next: string): void {
-    userEdited.current = true;
+    setUserEdited(true);
     setText(next);
   }
 

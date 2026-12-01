@@ -8,7 +8,12 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed — ESLint runs in CI; React Compiler lint rules re-enabled (2026-12-01)
+
+- **Why:** the lint gate was local only, and three React Compiler rules (`react-hooks/set-state-in-effect`, `refs`, `incompatible-library`) had been switched off to land the eslint-config-next 16 upgrade.
+- **What:** the rules are back on and the 23 flagged spots are fixed without `eslint-disable`: state that mirrors props or query data is synced during render, ref writes in `useAutosave` moved into an effect, and react-hook-form `watch()` replaced by `useWatch`. `run-draft-dialog` lost a `useMemo` that was recomputed every render anyway. The frontend CI job gained a `Lint (ESLint)` step after the format check (job name unchanged).
+- **Also fixed:** `frontend/e2e/admin.spec.ts` waited for `/runs` after sign-in but admins land on `/admin`; the shared `loginAs` helper is now `frontend/e2e/fixtures/login.ts`, used by the admin and insights specs (not run in CI; they need seeded data).
+- **Docs:** `docs/deferred-backlog.md` (two entries resolved), README, `docs/getting-started.md` and `frontend/README.md` list the new CI step.
 
 ## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
 
