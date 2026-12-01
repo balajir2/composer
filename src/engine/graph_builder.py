@@ -1173,7 +1173,11 @@ def _relay_id(step_id: str, edges: tuple[WorkflowEdge, ...], tag: str = "") -> s
     paused before ADR-0040 still finds its relays; internal waits in front of a
     step (tag "all") are new.
     """
-    content = "".join("".join(_edge_sort_key(e)) for e in sorted(edges, key=_edge_sort_key))
+    # Record and unit separators, exactly as before ADR-0040: the hash must stay
+    # byte-identical or every paused run's relay channel would be renamed.
+    content = "\x1e".join(
+        "\x1f".join(_edge_sort_key(e)) for e in sorted(edges, key=_edge_sort_key)
+    )
     digest = hashlib.sha1(content.encode(), usedforsecurity=False).hexdigest()[:8]
     return f"{JOIN_RELAY_PREFIX}{step_id}__{tag}{digest}"
 
