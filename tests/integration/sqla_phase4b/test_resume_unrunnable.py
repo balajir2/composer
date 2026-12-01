@@ -136,7 +136,7 @@ _FANOUT_EDGES: list[dict[str, Any]] = [
     {"id": "e3", "source": "ua", "target": "t", "branch": "approved"},
     {"id": "e4", "source": "t", "target": "e"},
 ]
-_END_RULE = "must have exactly one incoming edge"
+_END_RULE = "neither parallel paths nor alternatives"
 
 
 async def _edit_into_end_violation(db: Db, wid: str) -> None:

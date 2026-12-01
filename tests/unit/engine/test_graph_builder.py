@@ -833,7 +833,7 @@ def test_end_reached_by_unconditional_fan_out_through_conditional_lookalikes_sti
         ],
     )
     with pytest.raises(
-        WorkflowValidationError, match=r"End node 'e' must have exactly one incoming edge"
+        WorkflowValidationError, match=r"End node 'e' has incoming edges from .* neither parallel"
     ):
         validate_workflow_shape(wf)
 
@@ -1257,8 +1257,13 @@ def test_two_edges_from_same_branch_into_one_end_still_rejected() -> None:
             _ed("e5", "ua", "e", "rejected"),
         ],
     )
-    with pytest.raises(WorkflowValidationError, match="exactly one incoming edge"):
+    with pytest.raises(WorkflowValidationError) as refused:
         validate_workflow_shape(wf)
+    assert str(refused.value) == (
+        'End node \'e\' has incoming edges from "ua" and "w" that are neither parallel '
+        "paths nor alternatives: both can reach it, one after the other, so it would finish "
+        "more than once. Keep one of these connections, or give the other its own End step."
+    )
 
 
 # --- End incoming-edge rule: parallel fan-out ancestors ---

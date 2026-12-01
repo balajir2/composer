@@ -637,3 +637,38 @@ def test_tangled_inputs_are_refused_at_run_but_save() -> None:
         validate_workflow_runnable(wf)
     with pytest.raises(WorkflowValidationError, match="mixes parallel paths"):
         build_graph(wf, MemorySaver())
+
+
+def _escape_to_dead_end_wf() -> Workflow:
+    """p -> {a, b}; a -> c (if): true -> m, false -> dead (a step with no successors);
+    b -> m; m -> end. When c goes false, m never runs and no End finishes."""
+    return _wf(
+        [S, _ss("p"), _ss("a"), _ie("c", "False"), _ss("dead"), _ss("b"), _ss("m"), END],
+        [
+            _ed("s", "p"),
+            _ed("p", "a"),
+            _ed("a", "c"),
+            _ed("c", "m", "true"),
+            _ed("c", "dead", "false"),
+            _ed("p", "b"),
+            _ed("b", "m"),
+            _ed("m", "end"),
+        ],
+    )
+
+
+def test_lane_escape_to_a_dead_end_warns_that_no_end_finishes() -> None:
+    (problem,) = find_barrier_problems(_escape_to_dead_end_wf())
+    assert problem.code == "join_lane_escapes" and not problem.blocking
+    assert problem.message.endswith(
+        '"dead" is not an End step, so the run then finishes without an End and its output '
+        "is the last step's result."
+    )
+
+
+async def test_lane_escape_to_a_dead_end_completes_with_the_last_steps_output() -> None:
+    run = await _run(_escape_to_dead_end_wf())
+    assert run.paused == ()
+    assert run.values["final_outputs"] == {}  # no End finished
+    assert "m" not in _real(run.counts)
+    assert run.values["variables"]["lastOutput"] == "yes"  # what the executor stores as output

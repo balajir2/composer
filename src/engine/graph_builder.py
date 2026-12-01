@@ -697,7 +697,13 @@ def plan_step(graph: _ExecutableGraph, node_id: str, plans: dict[str, StepPlan])
                     "join_lane_escapes",
                     f"{step} waits for every parallel path, but the path through {label(through)} "
                     f"can finish at {label(sink)} without reaching it; when that happens "
-                    f"{_quoted_label(node)} will not run.",
+                    f"{_quoted_label(node)} will not run."
+                    + (
+                        ""
+                        if graph.nodes[sink].type == "end"
+                        else f" {label(sink)} is not an End step, so the run then finishes "
+                        f"without an End and its output is the last step's result."
+                    ),
                     False,
                 ),
             )
@@ -896,9 +902,18 @@ def collect_workflow_violations(workflow: Workflow) -> list[str]:
         plan = analysis.plans.get(end_id)
         if plan is not None and not plan.unordered_pairs:
             continue
+        if plan is None or not incoming:
+            violations.append(
+                f"End node {end_id!r} must have exactly one incoming edge from an "
+                f"executable node (found {len(incoming)})."
+            )
+            continue
+        (first, _, _), (second, _, _) = plan.unordered_pairs[0]
         violations.append(
-            f"End node {end_id!r} must have exactly one incoming edge from an "
-            f"executable node (found {len(incoming)})."
+            f"End node {end_id!r} has incoming edges from {_quoted_label(nodes[first])} and "
+            f"{_quoted_label(nodes[second])} that are neither parallel paths nor alternatives: "
+            f"both can reach it, one after the other, so it would finish more than once. Keep "
+            f"one of these connections, or give the other its own End step."
         )
 
     # 6. Join outgoing-edge rule.
@@ -1218,9 +1233,7 @@ def _relay_id(step_id: str, edges: tuple[WorkflowEdge, ...], tag: str = "") -> s
     """
     # Record and unit separators, exactly as before ADR-0040: the hash must stay
     # byte-identical or every paused run's relay channel would be renamed.
-    content = "\x1e".join(
-        "\x1f".join(_edge_sort_key(e)) for e in sorted(edges, key=_edge_sort_key)
-    )
+    content = "\x1e".join("\x1f".join(_edge_sort_key(e)) for e in sorted(edges, key=_edge_sort_key))
     digest = hashlib.sha1(content.encode(), usedforsecurity=False).hexdigest()[:8]
     return f"{JOIN_RELAY_PREFIX}{step_id}__{tag}{digest}"
 
