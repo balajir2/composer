@@ -264,6 +264,19 @@ run, or make every multi-input step wait like a Join?
 Cause not yet diagnosed; both are suspected timing sensitivity, so check for a deterministic hand-off
 (an event or barrier) before loosening any assertion.
 
+Investigated 2026-12-01 against a throwaway Postgres 16: neither reproduced (resume race: 30 isolated runs
+of both parametrised cases, 3 rounds each, plus 3 runs of the whole `sqla_phase4b` directory with the
+rate-limit file; rate-limit lock test: 25 isolated runs). Reading the code found no race in the first: the
+guarded `UPDATE` serialises the winner and the loser sees the new status. Its only intermittent paths are
+the 2 s bucket `lock_timeout` in `enforce` (a request waiting that long is denied, giving a 429 and zero
+winners) and pool or CPU starvation on a slow CI runner. In the second, the only non-deterministic part is
+the `1.5 < waited < 4.0` window around a real 2 s lock timeout, which a loaded runner can overshoot. Neither
+was changed, because a fix without a reproduction would be a guess. Next step: capture the failing assertion
+and the response codes from a CI failure (or run the files under CPU load) before changing anything.
+Caveat: a `reset_rate_limit_buckets()` call (resume races) deletes every bucket, so running these two files in
+parallel against one database makes the rate-limit test fail with `lock_bucket` returning `None`; that is
+test interference, not the flake.
+
 ## 🟢 Re-enable three React Compiler lint rules (RESOLVED)
 
 **Resolved 2026-12-01.** `react-hooks/set-state-in-effect`, `react-hooks/refs` and
@@ -279,18 +292,25 @@ ESLint stays on 9.x: eslint-plugin-react, jsx-a11y and import (dependencies of
 eslint-config-next 16) peer `eslint <=9`. Revisit when Next.js supports TypeScript 7 and its lint
 config supports ESLint 10.
 
-## 🔴 Make the `test_legacy_tables_gone` allow-list per-line
+## 🟢 Make the `test_legacy_tables_gone` allow-list per-line (RESOLVED)
 
 `tests/unit/db/test_legacy_tables_gone.py` allows whole files (the `ALLOWED` set) to mention the
 dropped tables and the old saver. A new use in an allowed file goes unnoticed. Allow specific
 lines or patterns instead.
 
-## 🟡 Redundant `workflow_executions_workflow_id_idx`
+Resolved 2026-12-01: each allowed line is listed with a count, so a new mention in an allowed file fails
+(checked by temporarily adding one).
+
+## 🟢 Redundant `workflow_executions_workflow_id_idx` (RESOLVED, deploys with 0008)
 
 Revision `0007_llm_usage` added `(workflow_id, started_at)` on `workflow_executions` for Insights. Its leading
 column makes the older single-column `workflow_executions_workflow_id_idx` redundant. It is kept for now
 because dropping it is a separate lock window on a hot table; drop it in a later revision to save write
 amplification, after confirming no plan relies on it (`EXPLAIN` the workflow-scoped queries).
+
+Resolved 2026-12-01 by revision `0008_drop_workflow_id_idx`: `EXPLAIN` on 50,000 seeded rows with the old index
+dropped used `workflow_executions_workflow_id_started_at_idx` (run list) or the idempotency unique index (counts
+and deletes, which also lead with `workflow_id`). Production stays at 0007 until this deploys.
 
 ## 🟡 Insights: slim storage for step durations and approval-wait indexes
 

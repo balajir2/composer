@@ -389,6 +389,10 @@ The general principle: **prefer rollback over forward-fix during an incident**. 
 - **The 0007 downgrade refuses while `llm_usage` has rows,** because nothing else records token counts. To go below `0007` deliberately: export the table (for example `\copy llm_usage TO 'llm_usage.csv' CSV HEADER` over the direct connection), run `TRUNCATE llm_usage`, then `uv run alembic downgrade 0006_drop_legacy_tables` from a checkout whose head is `0007_llm_usage`.
 - **Migration locks.** `0007` holds locks on `workflows` and `workflow_executions` until its transaction commits, including two non-concurrent index builds on `workflow_executions`, so writes to runs wait for the whole migration (seconds at current size). A 5 s `lock_timeout` fails the deploy safely if a writer holds a lock, and re-running the deploy is fine.
 
+### Rolling back across `0008_drop_workflow_id_idx`
+
+`0008_drop_workflow_id_idx` only drops the single-column `workflow_executions_workflow_id_idx`, which 0007's `(workflow_id, started_at)` index made redundant (production stays at 0007 until this deploys). Rolling the image back to a 0007 head is a revision swap with the database left at 0008; `/ready` reports `schema=mismatch` (503) on the older image while traffic still flows, and nothing breaks because the composite index serves the same lookups. Its downgrade rebuilds the index with a plain `CREATE INDEX` (a SHARE lock on `workflow_executions` for the build) and loses no data. The upgrade holds ACCESS EXCLUSIVE only for an instant, under the usual 5 s `lock_timeout`.
+
 ## Adjacent docs
 
 - [postgres-setup.md](postgres-setup.md) — Phase 1.1

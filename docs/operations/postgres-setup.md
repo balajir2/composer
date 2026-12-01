@@ -71,7 +71,7 @@ uv run alembic current        # prints the head revision when the database is up
 `alembic upgrade head` is idempotent: a database already at head is left unchanged. The revisions
 so far are `0001_baseline` (base schema), `0002_idempotency_per_user`, `0003_assignment_user_fks`,
 `0004_langgraph_saver_tables` (the official LangGraph checkpointer tables), `0005_execution_attempts`,
-`0006_drop_legacy_tables` and `0007_llm_usage` (the current head); later releases add more. Never run
+`0006_drop_legacy_tables`, `0007_llm_usage` and `0008_drop_workflow_id_idx` (the current head; production is at 0007 until it deploys); later releases add more. Never run
 `AsyncPostgresSaver.setup()` by hand: the saver tables come from `0004`, and `0004` fails rather than
 adopt a table of the same name that already exists. `alembic downgrade` below `0001_baseline` is refused (it would drop every table); restore
 from a backup instead.
