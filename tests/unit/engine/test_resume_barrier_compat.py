@@ -114,7 +114,7 @@ async def _paused_old_then_resume_new(
         graph = _old_build(old).build_graph(wf, saver)
         config: Any = {"configurable": {"thread_id": "t1"}}
         await graph.ainvoke(initial_state("x"), config)
-        assert (await graph.aget_state(config)).next == ("ua",)
+        assert "ua" in (await graph.aget_state(config)).next
 
     fake = FakeExecutions(monkeypatch, make_row(workflow_id="wf1", user_id="dev", input=None))
     monkeypatch.setattr(
@@ -229,3 +229,61 @@ async def test_old_run_paused_before_any_path_reached_the_step_resumes_and_runs_
     assert [u["status"] for u in fake.updates] == ["completed"]
     results = fake.updates[0]["node_results"]
     assert {"m", "end"} <= set(results)
+
+
+@pytest.mark.parametrize("uneven", [False, True])
+async def test_old_run_paused_after_a_waiting_step_already_ran_resumes(
+    monkeypatch: pytest.MonkeyPatch, uneven: bool
+) -> None:
+    """p -> {a, b} -> m -> approval: "parallel research, then a summary, then a sign-off".
+    Under the old wiring m already ran (twice with uneven lanes) and the run paused at the
+    approval after it. Nothing about m is pending, so the resume must not be refused."""
+    nodes: list[dict[str, Any]] = [S, _ss("p"), _ss("a"), _ss("b"), _ss("m"), _ua("ua"), END]
+    nodes.append(_n("end2", "end"))
+    edges = [
+        _ed("s", "p"),
+        _ed("p", "a"),
+        _ed("p", "b"),
+        _ed("b", "m"),
+        _ed("m", "ua"),
+        _ed("ua", "end", "approved"),
+        _ed("ua", "end2", "rejected"),
+    ]
+    if uneven:
+        nodes.append(_ss("a2"))
+        edges += [_ed("a", "a2"), _ed("a2", "m")]
+    else:
+        edges.append(_ed("a", "m"))
+    fake = await _paused_old_then_resume_new(monkeypatch, nodes, edges)
+    statuses = [u["status"] for u in fake.updates]
+    assert all(u.get("failure_code") is None for u in fake.updates), fake.updates
+    if uneven:
+        # The old wiring already ran m (and the approval after it) twice; the second approval
+        # pauses again. That double run happened before the deploy; nothing is refused.
+        assert statuses[-1] in ("completed", "waiting_approval"), statuses
+    else:
+        assert statuses == ["completed"]
+
+
+async def test_old_run_with_a_second_arrival_still_to_trigger_the_step_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both of m's paths arrived under the old wiring, but the second arrival's trigger was
+    still pending when the run paused (it landed in the paused superstep). Resuming would run m
+    a second time: the double run ADR-0040 removes. Refuse it."""
+    nodes = [S, _ss("p"), _ss("a"), _ss("a2"), _ss("b"), _ss("x"), _ua("ua"), _ss("m"), END]
+    nodes += [_n("end2", "end"), _n("end3", "end")]
+    edges = [
+        _ed("s", "p"),
+        _ed("p", "a"),
+        _ed("a", "a2"),
+        _ed("a2", "m"),
+        _ed("p", "b"),
+        _ed("b", "m"),
+        _ed("p", "x"),
+        _ed("x", "ua"),
+        _ed("ua", "end2", "approved"),
+        _ed("ua", "end3", "rejected"),
+        _ed("m", "end"),
+    ]
+    _assert_failed_naming(await _paused_old_then_resume_new(monkeypatch, nodes, edges), "m")

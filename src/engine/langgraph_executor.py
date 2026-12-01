@@ -75,6 +75,24 @@ def _wiring_changed_message(step: str) -> str:
     )
 
 
+def _relay_feeders(compiled: Any) -> dict[str, set[str]]:
+    """For each internal relay node, the nodes whose edges or branches lead into it."""
+    builder = getattr(compiled, "builder", None)
+    out: dict[str, set[str]] = {}
+    if builder is None:
+        return out
+    for start, end in cast("set[tuple[str, str]]", getattr(builder, "edges", set())):
+        if end.startswith(JOIN_RELAY_PREFIX):
+            out.setdefault(end, set()).add(start)
+    branches = cast("dict[str, dict[str, Any]]", getattr(builder, "branches", {}))
+    for start, specs in branches.items():
+        for spec in specs.values():
+            for end in cast("dict[Any, str]", getattr(spec, "ends", None) or {}).values():
+                if end.startswith(JOIN_RELAY_PREFIX):
+                    out.setdefault(end, set()).add(start)
+    return out
+
+
 def _waiting_step(target: str) -> str:
     """The user's step behind a barrier target: itself, or the step an internal wait feeds."""
     if target.startswith(JOIN_RELAY_PREFIX):
@@ -255,16 +273,17 @@ class LangGraphExecutor:
           channel; LangGraph would drop the progress and the step would never fire,
           yet the run would end looking complete.
         * A run paused before ADR-0040 (only Joins waited) reached a step that now
-          waits through plain edges: either the step was triggered directly (its
-          `branch:to:<step>` channel was written, which nothing does once the step
-          is a barrier target -- the wiring keeps every barrier target barrier-only)
-          or a barrier member finished without writing the barrier channel (every
-          member writes it now). Its arrival cannot be replayed into the barrier,
-          so continuing would run the step early or leave it waiting forever.
+          waits over plain edges. If the step is mid-wait -- some of its parallel
+          paths have arrived and others have not -- those arrivals cannot be
+          replayed into the new barrier: the step already ran (or is about to run)
+          early, and the barrier would never fire for the rest. If every path has
+          arrived and the step consumed its trigger, it is done and the run resumes;
+          if no path has arrived yet, the new barrier simply collects them.
 
-        Both fail the run with `checkpoint_incompatible` before anything runs.
-        Progress inside the paused superstep is read from its pending writes (a
-        member that finished there wrote its `node_results` entry).
+        Both refusals fail the run with `checkpoint_incompatible` before anything
+        runs. A path has arrived when its member node finished (committed, per
+        `versions_seen`, or in the paused superstep, per its pending `node_results`
+        write); a relay lane has arrived when a step feeding the relay finished.
         """
         probe: Any = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
         head = await self.checkpointer.aget_tuple(probe)
@@ -280,25 +299,46 @@ class LangGraphExecutor:
                     raise CheckpointIncompatible(_CHECKPOINT_INCOMPATIBLE_MESSAGE)
 
         written: set[str] = set(cast("dict[str, Any]", saved.get("channel_versions") or {}))
-        finished: set[str] = set(cast("dict[str, Any]", saved.get("versions_seen") or {}))
+        seen = cast("dict[str, Any]", saved.get("versions_seen") or {})
+        pending_channels: set[str] = set()
+        finished: set[str] = set(seen)
+        finished_while_paused: set[str] = set()
         for _task, channel, value in cast(
             "list[tuple[str, str, Any]]", getattr(head, "pending_writes", None) or []
         ):
             written.add(channel)
+            pending_channels.add(channel)
             if channel == "node_results" and isinstance(value, dict):
-                finished.update(str(k) for k in cast("dict[str, Any]", value))
+                finished_while_paused.update(str(k) for k in cast("dict[str, Any]", value))
+        finished |= finished_while_paused
+        feeders = _relay_feeders(compiled)
+
+        def arrived(member: str) -> bool:
+            if member.startswith(JOIN_RELAY_PREFIX):
+                return member in finished or any(f in finished for f in feeders.get(member, ()))
+            return member in finished
+
+        live = cast("dict[str, Any]", values if isinstance(values, dict) else {})
+
+        def trigger_pending(step: str) -> bool:
+            # `branch:to:<step>` is an ephemeral trigger: LangGraph clears it once the
+            # step has consumed it, so a saved value means the step is still to run --
+            # unless it ran in the paused superstep, whose clean-up was not committed.
+            channel = f"branch:to:{step}"
+            if channel in pending_channels:
+                return True
+            return channel in live and step not in finished_while_paused
+
         for name in channels:
-            if not (isinstance(name, str) and name.startswith("join:")):
+            if not (isinstance(name, str) and name.startswith("join:")) or name in written:
                 continue
             _, members, target = name.split(":", 2)
-            if f"branch:to:{target}" in written:
-                raise CheckpointIncompatible(_wiring_changed_message(_waiting_step(target)))
-            if name in written:
-                continue
-            if any(
-                m in finished for m in members.split("+") if not m.startswith(JOIN_RELAY_PREFIX)
-            ):
-                raise CheckpointIncompatible(_wiring_changed_message(_waiting_step(target)))
+            step = _waiting_step(target)
+            lanes = [arrived(m) for m in members.split("+")]
+            if any(lanes) and not all(lanes):
+                raise CheckpointIncompatible(_wiring_changed_message(step))
+            if all(lanes) and trigger_pending(step):
+                raise CheckpointIncompatible(_wiring_changed_message(step))
 
     async def _mark_completed(
         self, execution_id: str, final_state: dict[str, Any], *, attempt_id: str | None = None
