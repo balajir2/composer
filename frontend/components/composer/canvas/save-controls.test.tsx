@@ -44,16 +44,22 @@ describe("SaveControls warnings", () => {
     expect(box).toHaveTextContent(msg);
   });
 
-  it.each(["join_mixed_inputs", "join_lane_escapes", "join_collision"] as const)(
-    "says the workflow can't run yet for a %s warning",
-    (code) => {
-      const msg = 'Join step "j" waits for every parallel path, but ...';
-      renderControls([{ code, nodeId: "j", branch: null, message: msg }]);
-      const box = screen.getByTestId("save-warnings");
-      expect(box).toHaveTextContent("1 problem: this workflow can't run yet");
-      expect(box).toHaveTextContent(msg);
-    }
-  );
+  it("says the workflow can't run yet for a join_mixed_inputs warning", () => {
+    const msg = 'Step "j" mixes parallel paths with alternative paths in a way it cannot ...';
+    renderControls([{ code: "join_mixed_inputs", nodeId: "j", branch: null, message: msg }]);
+    const box = screen.getByTestId("save-warnings");
+    expect(box).toHaveTextContent("1 problem: this workflow can't run yet");
+    expect(box).toHaveTextContent(msg);
+  });
+
+  it("shows a lane-escape warning without claiming the workflow can't run", () => {
+    const msg = 'Step "j" waits for every parallel path, but the path through "c" can finish ...';
+    renderControls([{ code: "join_lane_escapes", nodeId: "j", branch: null, message: msg }]);
+    const box = screen.getByTestId("save-warnings");
+    expect(box).toHaveTextContent("1 problem");
+    expect(box).not.toHaveTextContent("can't run yet");
+    expect(box).toHaveTextContent(msg);
+  });
 
   it("shows nothing when there are no warnings", () => {
     renderControls([]);

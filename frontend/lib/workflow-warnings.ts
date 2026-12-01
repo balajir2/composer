@@ -5,13 +5,13 @@ export type WorkflowWarning = components["schemas"]["WorkflowWarning"];
 
 /**
  * Warning codes the server also enforces at run, publish and resume: a canvas with one of
- * these saves but cannot run yet. Other codes (e.g. `unknown_variable`) only advise.
+ * these saves but cannot run yet. Other codes only advise: `unknown_variable`, and
+ * `join_lane_escapes` (a parallel path can finish without reaching a step that waits for
+ * it, which then does not run).
  */
 const BLOCKING_CODES: ReadonlySet<WorkflowWarning["code"]> = new Set([
   "missing_branch",
   "join_mixed_inputs",
-  "join_lane_escapes",
-  "join_collision",
 ]);
 
 export function blocksRun(warning: WorkflowWarning): boolean {

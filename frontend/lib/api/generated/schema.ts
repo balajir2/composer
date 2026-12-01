@@ -3842,7 +3842,7 @@ export interface components {
              * @default missing_branch
              * @enum {string}
              */
-            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes" | "join_collision";
+            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes";
             /** Nodeid */
             nodeId: string;
             /** Branch */
