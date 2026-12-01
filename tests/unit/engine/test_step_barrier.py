@@ -543,12 +543,14 @@ def test_a_fan_out_inside_a_lane_with_its_own_end_is_not_an_escape() -> None:
 
 
 def test_grid_of_fan_outs_plans_quickly_without_false_warnings() -> None:
-    """Every step of an 9x9 grid fans out and is reached by two parallel paths."""
+    """Every step of an 8x8 grid fans out and is reached by two parallel paths: about the worst
+    shape the size cap allows (0.15 s locally, about 1.5 s under coverage tracing). The bound is a
+    generous regression guard, not a benchmark."""
     import time
 
     from src.engine import graph_builder as gb
 
-    n = 9
+    n = 8
     nodes: list[dict[str, Any]] = [S]
     edges = [_ed("s", "g0_0")]
     for i in range(n):
@@ -564,7 +566,7 @@ def test_grid_of_fan_outs_plans_quickly_without_false_warnings() -> None:
     started = time.perf_counter()
     assert collect_workflow_violations(wf) == []
     assert find_barrier_problems(wf) == []
-    assert time.perf_counter() - started < 2.0
+    assert time.perf_counter() - started < 5.0
     plans = gb._analyze_workflow(wf).plans  # pyright: ignore[reportPrivateUsage]
     assert len(plans) == (n - 1) ** 2
     assert all(isinstance(p.wait, AllOf) for p in plans.values())
