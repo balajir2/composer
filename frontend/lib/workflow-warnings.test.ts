@@ -14,7 +14,7 @@ describe("blocksRun", () => {
     (code) => expect(blocksRun(warning(code, "n"))).toBe(true)
   );
 
-  it.each(["unknown_variable", "join_lane_escapes"] as const)(
+  it.each(["unknown_variable", "join_lane_escapes", "loop_repeats"] as const)(
     "treats %s as advice only",
     (code) => expect(blocksRun(warning(code, "n"))).toBe(false)
   );

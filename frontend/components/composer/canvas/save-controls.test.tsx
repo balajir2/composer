@@ -52,6 +52,15 @@ describe("SaveControls warnings", () => {
     expect(box).toHaveTextContent(msg);
   });
 
+  it("shows a loop warning without claiming the workflow can't run", () => {
+    const msg = 'Step "M" runs once per loop iteration of "Loop" (w), plus once after the loop ends.';
+    renderControls([{ code: "loop_repeats", nodeId: "M", branch: null, message: msg }]);
+    const box = screen.getByTestId("save-warnings");
+    expect(box).toHaveTextContent("1 problem");
+    expect(box).not.toHaveTextContent("can't run yet");
+    expect(box).toHaveTextContent(msg);
+  });
+
   it("shows a lane-escape warning without claiming the workflow can't run", () => {
     const msg = 'Step "j" waits for every parallel path, but the path through "c" can finish ...';
     renderControls([{ code: "join_lane_escapes", nodeId: "j", branch: null, message: msg }]);

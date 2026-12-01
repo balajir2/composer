@@ -5,9 +5,10 @@ export type WorkflowWarning = components["schemas"]["WorkflowWarning"];
 
 /**
  * Warning codes the server also enforces at run, publish and resume: a canvas with one of
- * these saves but cannot run yet. Other codes only advise: `unknown_variable`, and
+ * these saves but cannot run yet. Other codes only advise: `unknown_variable`,
  * `join_lane_escapes` (a parallel path can finish without reaching a step that waits for
- * it, which then does not run).
+ * it, which then does not run) and `loop_repeats` (a step or End that a loop reaches once
+ * per iteration).
  */
 const BLOCKING_CODES: ReadonlySet<WorkflowWarning["code"]> = new Set([
   "missing_branch",
