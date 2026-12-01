@@ -124,7 +124,7 @@ Failed executions expose `failureCode` alongside `error`:
 | `orphaned_running` | A running attempt has no lease and exceeded its claim grace. |
 | `execution_error` | An executor or worker error ended the attempt. |
 | `checkpoint_missing` | A resume found no saved state for the run; it was not restarted. |
-| `checkpoint_incompatible` | A resume found progress saved by the paused run that the workflow can no longer carry over: the workflow was edited so a waiting step now waits for different paths, or the run was paused before ADR-0040 and a path had already reached a step that now waits for all of its paths. The run was not continued. Start a new run. |
+| `checkpoint_incompatible` | A resume found progress saved by the paused run that the workflow can no longer carry over: the workflow was edited so a waiting step now waits for different paths, or the run was paused before ADR-0040 while a step that now waits for all of its paths was mid-wait (some of its paths had reached it and others had not, or all had but it was still about to run again). The run was not continued. Start a new run. |
 | `checkpoint_sync_failed` | Reading the run's saved state failed at the start of a resume; the run was not restarted and its saved state is untouched. (Before phase 7 it also covered copying state forward from the old checkpoint tables.) |
 
 `GET /executions/{id}/observability` and the attempt list turn each code into a `failureGuidance` sentence for the person who ran it. The text is fixed per code; an unknown or missing code gets the generic "This execution failed. Contact an administrator if the problem continues."

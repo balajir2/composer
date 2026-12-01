@@ -329,7 +329,7 @@ The execution history API maps `failure_code` to the guidance users see (`src/ap
 | `orphaned_running` | A running row with no lease and an old `running_since` | Same as `lease_expired` |
 | `checkpoint_missing` | A resume found no saved state | Check the saver tables for the run's `thread_id`; the run failed closed, so the user starts a new run |
 | `checkpoint_sync_failed` | Saved state could not be read at the start of a resume; the graph did not run and the state is intact | Fix database reachability, then the user starts a new run (a failed run cannot be resumed or re-queued) |
-| `checkpoint_incompatible` | The workflow was edited while paused and the edit changed which paths a step waits for, or the run was paused before ADR-0040 and a path had already reached a step that now waits for all of its paths | None to recover; the user starts a new run (reordering edges alone does not cause this) |
+| `checkpoint_incompatible` | The workflow was edited while paused and the edit changed which paths a step waits for, or the run was paused before ADR-0040 while a step that now waits for all of its paths was mid-wait (some of its paths had reached it and others had not, or all had but it was still about to run again) | None to recover; the user starts a new run (reordering edges alone does not cause this) |
 
 Attempt rows can also carry `closed_by_reconciliation` (a sweep closed an attempt left open by a rolled-back image; informational).
 
