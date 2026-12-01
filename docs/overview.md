@@ -52,7 +52,7 @@ vector-DB, HTTP, and MCP secrets, but not shared rotation/ownership) and ongoing
 
 | Area | Shipped capability |
 |---|---|
-| Workflow design | 26 Designer node types, variables, aliases, branching, judgment-call routing, loops, Join barriers for parallel paths, autosave, templates, draft runs. Half-wired canvases save with warnings and are refused at run, publish, and invoke time. |
+| Workflow design | 26 Designer node types, variables, aliases, branching, judgment-call routing, loops, every step waits for all its parallel paths (barriers), autosave, templates, draft runs. Half-wired canvases save with warnings and are refused at run, publish, and invoke time. |
 | AI models | Anthropic, OpenAI, Google, and Groq families; model catalogue and verification; structured output. |
 | Enterprise tools | MCP with static/OAuth auth, Jira, Confluence, HTTP (SSRF-guarded), email, Arcade, Gamma, search, scrape, and browser providers. |
 | Data | Five vector DBs, ingestion/upsert, retrieval, embeddings, transforms, structured extraction, document upload, folder-watch triggers and file delivery (local disk or Google Drive). |

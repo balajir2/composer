@@ -245,7 +245,9 @@ Dependencies between these argue for roughly this sequence, not strict P0→P3 p
 Small items found while finishing the SQLAlchemy migration and the Join work. Each is a defect or
 hygiene task, not a product decision; none blocks production.
 
-## 🔴 Non-Join steps reached by two parallel paths still run twice
+## 🟢 Non-Join steps reached by two parallel paths still run twice (RESOLVED)
+
+**Resolved 2026-12-01 — see ADR-0040 in `docs/decisions.md`.** The owner chose to make every multi-input step wait like a Join: a step reached by parallel paths waits for all of them and runs once, End steps included. `join_collision` and the End-specific refusal were removed; the original problem text below is kept as history.
 
 A Join fed by parallel paths is now a barrier: it waits for every path and runs once (and the
 three shapes that cannot wait correctly are refused at run). A plain step (not a Join) that two

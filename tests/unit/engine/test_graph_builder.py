@@ -654,7 +654,8 @@ def test_end_with_zero_incoming_edges_fails() -> None:
         validate_workflow_shape(wf)
 
 
-def test_end_with_two_incoming_edges_fails() -> None:
+def test_end_with_two_parallel_incoming_edges_waits_for_both() -> None:
+    """Two parallel paths into one End: the End waits for both and finishes once (ADR-0040)."""
     wf = _mk(
         nodes=[
             {"id": "s", "type": "start", "position": {"x": 0, "y": 0}, "data": {"label": "S"}},
@@ -679,10 +680,10 @@ def test_end_with_two_incoming_edges_fails() -> None:
             {"id": "e4", "source": "b", "target": "e"},
         ],
     )
-    with pytest.raises(
-        WorkflowValidationError, match=r"End node 'e' must have exactly one incoming edge"
-    ):
-        validate_workflow_shape(wf)
+    validate_workflow_shape(wf)
+    validate_workflow_runnable(wf)
+    graph = build_graph(wf, MemorySaver())
+    assert [c for c in graph.channels if c.startswith("join:")] == ["join:a+b:e"]
 
 
 def test_end_note_edge_does_not_count_toward_incoming_tally() -> None:
@@ -832,7 +833,7 @@ def test_end_reached_by_unconditional_fan_out_through_conditional_lookalikes_sti
         ],
     )
     with pytest.raises(
-        WorkflowValidationError, match=r"End node 'e' must have exactly one incoming edge"
+        WorkflowValidationError, match=r"End node 'e' has incoming edges from .* neither parallel"
     ):
         validate_workflow_shape(wf)
 
@@ -1229,7 +1230,8 @@ def test_decision_options_straight_to_same_end_is_allowed() -> None:
     validate_workflow_shape(wf)
 
 
-def test_two_sequential_steps_into_one_end_still_rejected() -> None:
+def test_step_and_its_successor_both_into_one_end_wait_for_each_other() -> None:
+    """a -> b -> e and a -> e: a fans out, so e waits for both and finishes once."""
     wf = _mk(
         nodes=[_n("s", "start"), _ss("a"), _ss("b"), _n("e", "end")],
         edges=[
@@ -1239,8 +1241,9 @@ def test_two_sequential_steps_into_one_end_still_rejected() -> None:
             _ed("e4", "b", "e"),
         ],
     )
-    with pytest.raises(WorkflowValidationError, match="exactly one incoming edge"):
-        validate_workflow_shape(wf)
+    validate_workflow_shape(wf)
+    graph = build_graph(wf, MemorySaver())
+    assert [c for c in graph.channels if c.startswith("join:")] == ["join:a+b:e"]
 
 
 def test_two_edges_from_same_branch_into_one_end_still_rejected() -> None:
@@ -1254,8 +1257,13 @@ def test_two_edges_from_same_branch_into_one_end_still_rejected() -> None:
             _ed("e5", "ua", "e", "rejected"),
         ],
     )
-    with pytest.raises(WorkflowValidationError, match="exactly one incoming edge"):
+    with pytest.raises(WorkflowValidationError) as refused:
         validate_workflow_shape(wf)
+    assert str(refused.value) == (
+        'End node \'e\' has incoming edges from "ua" and "w" that are neither parallel '
+        "paths nor alternatives: both can reach it, one after the other, so it would finish "
+        "more than once. Keep one of these connections, or give the other its own End step."
+    )
 
 
 # --- End incoming-edge rule: parallel fan-out ancestors ---
@@ -1448,14 +1456,22 @@ def _accepted_topologies() -> dict[str, tuple[list[dict[str, Any]], list[dict[st
 
 
 @pytest.mark.parametrize("name", list(_topologies()))
-def test_end_reachable_by_parallel_paths_is_refused(name: str) -> None:
+async def test_end_reachable_by_parallel_paths_is_accepted_and_finishes_once(name: str) -> None:
+    """These shapes were refused ("Give each parallel path its own End step"). Every step reached
+    by parallel paths now waits for them (ADR-0040), so the End finishes exactly once."""
+    from src.engine.state import initial_state
+
     nodes, edges = _topologies()[name]
     wf = _mk(nodes, edges)
-    with pytest.raises(WorkflowValidationError, match="reached by parallel paths") as info:
-        validate_workflow_shape(wf)
-    msg = str(info.value)
-    assert msg.startswith("End node 'end' must have exactly one incoming edge")
-    assert "Give each parallel path its own End step, or merge them with a Join first." in msg
+    assert collect_workflow_violations(wf) == []
+    validate_workflow_runnable(wf)
+    graph = build_graph(wf, MemorySaver())
+    count = 0
+    config: Any = {"configurable": {"thread_id": f"p-{name}"}, "recursion_limit": 60}
+    async for chunk in graph.astream(initial_state("x"), config, stream_mode="updates"):
+        count += sum(1 for key in chunk if key == "end")
+    assert count == 1
+    assert (await graph.aget_state(config)).next == ()
 
 
 @pytest.mark.parametrize("name", list(_accepted_topologies()))

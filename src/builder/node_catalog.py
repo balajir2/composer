@@ -44,8 +44,11 @@ NODE_PURPOSES: dict[str, str] = {
     "confluence": "create/update/get Confluence pages and properties",
     "download-pdf": "render HTML/Markdown to PDF and write via a storage provider",
     "join": (
-        "merge point: when fed by parallel paths it waits for every path and runs once; "
-        "when fed by alternative branches (if-else, decision) it just passes through"
+        "explicit merge point that does no work: when fed by parallel paths it waits for "
+        "every path and runs once, after which every path's results are in the state; "
+        "when fed by alternative branches (if-else, decision) it just passes through. "
+        "Any other step reached by parallel paths also waits for all of them and runs "
+        "once, so a Join is optional; use it to make the merge visible"
     ),
 }
 

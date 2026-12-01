@@ -238,7 +238,7 @@ def test_poll_endpoint_warns_once_per_workflow_about_an_unrunnable_canvas(
         for _ in range(3):
             assert client.post("/internal/poll-file-triggers").status_code == 200
 
-    warnings = [r for r in caplog.records if "unconnected required branch" in r.getMessage()]
+    warnings = [r for r in caplog.records if "cannot run as drawn" in r.getMessage()]
     assert len(warnings) == 1
 
 

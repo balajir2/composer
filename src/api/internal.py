@@ -45,7 +45,7 @@ from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2 import id_token
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.api._runnable import runnable_warnings
+from src.api._runnable import blocking_warnings
 from src.api.app_state import get_checkpointer, get_event_bus
 from src.config import get_settings
 from src.db.repos import cloud_storage as cloud_storage_repo
@@ -569,13 +569,14 @@ async def poll_file_triggers(  # pyright: ignore[reportUnusedFunction]
             )
             continue
 
-        # A canvas with an unconnected required branch (or a Join that cannot
-        # wait correctly for its parallel paths) cannot run: leave its
-        # files untouched (not moved to the error folder) until it is fixed.
-        if runnable_warnings(wf):
+        # A canvas with an unconnected required branch (or a step whose
+        # parallel and alternative inputs cannot be waited for) cannot run:
+        # leave its files untouched (not moved to the error folder) until it
+        # is fixed. Advisory warnings (a lane that can skip a waiting step) run.
+        if blocking_warnings(wf):
             if _UNRUNNABLE_WARNINGS.allow(wf.id):
                 logger.warning(
-                    "poll_file_triggers: workflow %s has an unconnected required branch; "
+                    "poll_file_triggers: workflow %s cannot run as drawn; "
                     "skipping (logged once per 15 minutes)",
                     wf.id,
                 )

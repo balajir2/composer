@@ -18,7 +18,7 @@ from src.engine.graph_builder import (
     WorkflowValidationError,
     build_graph,
     collect_workflow_violations,
-    find_join_problems,
+    find_barrier_problems,
     validate_workflow_runnable,
     validate_workflow_shape,
 )
@@ -335,7 +335,7 @@ def _cases() -> dict[str, tuple[Workflow, set[str], set[str]]]:
 async def test_accepted_join_topology_runs_join_and_end_once(name: str) -> None:
     wf, expected_ran, once = _cases()[name]
     assert collect_workflow_violations(wf) == []
-    assert find_join_problems(wf) == []
+    assert find_barrier_problems(wf) == []
     validate_workflow_runnable(wf)
     run = await _run(wf, thread=name)
     counts = _real(run.counts)
@@ -485,34 +485,12 @@ async def test_approval_pause_with_barrier_partly_filled(decision: str) -> None:
     assert (await graph.aget_state(config)).next == ()
 
 
-# --- Refusals: save warns, run blocks --------------------------------------
+# --- Former refusals: a lane escape warns and runs, the rest now just wait ---
 
 
-def _refused() -> dict[str, tuple[Workflow, str, str, str]]:
-    """name -> (workflow, warning code, node id, message fragment)."""
+def _warned() -> dict[str, tuple[Workflow, str, str, str]]:
+    """name -> (workflow, warning code, node id, message fragment). Warn on save, still run."""
     return {
-        "mixed_parallel_and_alternative": (
-            _wf(
-                [S, _ie("c", "True"), _ss("f"), _ss("a"), _ss("b"), _ss("d"), J, END],
-                [
-                    _ed("s", "c"),
-                    _ed("c", "f", "true"),
-                    _ed("f", "a"),
-                    _ed("f", "b"),
-                    _ed("a", "j"),
-                    _ed("b", "j"),
-                    _ed("c", "d", "false"),
-                    _ed("d", "j"),
-                    _ed("j", "end"),
-                ],
-            ),
-            "join_mixed_inputs",
-            "j",
-            'Join step "j" mixes parallel paths with an alternative path: the steps "a" and '
-            '"b" run in parallel, but "d" runs instead of one of them. Merge the parallel '
-            "paths with their own Join first, then connect that Join and the alternative path "
-            "to this one.",
-        ),
         "lane_escapes_to_end": (
             _wf(
                 [S, _ss("p"), _ss("a"), _ie("c", "False"), _ss("b"), J, END, _n("end2", "end")],
@@ -529,9 +507,8 @@ def _refused() -> dict[str, tuple[Workflow, str, str, str]]:
             ),
             "join_lane_escapes",
             "j",
-            'Join step "j" waits for every parallel path, but the path through "a" can finish '
-            'at "end2" without reaching it, so the Join would wait forever. Connect that path '
-            "to the Join, or end it after the Join.",
+            'Join step "j" waits for every parallel path, but the path through "c" can finish '
+            'at "end2" without reaching it; when that happens "j" will not run.',
         ),
         "approval_rejected_escapes": (
             _wf(
@@ -551,6 +528,29 @@ def _refused() -> dict[str, tuple[Workflow, str, str, str]]:
             "j",
             'can finish at "end2" without reaching it',
         ),
+    }
+
+
+def _formerly_refused() -> dict[str, tuple[Workflow, set[str]]]:
+    """Shapes the Join-only rules refused; each step now waits and runs once."""
+    return {
+        "mixed_parallel_and_alternative": (
+            _wf(
+                [S, _ie("c", "True"), _ss("f"), _ss("a"), _ss("b"), _ss("d"), J, END],
+                [
+                    _ed("s", "c"),
+                    _ed("c", "f", "true"),
+                    _ed("f", "a"),
+                    _ed("f", "b"),
+                    _ed("a", "j"),
+                    _ed("b", "j"),
+                    _ed("c", "d", "false"),
+                    _ed("d", "j"),
+                    _ed("j", "end"),
+                ],
+            ),
+            {"j", "end"},
+        ),
         "collision_before_join": (
             _wf(
                 [S, _ss("p"), _ss("a"), _ss("b"), _ss("m"), _ss("c"), J, END],
@@ -566,50 +566,62 @@ def _refused() -> dict[str, tuple[Workflow, str, str, str]]:
                     _ed("j", "end"),
                 ],
             ),
-            "join_collision",
-            "m",
-            'Step "m" is reached by more than one parallel path before Join step "j", so it '
-            "would run more than once. Connect those paths to a Join first.",
+            {"m", "j", "end"},
         ),
     }
 
 
-@pytest.mark.parametrize("name", list(_refused()))
-def test_join_problem_warns_on_save(name: str) -> None:
-    wf, code, node_id, fragment = _refused()[name]
+@pytest.mark.parametrize("name", list(_warned()))
+def test_lane_escape_warns_on_save(name: str) -> None:
+    wf, code, node_id, fragment = _warned()[name]
     assert collect_workflow_violations(wf) == []
     validate_workflow_shape(wf)
-    (problem,) = find_join_problems(wf)
+    (problem,) = find_barrier_problems(wf)
     assert problem.code == code
     assert problem.node_id == node_id
+    assert not problem.blocking
     assert fragment in problem.message
 
 
-@pytest.mark.parametrize("name", list(_refused()))
-def test_join_problem_blocks_run(name: str) -> None:
-    wf, _, _, fragment = _refused()[name]
-    with pytest.raises(WorkflowValidationError) as gate:
-        validate_workflow_runnable(wf)
-    assert fragment in str(gate.value)
-    with pytest.raises(WorkflowValidationError) as compiled:
-        build_graph(wf, MemorySaver())
-    assert fragment in str(compiled.value)
+@pytest.mark.parametrize("name", list(_warned()))
+async def test_lane_escape_does_not_block_run_and_the_run_completes(name: str) -> None:
+    wf, _, _, _ = _warned()[name]
+    validate_workflow_runnable(wf)
+    build_graph(wf, MemorySaver())
+    run = await _run(wf, resume="rejected", thread=name)
+    assert run.paused == ()
+    counts = _real(run.counts)
+    assert "j" not in counts  # the escaping path finished at end2; the Join never fires
+    assert counts["end2"] == 1
+    assert set(run.values["final_outputs"]) == {"end2"}
+
+
+@pytest.mark.parametrize("name", list(_formerly_refused()))
+async def test_formerly_refused_shape_now_runs_each_step_once(name: str) -> None:
+    wf, once = _formerly_refused()[name]
+    assert find_barrier_problems(wf) == []
+    validate_workflow_runnable(wf)
+    run = await _run(wf, thread=name)
+    counts = _real(run.counts)
+    for node_id in once:
+        assert counts.get(node_id) == 1, f"{node_id} ran {counts.get(node_id)}x: {counts}"
 
 
 def test_separate_lane_outside_the_region_is_not_an_escape() -> None:
     wf, _, _ = _cases()["third_lane_own_end"]
-    assert find_join_problems(wf) == []
+    assert find_barrier_problems(wf) == []
 
 
 def test_join_problem_label_differs_from_id() -> None:
-    wf, _, _, _ = _refused()["lane_escapes_to_end"]
+    wf, _, _, _ = _warned()["lane_escapes_to_end"]
     nodes = [
         {**n, "data": {**n["data"], "label": "Merge"}} if n["id"] == "j" else n
         for n in _node_dicts(wf)
     ]
     labelled = _wf(nodes, _edge_dicts(wf))
-    (problem,) = find_join_problems(labelled)
+    (problem,) = find_barrier_problems(labelled)
     assert problem.message.startswith('Join step "Merge" (j) waits')
+    assert problem.message.endswith('"Merge" (j) will not run.')
 
 
 def _node_dicts(wf: Workflow) -> list[dict[str, Any]]:
@@ -837,7 +849,7 @@ def test_worst_case_join_analysis_stays_fast() -> None:
     gb._ANALYSIS_CACHE.clear()  # pyright: ignore[reportPrivateUsage]
     started = time.perf_counter()
     assert collect_workflow_violations(wf) == []
-    assert find_join_problems(wf) == []
+    assert find_barrier_problems(wf) == []
     build_graph(wf, MemorySaver())
     assert time.perf_counter() - started < 2.0
 
@@ -848,47 +860,48 @@ def test_one_save_analyses_a_canvas_once() -> None:
     wf, _, _ = _cases()["nested_joins"]
     gb._ANALYSIS_CACHE.clear()  # pyright: ignore[reportPrivateUsage]
     calls = 0
-    original = gb._analyze_joins_uncached  # pyright: ignore[reportPrivateUsage]
+    original = gb._analyze_barriers_uncached  # pyright: ignore[reportPrivateUsage]
 
     def counting(*args: Any) -> Any:
         nonlocal calls
         calls += 1
         return original(*args)
 
-    gb._analyze_joins_uncached = counting  # pyright: ignore[reportPrivateUsage]
+    gb._analyze_barriers_uncached = counting  # pyright: ignore[reportPrivateUsage]
     try:
         validate_workflow_shape(wf)
-        find_join_problems(wf)
+        find_barrier_problems(wf)
         validate_workflow_runnable(wf)
         build_graph(wf, MemorySaver())
     finally:
-        gb._analyze_joins_uncached = original  # pyright: ignore[reportPrivateUsage]
+        gb._analyze_barriers_uncached = original  # pyright: ignore[reportPrivateUsage]
     assert calls == 1
 
 
 def test_analysis_cache_is_bounded_and_keyed_by_labels() -> None:
     from src.engine import graph_builder as gb
 
-    wf, _, _, _ = _refused()["lane_escapes_to_end"]
-    first = find_join_problems(wf)[0].message
+    wf, _, _, _ = _warned()["lane_escapes_to_end"]
+    first = find_barrier_problems(wf)[0].message
     nodes = [
         {**n, "data": {**n["data"], "label": "Merge"}} if n["id"] == "j" else n
         for n in _node_dicts(wf)
     ]
-    assert find_join_problems(_wf(nodes, _edge_dicts(wf)))[0].message != first  # not a stale hit
+    assert find_barrier_problems(_wf(nodes, _edge_dicts(wf)))[0].message != first  # not a stale hit
     for i in range(gb._ANALYSIS_CACHE_SIZE + 5):  # pyright: ignore[reportPrivateUsage]
         renamed = [{**n, "id": n["id"]} for n in _node_dicts(wf)]
         renamed[1] = {**renamed[1], "data": {**renamed[1]["data"], "label": f"L{i}"}}
-        find_join_problems(_wf(renamed, _edge_dicts(wf)))
+        find_barrier_problems(_wf(renamed, _edge_dicts(wf)))
     assert len(gb._ANALYSIS_CACHE) <= gb._ANALYSIS_CACHE_SIZE  # pyright: ignore[reportPrivateUsage]
 
 
-# --- The End rule names a Join that is the real cause ----------------------
+# --- An End behind a mixed Join, and an End reached by parallel paths ------
 
 
 def _problem_join_into_if_else_end() -> Workflow:
     """`mixed_parallel_and_alternative`, then the Join feeds an if-else whose two exits meet at
-    one End. The broken Join clears nothing, so the End looks reachable by parallel paths."""
+    one End. The End rule used to refuse this (naming the Join); now the Join waits for the
+    parallel paths behind an internal wait, and the End is reached by alternatives."""
     return _wf(
         [S, _ie("c", "True"), _ss("f"), _ss("a"), _ss("b"), _ss("d"), J, _ie("c2", "True"), END],
         [
@@ -907,31 +920,25 @@ def _problem_join_into_if_else_end() -> Workflow:
     )
 
 
-def test_end_rule_message_also_names_the_join_that_causes_it() -> None:
+async def test_end_behind_a_mixed_join_is_accepted_and_runs_once() -> None:
     wf = _problem_join_into_if_else_end()
-    first = collect_workflow_violations(wf)[0]
-    assert first.startswith("End node 'end' must have exactly one incoming edge")
-    assert 'Join step "j" mixes parallel paths with an alternative path' in first
-    with pytest.raises(WorkflowValidationError) as refused:
-        validate_workflow_shape(wf)
-    assert 'Join step "j" mixes' in str(refused.value)
+    assert collect_workflow_violations(wf) == []
+    validate_workflow_runnable(wf)
+    run = await _run(wf)
+    counts = _real(run.counts)
+    assert counts["j"] == 1
+    assert counts["end"] == 1
 
 
-def test_end_rule_message_is_unchanged_when_no_join_is_involved() -> None:
+async def test_end_reached_by_parallel_paths_waits_and_finishes_once() -> None:
     wf = _wf(
         [S, _ss("p"), _ss("a"), _ss("b"), END],
         [_ed("s", "p"), _ed("p", "a"), _ed("p", "b"), _ed("a", "end"), _ed("b", "end")],
     )
-    (message,) = collect_workflow_violations(wf)
-    assert message.startswith("End node 'end' must have exactly one incoming edge")
-    assert "Join step" not in message
-
-
-def test_end_rule_ignores_a_join_that_is_not_an_ancestor_of_the_end() -> None:
-    wf, _, _, _ = _refused()["lane_escapes_to_end"]
-    # end2 is reached by a plain branch; the broken Join sits on another path to `end`.
-    for message in collect_workflow_violations(wf):
-        assert "Join step" not in message
+    assert collect_workflow_violations(wf) == []
+    run = await _run(wf)
+    assert _real(run.counts)["end"] == 1
+    assert run.ran == {"p", "a", "b"}
 
 
 # --- A decision node as the source of a relayed lane ------------------------
@@ -988,7 +995,7 @@ async def test_decision_node_as_relayed_lane_source_runs_join_and_end_once(
 
     monkeypatch.setattr(decision_module, "build_judgment_provider", _build)
     wf = _decision_lane_wf(mode)
-    assert find_join_problems(wf) == []
+    assert find_barrier_problems(wf) == []
     assert len(_relays(build_graph(wf, MemorySaver()))) == 1  # the decision lane is relayed
     run = await _run(wf)
     counts = _real(run.counts)
@@ -1010,8 +1017,10 @@ def _equivalence_shapes() -> dict[str, Workflow]:
     shapes: dict[str, Workflow] = {}
     for name, (wf, *_rest) in _cases().items():
         shapes[f"case:{name}"] = wf
-    for name, (wf, *_rest) in _refused().items():
-        shapes[f"refused:{name}"] = wf
+    for name, (wf, *_rest) in _warned().items():
+        shapes[f"warned:{name}"] = wf
+    for name, (wf, _once) in _formerly_refused().items():
+        shapes[f"formerly_refused:{name}"] = wf
     shapes["join_into_if_else_end"] = _problem_join_into_if_else_end()
     for name, (nodes, edges) in tgb._topologies().items():  # pyright: ignore[reportPrivateUsage]
         shapes[f"topology:{name}"] = tgb._mk(nodes, edges)  # pyright: ignore[reportPrivateUsage]
@@ -1020,23 +1029,24 @@ def _equivalence_shapes() -> dict[str, Workflow]:
     for branches in (["approved"], ["rejected"], [], ["approved", "rejected"]):
         shapes[f"approval:{branches}"] = tgb._approval_wf(branches)  # pyright: ignore[reportPrivateUsage]
     # A Join problem and a missing branch on one canvas.
-    wf, *_ = _refused()["lane_escapes_to_end"]
+    wf, *_ = _warned()["lane_escapes_to_end"]
     nodes = [*_node_dicts(wf), _ie("lonely", "True")]
     shapes["join_problem_plus_unwired_if_else"] = _wf(nodes, _edge_dicts(wf))
     return shapes
 
 
 @pytest.mark.parametrize("name", list(_equivalence_shapes()))
-def test_every_save_warning_is_a_run_refusal_and_back(name: str) -> None:
-    """`runnable_warnings` (shown on save) and `validate_workflow_runnable` (run, resume, publish)
-    must report the same problems for any canvas that passes the structural rules."""
+def test_every_blocking_save_warning_is_a_run_refusal_and_back(name: str) -> None:
+    """The blocking `runnable_warnings` (shown on save) and `validate_workflow_runnable` (run,
+    resume, publish) must report the same problems for any canvas that passes the structural
+    rules; advisory warnings never refuse."""
     from types import SimpleNamespace
 
-    from src.api._runnable import runnable_warnings
+    from src.api._runnable import blocking_warnings
 
     wf = _equivalence_shapes()[name]
     row = SimpleNamespace(name=wf.name, nodes=_node_dicts(wf), edges=_edge_dicts(wf))
-    warnings = runnable_warnings(row)
+    warnings = blocking_warnings(row)
     structural = collect_workflow_violations(wf)
     try:
         validate_workflow_runnable(wf)
