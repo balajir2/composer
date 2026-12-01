@@ -10,18 +10,10 @@ Every environment variable Composer reads, with its default and purpose. The bac
 
 ## Backend (FastAPI)
 
-### Telemetry (OpenTelemetry export)
+### App and logging
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TELEMETRY_ENABLED` | `false` | Turn on OpenTelemetry export (traces and the provider/WebSocket metrics). When off, `/ready` reports `telemetry: disabled` (production reported that after the 2026-11-28 deploy, although `scripts/gcp-bootstrap.ps1` sets it to `true`; check `/ready` rather than assume). |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | *(empty)* | OTLP endpoint to export to when telemetry is on. |
-| `OTEL_EXPORTER_OTLP_HEADERS` | *(empty)* | Headers for the OTLP exporter (for example an auth token). Never logged. |
-| `OTEL_TRACES_SAMPLER` | `parentbased_traceidratio` | Trace sampler; only `parentbased_traceidratio` is supported. |
-| `OTEL_TRACES_SAMPLER_ARG` | `0.1` | Sampling ratio, 0 to 1. |
-| `TELEMETRY_EXPORT_TIMEOUT_SECONDS` | `5` | Export timeout. |
-| `TELEMETRY_MAX_ATTRIBUTE_BYTES` | `1024` | Longest attribute value exported; longer values are truncated. |
-| `TELEMETRY_SERVICE_NAMESPACE` | `composer` | `service.namespace` resource attribute. |
 | `APP_NAME` | `composer` | Service name reported by `/health`. |
 | `ENVIRONMENT` | `development` | `development` or `production`. `production` turns on the startup checks marked Required below. |
 | `LOG_LEVEL` | `INFO` | Root log level (`DEBUG`, `INFO`, `WARNING`, ...). |

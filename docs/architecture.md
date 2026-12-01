@@ -116,7 +116,7 @@ composer/
 │   │                                invoked by POST /internal/sweep, not an in-process loop
 │   ├── db/                         SQLAlchemy models (models/), repositories (repos/), sessions, advisory locks
 │   │   └── migrations/versions/       Alembic revisions 0001_baseline … 0007_llm_usage (head)
-│   ├── telemetry/                  Structured logging (safe exception fields), OpenTelemetry providers, redaction
+│   ├── telemetry/                  Structured logging (safe exception fields), request correlation IDs, redaction
 │   ├── migration/                  OAB → Composer one-shot importer
 │   ├── config_validation.py        validate_production_config() — FastAPI startup guard
 │   └── integrations/               LangSmith config threading, Resend email, Google Drive OAuth

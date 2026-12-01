@@ -8,7 +8,14 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-Nothing yet.
+### Removed — the OpenTelemetry export (2026-11-30)
+
+- **Why:** the export was switched off in production, emitted only six metrics and one span, and in-app Insights (ADR-0038) now covers the product need from Postgres. Removing it means fewer dependencies, less attack surface and no collector cost. Decision and consequences: ADR-0039.
+- **Removed:** `src/telemetry/runtime.py`, `providers.py`, `attributes.py` and `propagation.py`; the HTTP server span; the provider-call wrappers in the agent executor and MCP client; the WebSocket counters; `traceparent` propagation through Cloud Tasks; the `telemetry` field of `GET /ready`; the `TELEMETRY_ENABLED`, `OTEL_*`, `TELEMETRY_EXPORT_TIMEOUT_SECONDS`, `TELEMETRY_MAX_ATTRIBUTE_BYTES` and `TELEMETRY_SERVICE_NAMESPACE` settings; the six `opentelemetry-*` dependencies; `deploy/otel-collector/`; the telemetry staging workflow; the collector sidecar, image build and Telemetry API grants in `scripts/gcp-bootstrap.ps1`; and `deploy/monitoring/` (the dashboard and both alert policies read only OTel custom metrics).
+- **Kept:** JSON logs with redaction and safe exception fields, request correlation IDs (now without `trace_id` and `span_id`), Insights, execution observability and failure codes.
+- **No behaviour change** at the instrumented call sites beyond telemetry; `GET /ready` simply has three components instead of four.
+- **No distributed traces any more.** To bring them back, restore from git history at the commit before this change.
+- **Docs:** the telemetry, monitoring, SLO, incident-response and deployment docs were rewritten for what remains; the telemetry staging runbook was deleted; the 2026-11-20 telemetry roadmap is marked superseded.
 
 ## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
 

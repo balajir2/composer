@@ -23,7 +23,7 @@ Operators and designers want to see how workflows are doing (volume, failures, s
 - Money or cost figures. Tokens only, so there are no price tables.
 - AI Builder token usage. Builder chats are not workflow runs; `build_chat_model` calls without a current execution write nothing.
 - Backfilling tokens for runs made before this ships.
-- Infrastructure metrics (HTTP latency, traces). Those remain the optional OpenTelemetry path.
+- Infrastructure metrics (HTTP latency, traces). They were left to the optional OpenTelemetry path, which was later removed (ADR-0039).
 - Pre-aggregated rollups. They can sit behind the same API later if volume needs them.
 - Widening run access. Opening a run stays limited to its runner or an admin.
 

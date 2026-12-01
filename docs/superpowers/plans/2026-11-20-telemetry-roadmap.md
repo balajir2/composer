@@ -1,5 +1,7 @@
 # Composer Telemetry and Execution Observability Implementation Plan
 
+> **Superseded 2026-11-30:** OpenTelemetry export removed; see ADR-0039 in `docs/decisions.md`. What this document describes about the OTLP runtime, collector, metrics, spans, dashboards and alerts no longer exists. The durable attempts, execution observability UI and safe log fields it also covers remain.
+
 > **Status (2026-11-28):** Partly shipped: telemetry foundation (PR #30), staging activation (PR #34), monthly maintenance runbook (PR #31), and durable attempts plus the observability UI (PR #57). Check `CHANGELOG.md` and `docs/operations/` for the current state; this roadmap's persistence assumptions predate the SQLAlchemy move.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
