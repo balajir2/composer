@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -93,10 +93,12 @@ export default function ConfluencePanel({
   const [labelsText, setLabelsText] = useState(() =>
     ((data.labels as string[] | undefined) ?? []).join(", ")
   );
-  useEffect(() => {
+  const syncKey = `${operation}|${currentNodeId}`;
+  const [syncedLabelsKey, setSyncedLabelsKey] = useState(syncKey);
+  if (syncedLabelsKey !== syncKey) {
+    setSyncedLabelsKey(syncKey);
     setLabelsText(((data.labels as string[] | undefined) ?? []).join(", "));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [operation, currentNodeId]);
+  }
 
   // Same local-buffer-plus-resync treatment as Labels above, but for a
   // value that can be either a JSON-parsed object/array/number/boolean or a
@@ -106,11 +108,12 @@ export default function ConfluencePanel({
     stringifyPropertyValue(data.propertyValue)
   );
   const [propertyValueError, setPropertyValueError] = useState<string | null>(null);
-  useEffect(() => {
+  const [syncedPropertyKey, setSyncedPropertyKey] = useState(syncKey);
+  if (syncedPropertyKey !== syncKey) {
+    setSyncedPropertyKey(syncKey);
     setPropertyValueText(stringifyPropertyValue(data.propertyValue));
     setPropertyValueError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [operation, currentNodeId]);
+  }
 
   function handlePropertyValueChange(text: string) {
     setPropertyValueText(text);

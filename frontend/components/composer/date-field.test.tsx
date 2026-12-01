@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import {
   DatePickerButton,
   DateTimePickerButton,
@@ -33,8 +33,8 @@ describe("DateTimePickerButton", () => {
 });
 
 function FormHarness({ type }: { type: "date" | "datetime" }) {
-  const { register, setValue, watch } = useForm<{ f: string }>({ defaultValues: { f: "" } });
-  const value = (watch("f") as string) ?? "";
+  const { register, setValue, control } = useForm<{ f: string }>({ defaultValues: { f: "" } });
+  const value = (useWatch({ control, name: "f" }) as string) ?? "";
   const Comp = type === "date" ? DatePickerInput : DateTimePickerInput;
   return (
     <Comp name="f" value={value} setValue={(v) => setValue("f", v)} registered={register("f")} />

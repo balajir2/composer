@@ -129,14 +129,15 @@ export default function HttpPanel({
   // (property-panel.tsx renders it without a `key`), so without this the
   // headers/body textareas would keep showing the PREVIOUSLY selected
   // node's content after switching to another HTTP node.
-  useEffect(() => {
+  const [syncedNodeId, setSyncedNodeId] = useState(currentNodeId);
+  if (syncedNodeId !== currentNodeId) {
+    setSyncedNodeId(currentNodeId);
     setHeadersText(stringifyHeaders(data.httpHeaders));
     setHeadersError(null);
     setBodyMode(typeof data.httpBody === "string" ? "raw" : "json");
     setBodyText(stringifyBody(data.httpBody));
     setBodyError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentNodeId]);
+  }
 
   function handleHeadersChange(text: string) {
     setHeadersText(text);

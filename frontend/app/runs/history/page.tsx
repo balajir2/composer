@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
@@ -57,14 +57,14 @@ export default function HistoryPage() {
   });
 
   const items = useMemo(() => data?.items ?? [], [data]);
-  useEffect(() => {
-    // A refetch/deletion may remove selected rows without a filter change.
-    setSelected((previous) => {
-      const visible = new Set(items.map((item) => item.id));
-      const next = new Set([...previous].filter((id) => visible.has(id)));
-      return next.size === previous.size ? previous : next;
-    });
-  }, [items]);
+  // A refetch/deletion may remove selected rows without a filter change.
+  const [prunedFor, setPrunedFor] = useState(items);
+  if (prunedFor !== items) {
+    setPrunedFor(items);
+    const visible = new Set(items.map((item) => item.id));
+    const next = new Set([...selected].filter((id) => visible.has(id)));
+    if (next.size !== selected.size) setSelected(next);
+  }
   const allSelected = items.length > 0 && items.every((e) => selected.has(e.id));
   const someSelected = selected.size > 0 && !allSelected;
 

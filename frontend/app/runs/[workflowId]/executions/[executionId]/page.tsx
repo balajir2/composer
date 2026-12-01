@@ -100,32 +100,36 @@ export default function ExecutionPage() {
   );
   useEffect(() => () => clearTimeout(refreshTimer.current), []);
 
+  // Pin the status the first time we see a terminal value from the polled
+  // row.  WS-delivered terminal status arrives via onTerminal below.
+  // Done during render (conditional, self-terminating) rather than in an effect.
+  if (execution && TERMINAL_STATES.has(execution.status) && finalStatus === null) {
+    setFinalStatus(execution.status);
+  }
+  // Capture output as soon as the polled row has it — independently of
+  // whether the WS terminal event already pinned finalStatus.  The WS
+  // event only carries status, so without this branch a finalStatus that
+  // arrived via WS would gate the output-from-DB path forever.
+  if (
+    execution &&
+    finalOutput === null &&
+    execution.output !== null &&
+    execution.output !== undefined
+  ) {
+    setFinalOutput(execution.output);
+  }
+
+  const executionStatus = execution?.status;
   useEffect(() => {
-    if (!execution) return;
+    if (executionStatus === undefined) return;
     // A missed terminal socket event must still fetch the final durable
     // lifecycle and attempts before polling stops.
-    if (
-      ACTIVE_STATES.has(previousStatus.current ?? "") &&
-      TERMINAL_STATES.has(execution.status) &&
-      finalStatus === null
-    ) {
+    if (ACTIVE_STATES.has(previousStatus.current ?? "") && TERMINAL_STATES.has(executionStatus)) {
       void queryClient.invalidateQueries({ queryKey: ["execution-observability", executionId] });
       void queryClient.invalidateQueries({ queryKey: ["execution-attempts", executionId] });
     }
-    previousStatus.current = execution.status;
-    // Pin the status the first time we see a terminal value from the polled
-    // row.  WS-delivered terminal status arrives via onTerminal below.
-    if (TERMINAL_STATES.has(execution.status) && finalStatus === null) {
-      setFinalStatus(execution.status);
-    }
-    // Capture output as soon as the polled row has it — independently of
-    // whether the WS terminal event already pinned finalStatus.  The WS
-    // event only carries status, so without this branch a finalStatus that
-    // arrived via WS would gate the output-from-DB path forever.
-    if (finalOutput === null && execution.output !== null && execution.output !== undefined) {
-      setFinalOutput(execution.output);
-    }
-  }, [execution, finalStatus, finalOutput, executionId, queryClient]);
+    previousStatus.current = executionStatus;
+  }, [executionStatus, executionId, queryClient]);
 
   // The shared event callback invalidates persisted state; retain WS output
   // immediately while that final fetch is in flight.

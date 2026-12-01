@@ -34,11 +34,11 @@ export function ExecutionProgress({
   // If the parent's polling delivers a terminal status (because WS events
   // were missed — e.g. subscribe landed after the backend already finished),
   // sync the local badge so users don't see a stale "running" state forever.
-  useEffect(() => {
-    if (TERMINAL_STATES.has(initialStatus)) {
-      setStatus(initialStatus);
-    }
-  }, [initialStatus]);
+  const [syncedInitialStatus, setSyncedInitialStatus] = useState(initialStatus);
+  if (syncedInitialStatus !== initialStatus) {
+    setSyncedInitialStatus(initialStatus);
+    if (TERMINAL_STATES.has(initialStatus)) setStatus(initialStatus);
+  }
 
   useEffect(() => {
     if (!token) return;

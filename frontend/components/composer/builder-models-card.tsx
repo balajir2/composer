@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -29,11 +29,13 @@ export function BuilderModelsCard() {
   const [defaultModel, setDefaultModel] = useState("");
   const [allowed, setAllowed] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    if (!settings.data) return;
+  // Seeded during render (not in an effect) whenever the saved settings change.
+  const [seededFrom, setSeededFrom] = useState(settings.data);
+  if (settings.data && settings.data !== seededFrom) {
+    setSeededFrom(settings.data);
     setDefaultModel(settings.data.defaultModel);
     setAllowed(new Set(settings.data.allowedModels));
-  }, [settings.data]);
+  }
 
   const save = useMutation({
     mutationFn: () =>

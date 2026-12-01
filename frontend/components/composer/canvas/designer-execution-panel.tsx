@@ -90,13 +90,14 @@ export function DesignerExecutionPanel({
     refetchInterval: TERMINAL_STATES.has(status) ? false : 2000,
   });
 
-  useEffect(() => {
-    if (!execution) return;
-    if (TERMINAL_STATES.has(execution.status)) {
+  const [syncedExecution, setSyncedExecution] = useState(execution);
+  if (execution !== syncedExecution) {
+    setSyncedExecution(execution);
+    if (execution && TERMINAL_STATES.has(execution.status)) {
       setStatus(execution.status);
       setPendingApproval(null);
     }
-  }, [execution]);
+  }
 
   // Stash the current onRunStateChange in a ref so the WS handler isn't
   // re-subscribed every render.  The canvas decorator reads through this.

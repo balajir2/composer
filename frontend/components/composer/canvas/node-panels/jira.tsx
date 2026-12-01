@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Node as RFNode } from "reactflow";
 
@@ -62,10 +62,11 @@ export default function JiraPanel({
   // the next edit. Matches the [currentNodeId] convention already used by
   // extract.tsx/http.tsx/arcade.tsx for this same class of bug.
   const [fieldsText, setFieldsText] = useState(() => fieldsList.join(", "));
-  useEffect(() => {
+  const [syncedFieldsKey, setSyncedFieldsKey] = useState(`${operation}|${currentNodeId}`);
+  if (syncedFieldsKey !== `${operation}|${currentNodeId}`) {
+    setSyncedFieldsKey(`${operation}|${currentNodeId}`);
     setFieldsText(((data.fields as string[] | undefined) ?? []).join(", "));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [operation, currentNodeId]);
+  }
 
   const provider = (data.provider as string) ?? "";
   const storedModel = (data.model as string) ?? "";

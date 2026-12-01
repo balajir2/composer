@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useRef } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -53,7 +53,7 @@ export function RunDraftDialog({
   //
   // Every declared field is present in the defaults (empty-string / false
   // for unset) so RHF considers them "registered" from mount.
-  const defaultValues = useMemo<FormValues>(() => {
+  const defaultValues = ((): FormValues => {
     const out: FormValues = {};
     for (const f of fields) {
       if (f.default !== undefined && f.default !== null) {
@@ -69,9 +69,9 @@ export function RunDraftDialog({
       }
     }
     return out;
-    // fields is derived from the workflow prop; changing it means a different
-    // Start-node spec, so we want a fresh default-values object.
-  }, [fields]);
+    // `fields` is recomputed from the workflow prop on every render, so this was
+    // never actually memoized; a plain computation keeps the same behaviour.
+  })();
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -81,23 +81,7 @@ export function RunDraftDialog({
     mode: "onSubmit",
     reValidateMode: "onChange",
   });
-
-  // Only reset the form on the open-transition (closed → open).  We
-  // deliberately do NOT re-reset when `defaultValues` changes reference,
-  // because the parent recomputes it on every render — and that would
-  // wipe out whatever the user has typed mid-edit (see 2026-04-24 bug:
-  // typed "Preetham Pura", backend received the default "Mahipalpur").
-  const prevOpenRef = useRef(false);
-  useEffect(() => {
-    if (open && !prevOpenRef.current) {
-      form.reset(defaultValues);
-      mutation.reset();
-    }
-    prevOpenRef.current = open;
-    // `form` is a stable RHF object; `defaultValues` is intentionally read
-    // at transition time only — don't add it to deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  const watched = useWatch({ control: form.control });
 
   const hasDeclaredInputs =
     fields.length > 0 && !(fields.length === 1 && fields[0]?.name === "input");
@@ -145,6 +129,23 @@ export function RunDraftDialog({
       toast.error(err instanceof Error ? err.message : "Failed to start execution."),
   });
 
+  // Only reset the form on the open-transition (closed → open).  We
+  // deliberately do NOT re-reset when `defaultValues` changes reference,
+  // because the parent recomputes it on every render — and that would
+  // wipe out whatever the user has typed mid-edit (see 2026-04-24 bug:
+  // typed "Preetham Pura", backend received the default "Mahipalpur").
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      form.reset(defaultValues);
+      mutation.reset();
+    }
+    prevOpenRef.current = open;
+    // `form` is a stable RHF object; `defaultValues` is intentionally read
+    // at transition time only — don't add it to deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -189,7 +190,7 @@ export function RunDraftDialog({
               ) : f.type === "date" ? (
                 <DatePickerInput
                   name={f.name}
-                  value={(form.watch(f.name) as string) ?? ""}
+                  value={(watched[f.name] as string) ?? ""}
                   setValue={(v) => form.setValue(f.name, v, { shouldValidate: true })}
                   registered={form.register(f.name)}
                   idPrefix="draft"
@@ -197,7 +198,7 @@ export function RunDraftDialog({
               ) : f.type === "datetime" ? (
                 <DateTimePickerInput
                   name={f.name}
-                  value={(form.watch(f.name) as string) ?? ""}
+                  value={(watched[f.name] as string) ?? ""}
                   setValue={(v) => form.setValue(f.name, v, { shouldValidate: true })}
                   registered={form.register(f.name)}
                   idPrefix="draft"

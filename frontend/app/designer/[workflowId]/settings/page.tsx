@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -49,16 +49,17 @@ export default function WorkflowSettingsPage() {
   } | null>(null);
 
   // Seed form fields when workflow data loads.
-  useEffect(() => {
-    if (workflow) {
-      setName(workflow.name);
-      setDescription(workflow.description ?? "");
-      setCategory(workflow.category ?? "");
-      setTagsInput((workflow.tags ?? []).join(", "));
-      setIsPublic(workflow.isPublic);
-      setIsTemplate(workflow.isTemplate);
-    }
-  }, [workflow]);
+  // Done during render (not in an effect) so the stale form never paints.
+  const [seededFrom, setSeededFrom] = useState(workflow);
+  if (workflow && workflow !== seededFrom) {
+    setSeededFrom(workflow);
+    setName(workflow.name);
+    setDescription(workflow.description ?? "");
+    setCategory(workflow.category ?? "");
+    setTagsInput((workflow.tags ?? []).join(", "));
+    setIsPublic(workflow.isPublic);
+    setIsTemplate(workflow.isTemplate);
+  }
 
   const saveMutation = useMutation({
     mutationFn: async (opts?: { overwrite?: boolean }) => {

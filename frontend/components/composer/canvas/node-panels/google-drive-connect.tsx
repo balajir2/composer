@@ -132,8 +132,20 @@ export default function GoogleDriveConnect({
   }
 
   useEffect(() => {
-    refreshConnections();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let cancelled = false;
+    listCloudStorageConnections("google-drive")
+      .then((list) => {
+        if (!cancelled) setConnections(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast.error(
+          err instanceof Error ? err.message : "Failed to load Google Drive connections."
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
