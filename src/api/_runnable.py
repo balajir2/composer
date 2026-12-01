@@ -1,11 +1,13 @@
 """Run/publish gate shared by the API routes: a stored workflow must be runnable as drawn.
 
 Saving a half-built canvas must succeed, so graph validation on save stays
-lenient (see `collect_missing_branches`, `find_join_problems`). Starting an
+lenient (see `collect_missing_branches`, `find_barrier_problems`). Starting an
 execution, the external invoke, the file-trigger poller and publishing all call
 `refuse_unrunnable` BEFORE they create anything, so a canvas with an
-unconnected required branch or a Join that cannot wait correctly answers 422
-with a user-facing message instead of becoming a failed run.
+unconnected required branch or a step whose inputs cannot be waited for answers
+422 with a user-facing message instead of becoming a failed run. Some warnings
+(a parallel path that can finish without reaching a waiting step) only advise:
+the canvas runs.
 """
 
 from typing import Any, Literal, NamedTuple
@@ -14,7 +16,7 @@ from fastapi import HTTPException, status
 
 from src.engine.graph_builder import (
     WorkflowValidationError,
-    find_join_problems,
+    find_barrier_problems,
     find_missing_branches,
     validate_workflow_runnable,
 )
@@ -30,19 +32,22 @@ def parse_stored_workflow(row: Any) -> Workflow | None:
 
 
 class RunnableWarning(NamedTuple):
-    """One reason a stored canvas cannot run yet."""
+    """One problem with a stored canvas, shown on save."""
 
     node_id: str
-    code: Literal["missing_branch", "join_mixed_inputs", "join_lane_escapes", "join_collision"]
+    code: Literal["missing_branch", "join_mixed_inputs", "join_lane_escapes"]
     branch: str | None  # the unconnected branch for `missing_branch`, else None
     message: str
+    # True: run, publish, promote, invoke and resume refuse the canvas.
+    blocking: bool = True
 
 
 def runnable_warnings(row: Any) -> list[RunnableWarning]:
-    """Why a stored canvas cannot run yet (empty = nothing to warn about).
+    """Problems to show on save (empty = nothing to warn about).
 
-    Exactly the problems `validate_workflow_runnable` adds on top of the
-    structural rules, so a warning shown on save is a refusal at run.
+    The blocking ones are exactly what `validate_workflow_runnable` adds on top
+    of the structural rules, so a blocking warning shown on save is a refusal
+    at run; the others only advise.
     """
     workflow = parse_stored_workflow(row)
     if workflow is None:
@@ -53,10 +58,15 @@ def runnable_warnings(row: Any) -> list[RunnableWarning]:
             for m in find_missing_branches(workflow)
         ),
         *(
-            RunnableWarning(p.node_id, p.code, None, p.message)
-            for p in find_join_problems(workflow)
+            RunnableWarning(p.node_id, p.code, None, p.message, p.blocking)
+            for p in find_barrier_problems(workflow)
         ),
     ]
+
+
+def blocking_warnings(row: Any) -> list[RunnableWarning]:
+    """The `runnable_warnings` that stop the canvas running."""
+    return [w for w in runnable_warnings(row) if w.blocking]
 
 
 def refuse_unrunnable(workflow: Workflow) -> None:

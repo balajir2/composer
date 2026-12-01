@@ -117,8 +117,9 @@ async def test_email_resume_is_refused_and_keeps_the_pause(
     assert rec.calls == [(eid, "resume")]
 
 
-# Not a missing branch: `s` fans out to `ua` and `t`, so `e` (three incoming
-# edges) is reachable by parallel paths and would run twice.
+# Not a missing branch: `ua`'s "approved" branch has two edges (to `e` and to `t`), and
+# `t` also reaches `e`: two inputs of `e` that are neither parallel paths nor alternatives,
+# so `e` would finish twice. The End rule refuses it.
 _FANOUT_NODES: list[dict[str, Any]] = [
     *_NODES,
     {
@@ -132,7 +133,7 @@ _FANOUT_EDGES: list[dict[str, Any]] = [
     _E0,
     _E1,
     _E2,
-    {"id": "e3", "source": "s", "target": "t"},
+    {"id": "e3", "source": "ua", "target": "t", "branch": "approved"},
     {"id": "e4", "source": "t", "target": "e"},
 ]
 _END_RULE = "must have exactly one incoming edge"
@@ -197,7 +198,8 @@ async def test_run_is_refused_for_a_stored_shape_violation_with_no_execution_cre
 
 
 # A run paused on an approval inside one parallel lane, then the canvas is edited
-# so the `rejected` path ends at its own End: the Join would wait forever.
+# so the `rejected` path ends at its own End: the Join is skipped on that path,
+# which is only a warning.
 def _step(node_id: str, y: int) -> dict[str, Any]:
     return {
         "id": node_id,
@@ -226,12 +228,12 @@ _JOIN_COMMON: list[dict[str, Any]] = [
     {"id": "j6", "source": "j", "target": "e"},
 ]
 _JOIN_ESCAPES = [*_JOIN_COMMON, {"id": "j7", "source": "ua", "target": "e2", "branch": "rejected"}]
-_JOIN_FIXED = [*_JOIN_COMMON, {"id": "j7", "source": "ua", "target": "j", "branch": "rejected"}]
 
 
-async def test_api_resume_is_refused_when_a_join_would_wait_forever(
+async def test_api_resume_is_allowed_when_a_join_can_be_skipped(
     client: AsyncClient, db: Db, member: Member, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A path that can finish without reaching a waiting step only warns (ADR-0040)."""
     from datetime import UTC, datetime
 
     rec = install_resume_enqueue(monkeypatch, EnqueueRecorder())
@@ -244,22 +246,8 @@ async def test_api_resume_is_refused_when_a_join_would_wait_forever(
         variables=paused_variables(since),
         delivery_attempts=1,
     )
-    before = await snap(db, eid)
 
     resp = await resume(client, member, eid, "approved")
 
-    assert resp.status_code == 422, resp.text
-    assert "waits for every parallel path" in resp.json()["detail"]
-    assert await snap(db, eid) == before  # the pause is kept
-    assert await approvals_of(db, eid) == []
-    assert rec.calls == []
-
-    fixed = await client.get(f"/workflows/{wid}", headers=member.headers)
-    nodes = [n for n in fixed.json()["nodes"] if n["id"] != "e2"]  # its own End is gone
-    body = {**fixed.json(), "nodes": nodes, "edges": _JOIN_FIXED}
-    assert (
-        await client.put(f"/workflows/{wid}", json=body, headers=member.headers)
-    ).status_code == 200
-    ok = await resume(client, member, eid, "approved")
-    assert ok.status_code == 200, ok.text
+    assert resp.status_code == 200, resp.text
     assert rec.calls == [(eid, "resume")]
