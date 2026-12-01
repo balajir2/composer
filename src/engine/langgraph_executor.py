@@ -38,7 +38,7 @@ from src.engine.events import EventType, ExecutionEvent
 from src.engine.events_notify import notify_execution_event
 from src.engine.events_pg import PostgresEventStore
 from src.engine.execution_control import ExecutionStopped, ensure_execution_running
-from src.engine.graph_builder import build_graph
+from src.engine.graph_builder import JOIN_RELAY_PREFIX, build_graph
 from src.engine.state import initial_state
 from src.engine.workflow import Workflow
 
@@ -65,6 +65,21 @@ _CHECKPOINT_INCOMPATIBLE_MESSAGE = (
     "The workflow was changed while this run was paused, in a way that the run cannot "
     "continue from (a Join now waits for different paths). Start a new run."
 )
+
+
+def _wiring_changed_message(step: str) -> str:
+    return (
+        f'This run was paused before step "{step}" waited for all of its parallel paths, and '
+        f"one of those paths had already reached it. Continuing could run it before the other "
+        f"paths finish, or leave it waiting forever. Start a new run."
+    )
+
+
+def _waiting_step(target: str) -> str:
+    """The user's step behind a barrier target: itself, or the step an internal wait feeds."""
+    if target.startswith(JOIN_RELAY_PREFIX):
+        return target[len(JOIN_RELAY_PREFIX) :].rsplit("__", 1)[0]
+    return target
 
 
 def _transition_succeeded(execution_id: str, intended_status: str, updated: int) -> bool:
@@ -230,26 +245,60 @@ class LangGraphExecutor:
         return await self.checkpointer.aget_tuple(probe) is not None
 
     async def _assert_barriers_carry_over(self, compiled: Any, thread_id: str) -> None:
-        """Refuse a resume whose saved Join progress has no channel in the compiled graph.
+        """Refuse a resume whose saved progress does not fit the compiled graph's barriers.
 
-        A barrier Join keeps its progress in a `join:<lanes>:<join>` channel of the
-        checkpoint. Resume compiles the LIVE workflow, so an edit that changes the
-        Join's lanes while the run is paused renames that channel; LangGraph would
-        then drop the progress and the Join would never fire, yet the run would
-        end looking complete.
+        Resume compiles the LIVE workflow and the current wiring, so the checkpoint
+        may come from another shape:
+
+        * A barrier keeps its progress in a `join:<members>:<step>` channel. An edit
+          that changes a step's parallel paths while the run is paused renames that
+          channel; LangGraph would drop the progress and the step would never fire,
+          yet the run would end looking complete.
+        * A run paused before ADR-0040 (only Joins waited) reached a step that now
+          waits through plain edges: either the step was triggered directly (its
+          `branch:to:<step>` channel was written, which nothing does once the step
+          is a barrier target -- the wiring keeps every barrier target barrier-only)
+          or a barrier member finished without writing the barrier channel (every
+          member writes it now). Its arrival cannot be replayed into the barrier,
+          so continuing would run the step early or leave it waiting forever.
+
+        Both fail the run with `checkpoint_incompatible` before anything runs.
+        Progress inside the paused superstep is read from its pending writes (a
+        member that finished there wrote its `node_results` entry).
         """
         probe: Any = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
         head = await self.checkpointer.aget_tuple(probe)
         checkpoint = getattr(head, "checkpoint", None)
-        if not isinstance(checkpoint, dict):
-            return
-        values = cast("dict[str, Any]", checkpoint).get("channel_values")
         channels = getattr(compiled, "channels", None)
-        if not isinstance(values, dict) or channels is None:
+        if not isinstance(checkpoint, dict) or channels is None:
             return
-        for name, value in cast("dict[str, Any]", values).items():
-            if name.startswith("join:") and value and name not in channels:
-                raise CheckpointIncompatible(_CHECKPOINT_INCOMPATIBLE_MESSAGE)
+        saved = cast("dict[str, Any]", checkpoint)
+        values = saved.get("channel_values")
+        if isinstance(values, dict):
+            for name, value in cast("dict[str, Any]", values).items():
+                if name.startswith("join:") and value and name not in channels:
+                    raise CheckpointIncompatible(_CHECKPOINT_INCOMPATIBLE_MESSAGE)
+
+        written: set[str] = set(cast("dict[str, Any]", saved.get("channel_versions") or {}))
+        finished: set[str] = set(cast("dict[str, Any]", saved.get("versions_seen") or {}))
+        for _task, channel, value in cast(
+            "list[tuple[str, str, Any]]", getattr(head, "pending_writes", None) or []
+        ):
+            written.add(channel)
+            if channel == "node_results" and isinstance(value, dict):
+                finished.update(str(k) for k in cast("dict[str, Any]", value))
+        for name in channels:
+            if not (isinstance(name, str) and name.startswith("join:")):
+                continue
+            _, members, target = name.split(":", 2)
+            if f"branch:to:{target}" in written:
+                raise CheckpointIncompatible(_wiring_changed_message(_waiting_step(target)))
+            if name in written:
+                continue
+            if any(
+                m in finished for m in members.split("+") if not m.startswith(JOIN_RELAY_PREFIX)
+            ):
+                raise CheckpointIncompatible(_wiring_changed_message(_waiting_step(target)))
 
     async def _mark_completed(
         self, execution_id: str, final_state: dict[str, Any], *, attempt_id: str | None = None
@@ -258,12 +307,16 @@ class LangGraphExecutor:
         final_vars: dict[str, Any] = final_state.get("variables") or {}
         final_outputs: dict[str, Any] = final_state.get("final_outputs") or {}
         # final_outputs is keyed by End-node id (see src/executors/end.py).
-        # The common case is exactly one End node -- collapse to a plain
-        # scalar so the persisted `output` is byte-for-byte identical to
-        # every existing single-End workflow's historical behavior.
-        # Genuinely multiple End nodes (e.g. independent parallel
-        # branches, or if-else branches each with their own End)
-        # persist the full dict instead of picking one arbitrarily.
+        # The common case is exactly one End that finished -- collapse to a
+        # plain scalar so the persisted `output` is byte-for-byte identical
+        # to every existing single-End workflow's historical behavior. An End
+        # reached by parallel paths waits for them and finishes once
+        # (ADR-0040), so it contributes one entry; several entries mean
+        # several different End steps finished (independent parallel paths
+        # each with its own End), and the full dict is persisted instead of
+        # picking one arbitrarily. When a waiting step never ran because one
+        # of its paths finished at another End (a lane escape), only that End
+        # is here, and the run completes with its output.
         # Tuple-unpack / falsy checks (not `or`) so a legitimately falsy
         # value (0, False, "", [], {}) isn't discarded (P0-7).
         if len(final_outputs) == 1:
@@ -526,7 +579,7 @@ class LangGraphExecutor:
                 await self._emit("workflow_completed", execution_id, {"status": "failed"})
         except CheckpointIncompatible as exc:
             logger.error(
-                "Execution %s cannot resume: its Join progress no longer fits", execution_id
+                "Execution %s cannot resume: its barrier progress no longer fits", execution_id
             )
             if await self._mark_failed(
                 execution_id, exc, failure_code="checkpoint_incompatible", attempt_id=attempt_id
