@@ -106,6 +106,8 @@ Status meanings:
 
 ## Code and configuration issues found
 
+> **Note 2026-11-30:** items 2 and 5 below, and the `tests/unit/telemetry/test_collector_config.py` reference in item 2, describe the collector and `TELEMETRY_ENABLED=true` bootstrap as of 2026-11-28; both were removed with the OpenTelemetry export (ADR-0039).
+
 These came up while checking the documents. They need a code or configuration change rather than a documentation edit, so they were not fixed in this audit. Each one is documented where an operator will run into it.
 
 1. **Azure SSO cannot be switched on in a Cloud Run build.** `NEXT_PUBLIC_AZURE_SSO_ENABLED` is baked in at build time, but neither `frontend/Dockerfile` nor `deploy-gcp.yml` passes it as a build argument. The Microsoft sign-in button therefore can't appear. The fix is a Dockerfile `ARG` plus a `build-args` line. **Owner decision (2026-11-28): accepted as is.** SSO is not used in this deployment; the gap is documented in [operations/azure-sso.md](operations/azure-sso.md) for whoever enables it.

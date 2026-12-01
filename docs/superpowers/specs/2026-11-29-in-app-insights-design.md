@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-29
 **Status:** Shipped in PR #59 (merged `455b9d6`, deployed to production 2026-11-30).
+> **Note 2026-11-30:** the OpenTelemetry path mentioned below was removed; see ADR-0039.
+
 **Decision record:** ADR-0038 (written with the implementation).
 
 ## Problem
@@ -23,7 +25,7 @@ Operators and designers want to see how workflows are doing (volume, failures, s
 - Money or cost figures. Tokens only, so there are no price tables.
 - AI Builder token usage. Builder chats are not workflow runs; `build_chat_model` calls without a current execution write nothing.
 - Backfilling tokens for runs made before this ships.
-- Infrastructure metrics (HTTP latency, traces). They were left to the optional OpenTelemetry path, which was later removed (ADR-0039).
+- Infrastructure metrics (HTTP latency, traces). Those remain the optional OpenTelemetry path.
 - Pre-aggregated rollups. They can sit behind the same API later if volume needs them.
 - Widening run access. Opening a run stays limited to its runner or an admin.
 

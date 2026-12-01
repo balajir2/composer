@@ -75,8 +75,8 @@ no effect when tracing is disabled.
 ## 2. Backend logs (Cloud Run) and frontend logs
 
 Composer's FastAPI app writes one JSON object per line to stdout (`src/telemetry/logging.py`):
-`level`, `logger`, an `event` name for approved operational events, correlation ids (`request_id`, and
-`execution_id`, `attempt_id`, `node_id` when bound) when present, and
+`level`, `logger`, an `event` name for approved operational events, correlation ids (`request_id` on every request's lines; `execution_id` and `attempt_id` only inside a Cloud Tasks
+claim-and-run; `workflow_id`, `thread_id` and `node_id` are not bound) when present, and
 for exceptions only the safe fields `exception.type`, `exception.chain`, `exception.frames` and
 `exception.root_frames` (no exception messages, no file paths). Uvicorn access lines are reduced to
 `event: http.access`, `method` and `status_code`. Prompts, node inputs and outputs, headers and

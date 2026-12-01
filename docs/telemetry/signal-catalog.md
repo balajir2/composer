@@ -13,7 +13,7 @@ Composer emits structured JSON logs to stdout (Cloud Run captures them) and comp
 
 ## Operational log events
 
-Besides the exception fields below, JSON log lines carry `level`, `logger`, correlation IDs (`request_id`, and `execution_id`, `attempt_id`, `node_id` when bound) and, for approved events only, an `event` name with bounded integer fields (0 to 1,000,000,000; anything else is dropped). Approved events (`src/telemetry/logging.py`): `startup`, `shutdown`, `config.cors_empty`, `http.access` (fields `method`, `status_code`), and the sweeper events `sweeper.started`, `sweeper.disabled`, `sweeper.orphaned`, `sweeper.approvals`, `sweeper.leases`, `sweeper.events_deleted`, `sweeper.error`. Log messages and their arguments are never emitted.
+Besides the exception fields below, JSON log lines carry `level`, `logger`, correlation IDs (`request_id` always inside a request; `execution_id` and `attempt_id` only inside a Cloud Tasks claim-and-run) and, for approved events only, an `event` name with bounded integer fields (0 to 1,000,000,000; anything else is dropped). Approved events (`src/telemetry/logging.py`): `startup`, `shutdown`, `config.cors_empty`, `http.access` (fields `method`, `status_code`), and the sweeper events `sweeper.started`, `sweeper.disabled`, `sweeper.orphaned`, `sweeper.approvals`, `sweeper.leases`, `sweeper.events_deleted`, `sweeper.error`. Log messages and their arguments are never emitted.
 
 ## Log exception fields
 
@@ -30,7 +30,7 @@ Privacy rationale: these are class names and code locations only. The exception 
 
 ## Correlation
 
-Every HTTP request gets a locally generated `request_id` (never taken from a client header), returned as `x-request-id` and attached to every log line written during the request. Execution work additionally binds `execution_id`, `attempt_id` and `node_id`. `workflow_id` and `thread_id` appear only where a code path binds them. There are no trace or span identifiers: Composer propagates no W3C trace context, and Cloud Tasks deliveries are correlated by `execution_id` and `attempt_id`. Apply the [privacy contract](privacy-and-cardinality.md) to anything added to a log line.
+Every HTTP request gets a locally generated `request_id` (never taken from a client header), returned as `x-request-id` and attached to every log line written during the request. `execution_id` and `attempt_id` are bound only inside a Cloud Tasks claim-and-run (`POST /internal/claim-and-run`); `workflow_id`, `thread_id` and `node_id` are not bound anywhere, so they never appear as correlation fields. There are no trace or span identifiers: Composer propagates no W3C trace context, and Cloud Tasks deliveries are correlated by `execution_id` and `attempt_id`. Apply the [privacy contract](privacy-and-cardinality.md) to anything added to a log line.
 
 ## Baseline query definitions
 
