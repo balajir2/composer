@@ -8,7 +8,16 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed — every step reached by parallel paths waits for all of them (2026-12-01)
+
+- **Why:** only a Join waited for parallel paths. Any other step that two parallel paths both reached ran once per arrival, and so did everything after it; the stopgap was a set of refusals (`join_collision`, and an End reachable by parallel paths).
+- **Rule (ADR-0040):** when two or more paths lead into the same step, that step waits until it has received an input from every path that runs in parallel, then runs exactly once. This applies to every executable step, End steps included. Inputs that are alternatives (if/else branches meeting, approval outcomes, a loop re-entering) still do not wait. A Join is now an optional, visible merge point.
+- **How:** `analyze_barriers` / `plan_step` in `src/engine/graph_builder.py` replace the Join-only `analyze_joins` / `plan_join`. Steps are planned in topological order (loop re-entry edges removed), the inputs are nested into a tree of any-of and all-of groups (the cotree of the co-fire graph), and each all-of becomes one LangGraph barrier. Mixed inputs get an internal hidden wait node (`__join_lane__<step>__all<hash>`), which, like lane relays, never appears in run history, events or node results. This also fixes a Join placed after an inner Join plus further steps, which was planned as a merge and ran twice.
+- **Problem codes:** `join_collision` is removed. `join_lane_escapes` is now a save-time warning only, for any waiting step, and no longer refuses run, publish, promote, invoke or resume (a run whose waiting step is never reached completes with the output of the End that did run). `join_mixed_inputs` still refuses, but only for shapes that cannot be nested. The End refusal for parallel paths is gone; an End with no incoming edge, or with two inputs that are neither parallel nor alternatives, is still refused. The frontend treats `missing_branch` and `join_mixed_inputs` as blocking; the file-trigger poller skips only canvases with blocking warnings.
+- **Paused runs:** `LangGraphExecutor._assert_barriers_carry_over` checks a run paused before this change on resume. If a path had already reached a step that now waits, the resume fails before anything runs with `checkpoint_incompatible` and asks for a new run; otherwise it resumes normally and the step runs once.
+- **Pre-deploy report:** `python -m scripts.report_step_barriers` (read-only, needs `DATABASE_URL`) lists per workflow which steps now wait, lane-escape warnings, steps still refused, and "RUNNABLE BEFORE, REFUSED NOW" cases, against a frozen copy of the earlier rules (`scripts/_pre_adr0040_rules.py`). Run it against production before deploying.
+- **AI Builder:** the `join` catalog purpose now says a Join is an explicit merge point and that any step reached by parallel paths also waits; the orchestration prompt no longer requires one incoming edge on an End or a Join before it.
+- **Docs:** ADR-0040, designer guide, architecture, API reference, product capabilities, overview, incident response and production deployment runbooks; the backlog item "Non-Join steps reached by two parallel paths still run twice" is resolved.
 
 ## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
 

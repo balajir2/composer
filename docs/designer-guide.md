@@ -49,23 +49,22 @@ When you connect from an `if-else`/`while`/`user-approval` node, the edge label 
 
 Two exits may lead to the same End node (for example `approved` → a step → End and `rejected` → End): they can never both fire in one run, so the End needs no Join.
 
-### Parallel paths and the Join
+### Parallel paths and steps with several inputs
 
-A step with two or more outgoing edges starts those paths in parallel. A **Join** brings parallel paths back together: it waits until *every* path has arrived, then runs once, so the steps after it run once too, even when the paths have different lengths. Give each parallel path its own End, or merge them with a Join first; a Join followed by an If / Else whose two exits share one End is fine.
+A step with two or more outgoing edges starts those paths in parallel. When two or more paths lead into the same step, that step waits until it has received an input from every path that runs in parallel, then runs exactly once, so the steps after it run once too, even when the paths have different lengths. This holds for every kind of step, End steps included. A **Join** is simply an explicit merge point that does no work; it is optional, and it makes the merge visible on the canvas.
 
-A Join whose inputs are *alternatives* (the two exits of an If / Else meeting again, or a loop coming back) is not a wait: it simply runs when whichever path was taken arrives.
+Inputs that are *alternatives* are not waited for: the two exits of an If / Else meeting again, the outcomes of an approval, or a loop coming back. Only one of them fires in a run, so the step runs when whichever path was taken arrives. A step can have both kinds of input (for example `true` leads to a step that fans out into two paths that meet at step N, while `false` leads to a step that also feeds N): N waits for the two parallel paths and takes the alternative directly, and runs once either way.
 
-The save controls warn, and **Run draft**, **Publish**, the external API and resume refuse, when a Join cannot wait correctly:
+Two problems are reported on the canvas:
 
-- **Mixed inputs**: some of its inputs are parallel paths and another is an alternative to one of them (`Join step "j" mixes parallel paths with an alternative path ...`). Merge the parallel paths with their own Join first, then connect that Join and the alternative path to this one.
-- **A path escapes**: a parallel path can finish at an End without reaching the Join, so the Join would wait forever (for example an approval whose `rejected` exit goes to its own End). Connect that path to the Join, or end it after the Join.
-- **Two paths collide**: two parallel paths meet at an ordinary step before the Join, so that step would run twice. Connect those paths to a Join first. The badge is on the colliding step; the other two are on the Join.
+- **A path may not arrive** (warning only). A parallel path can finish before it reaches the waiting step, so when that happens the step does not run. For example: `Step "Send summary email" (email) waits for every parallel path, but the path through "Is it urgent?" (urgent) can finish at "End" (end) without reaching it; when that happens "Send summary email" (email) will not run.` Only a conditional step (If / Else, approval, decision, while) inside a parallel path can take that path away. This is a warning, not a refusal: the workflow still runs, and a run that ends this way completes with the output of the End that did run. Connect that path to the waiting step, or end it after the step, if you want the step to always run.
+- **Mixed inputs that cannot be waited for** (refused). In rare shapes the parallel and alternative inputs interleave so that no single wait can express them (for example a fan-out to two If / Else steps whose branches meet). The message reads `Step "N" mixes parallel paths with alternative paths in a way it cannot wait for: the steps "A1" and "A2" run in parallel, but "A3" runs instead of one of them. Merge the parallel paths with their own Join first, then connect that Join and the alternative path to this step.` The save controls warn, and **Run draft**, **Publish**, the external API and resume refuse until it is fixed.
 
-A separate parallel path that never reaches the Join (it goes to its own End) is fine.
+The older refusals "Two paths collide" (two parallel paths meeting at an ordinary step before a Join) and "End reachable by parallel paths" no longer exist: such a step or End now simply waits.
 
-If an End is refused only because a Join upstream of it has one of these problems, the End message also quotes the Join's message, so fix the Join first.
+A separate parallel path that goes to its own End is fine; each End that finishes contributes its output (see [`end`](#end)).
 
-Editing a workflow while a run is paused at an approval is supported. Reordering or re-dragging edges is harmless. Changing which paths feed a Join (adding or removing a path into it) is not: the run's saved wait cannot carry over, so the run fails with a message to start a new run instead of finishing without the Join.
+Editing a workflow while a run is paused at an approval is supported. Reordering or re-dragging edges is harmless. Changing which paths feed a waiting step (adding or removing a path into it) is not: the run's saved wait cannot carry over, so the run fails with a message to start a new run instead of finishing without it. The same applies to a run paused before this rule shipped: if one of the paths into a step that now waits had already reached it, the resume fails with a message to start a new run; if none had, it resumes normally and the step runs once.
 
 ## Build with AI
 
@@ -140,16 +139,16 @@ When the user submits a JSON object as input, the Start executor **spreads its k
 
 Terminates the workflow. The current `lastOutput` becomes `WorkflowExecution.output`. Multiple ends are allowed (e.g. one per branch).
 
-An End must have exactly one incoming connection from a runnable step, with one exception: several exits of if/else, approval, while or decision steps that can never fire together may share one End. If an End can be reached by parallel paths (an earlier step fans out to several steps), it would run more than once, so it is refused: give each parallel path its own End, or merge the paths with a [`join`](#join) first.
+An End must have at least one incoming connection from a runnable step. Several exits of if/else, approval, while or decision steps that can never fire together may share one End. An End reached by parallel paths waits for all of them and finishes once, like any other step. An End with two inputs that are neither parallel nor alternatives (both could arrive one after the other, for example two edges leaving the same approval branch, one straight to the End and one through a step) is refused. When several different Ends finish in one run, the run output is a dict keyed by End id; when exactly one finishes, the output is its value.
 
 #### `join`
 
-Brings parallel paths back together. Any number of incoming connections, exactly one outgoing connection. It has no settings and does no work of its own; what matters is when it runs.
+An explicit merge point for parallel paths. Any number of incoming connections, exactly one outgoing connection. It has no settings and does no work of its own; what matters is when it runs. It is optional: any other step reached by parallel paths also waits for all of them and runs once, so a Join mainly makes the merge visible.
 
 - **Fed by parallel paths:** it waits for every path and then runs once, so the steps after it run once too, even when the paths have different lengths.
 - **Merging alternatives** (the exits of an if/else meeting again, or a loop coming back): it does not wait. It just passes through whichever path was taken.
 
-If a Join cannot wait correctly, the canvas still saves but shows a warning, and the workflow will not run, publish or resume until it is fixed. See [Parallel paths and the Join](#parallel-paths-and-the-join) for the three Join warnings (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`) and how to fix each.
+If a step cannot be made to wait correctly, the canvas still saves but shows a warning (`join_mixed_inputs`), and the workflow will not run, publish or resume until it is fixed. A path that may not arrive (`join_lane_escapes`) is a warning only. See [Parallel paths and steps with several inputs](#parallel-paths-and-steps-with-several-inputs).
 
 #### `if-else`
 
