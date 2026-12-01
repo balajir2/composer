@@ -431,17 +431,14 @@ async def claim_and_run(  # pyright: ignore[reportUnusedFunction]
     sessionmaker = require_sessionmaker(request)
     worker_id = f"{request.client.host if request.client else 'unknown'}:{id(request)}"
 
-    async def _run_claim() -> dict[str, str]:
-        return await claim_and_run_execution(
-            payload.execution_id,
-            payload.kind,
-            sessionmaker,
-            get_checkpointer(request),
-            get_event_bus(request),
-            worker_id=worker_id,
-        )
-
-    return await _run_claim()
+    return await claim_and_run_execution(
+        payload.execution_id,
+        payload.kind,
+        sessionmaker,
+        get_checkpointer(request),
+        get_event_bus(request),
+        worker_id=worker_id,
+    )
 
 
 @router.post("/internal/sweep", status_code=status.HTTP_200_OK)
