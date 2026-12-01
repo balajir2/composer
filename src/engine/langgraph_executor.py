@@ -75,22 +75,35 @@ def _wiring_changed_message(step: str) -> str:
     )
 
 
-def _relay_feeders(compiled: Any) -> dict[str, set[str]]:
-    """For each internal relay node, the nodes whose edges or branches lead into it."""
+def _predecessors(compiled: Any) -> dict[str, set[str]]:
+    """For each node of the compiled graph, the nodes whose edges, branches or barriers lead
+    into it."""
     builder = getattr(compiled, "builder", None)
     out: dict[str, set[str]] = {}
     if builder is None:
         return out
     for start, end in cast("set[tuple[str, str]]", getattr(builder, "edges", set())):
-        if end.startswith(JOIN_RELAY_PREFIX):
-            out.setdefault(end, set()).add(start)
+        out.setdefault(end, set()).add(start)
     branches = cast("dict[str, dict[str, Any]]", getattr(builder, "branches", {}))
     for start, specs in branches.items():
         for spec in specs.values():
             for end in cast("dict[Any, str]", getattr(spec, "ends", None) or {}).values():
-                if end.startswith(JOIN_RELAY_PREFIX):
-                    out.setdefault(end, set()).add(start)
+                out.setdefault(end, set()).add(start)
+    waiting = cast("set[tuple[tuple[str, ...], str]]", getattr(builder, "waiting_edges", set()))
+    for starts, end in waiting:
+        out.setdefault(end, set()).update(starts)
     return out
+
+
+def _upstream(predecessors: dict[str, set[str]], node: str) -> set[str]:
+    seen: set[str] = set()
+    stack = list(predecessors.get(node, ()))
+    while stack:
+        current = stack.pop()
+        if current not in seen:
+            seen.add(current)
+            stack.extend(predecessors.get(current, ()))
+    return seen
 
 
 def _waiting_step(target: str) -> str:
@@ -284,6 +297,9 @@ class LangGraphExecutor:
         runs. A path has arrived when its member node finished (committed, per
         `versions_seen`, or in the paused superstep, per its pending `node_results`
         write); a relay lane has arrived when a step feeding the relay finished.
+        Even when every lane has arrived, the step is mid-wait while any step that
+        can still reach it has a trigger waiting (a token still on its way, or the
+        step's own second run).
         """
         probe: Any = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
         head = await self.checkpointer.aget_tuple(probe)
@@ -311,11 +327,12 @@ class LangGraphExecutor:
             if channel == "node_results" and isinstance(value, dict):
                 finished_while_paused.update(str(k) for k in cast("dict[str, Any]", value))
         finished |= finished_while_paused
-        feeders = _relay_feeders(compiled)
+        predecessors = _predecessors(compiled)
 
         def arrived(member: str) -> bool:
             if member.startswith(JOIN_RELAY_PREFIX):
-                return member in finished or any(f in finished for f in feeders.get(member, ()))
+                feeders = predecessors.get(member, set())
+                return member in finished or any(f in finished for f in feeders)
             return member in finished
 
         live = cast("dict[str, Any]", values if isinstance(values, dict) else {})
@@ -335,9 +352,15 @@ class LangGraphExecutor:
             _, members, target = name.split(":", 2)
             step = _waiting_step(target)
             lanes = [arrived(m) for m in members.split("+")]
-            if any(lanes) and not all(lanes):
+            if not any(lanes):
+                continue  # nothing reached the step under the old wiring
+            if not all(lanes):
                 raise CheckpointIncompatible(_wiring_changed_message(step))
-            if all(lanes) and trigger_pending(step):
+            # Every lane looks arrived, but a lane whose feeder was a conditional may have
+            # taken a longer branch whose token is still on its way: any step that can
+            # still reach this one with a trigger waiting means the step is mid-wait.
+            in_transit = {step, target} | _upstream(predecessors, target)
+            if any(trigger_pending(n) for n in in_transit):
                 raise CheckpointIncompatible(_wiring_changed_message(step))
 
     async def _mark_completed(

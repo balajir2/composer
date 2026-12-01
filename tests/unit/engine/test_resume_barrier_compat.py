@@ -287,3 +287,34 @@ async def test_old_run_with_a_second_arrival_still_to_trigger_the_step_is_refuse
         _ed("m", "end"),
     ]
     _assert_failed_naming(await _paused_old_then_resume_new(monkeypatch, nodes, edges), "m")
+
+
+async def test_old_run_with_a_relay_lane_token_still_in_transit_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """p -> {a, b, u0}; a -> c (if): true -> x -> x2 -> M, false -> M; b -> M; u0 -> u1 -> ua.
+    Under the old wiring M (and end) already ran from b, c took `true` and x ran, and x2 is
+    still to run when the run pauses at ua. c finished, so the relay lane looks arrived, but its
+    token is still on its way: resuming would run x2 into a barrier that never fires, M having
+    run early. Refuse."""
+    nodes = [S, _ss("p"), _ss("a"), _n("c", "if-else", {"condition": "True"}), _ss("x")]
+    nodes += [_ss("x2"), _ss("b"), _ss("M"), END, _ss("u0"), _ss("u1"), _ua("ua")]
+    nodes += [_n("e2", "end"), _n("e3", "end")]
+    edges = [
+        _ed("s", "p"),
+        _ed("p", "a"),
+        _ed("p", "b"),
+        _ed("p", "u0"),
+        _ed("a", "c"),
+        _ed("c", "x", "true"),
+        _ed("x", "x2"),
+        _ed("x2", "M"),
+        _ed("c", "M", "false"),
+        _ed("b", "M"),
+        _ed("M", "end"),
+        _ed("u0", "u1"),
+        _ed("u1", "ua"),
+        _ed("ua", "e2", "approved"),
+        _ed("ua", "e3", "rejected"),
+    ]
+    _assert_failed_naming(await _paused_old_then_resume_new(monkeypatch, nodes, edges), "M")
