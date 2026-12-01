@@ -69,7 +69,7 @@ Editing a workflow while a run is paused at an approval is supported. Reordering
 
 ## Build with AI
 
-The chat panel on the canvas builds and edits the workflow from a description. Beyond placing and wiring nodes, it fills them in: agent, MCP and Jira instructions, decision prompts, Gamma prompts, which guardrail checks are on, and the model. After each build it re-checks its own work and fixes empty or inconsistent nodes automatically (up to two short extra rounds, stopping early if a round fixes nothing).
+The chat panel on the canvas builds and edits the workflow from a description. Beyond placing and wiring nodes, it fills them in: agent, MCP and Jira instructions, decision prompts, Gamma prompts, which guardrail checks are on, and the model. After each build it re-checks its own work and fixes empty or inconsistent nodes automatically (up to two short extra rounds, stopping early if a round fixes nothing). Use the arrow in the panel header to collapse it to a slim rail on the right edge when you need more room for the canvas, and click the rail to bring it back. Your conversation and any unsent message are kept, and Composer remembers the choice in your browser.
 
 Build with AI reads the workflow stored in the database and saves its changes back to that workflow. Before Composer sends any builder request—including plan approvals and other builder-card actions—it first saves canvas edits that are still unsaved, currently saving, or in an error state. This prevents a builder turn from using an older stored graph and restoring an edge or node you just changed on the canvas.
 

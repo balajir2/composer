@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Info, Send, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CheckCircle2, ChevronRight, Info, Send, Sparkles, Wand2 } from "lucide-react";
 import {
   listBuilderModels,
   sendBuilderMessage,
@@ -34,6 +34,44 @@ function saveModel(id: string) {
   } catch {
     // Remembering the choice is a convenience only.
   }
+}
+
+const COLLAPSED_STORAGE_KEY = "composer.builder.collapsed";
+
+// The collapsed choice lives in an external store (localStorage) so the first client render
+// agrees with the server (expanded) and no effect is needed to apply the saved value.
+const collapsedListeners = new Set<() => void>();
+// Used only when localStorage is unavailable, so the toggle still works for this page view.
+let collapsedFallback: boolean | null = null;
+
+function readCollapsed(): boolean {
+  try {
+    const v = window.localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    if (v !== null) return v === "1";
+  } catch {
+    // Fall through to the in-memory value.
+  }
+  return collapsedFallback ?? false;
+}
+
+function saveCollapsed(collapsed: boolean) {
+  try {
+    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0");
+    collapsedFallback = null;
+  } catch {
+    // Remembering the choice is a convenience only; keep it for this page view.
+    collapsedFallback = collapsed;
+  }
+  collapsedListeners.forEach((l) => l());
+}
+
+function subscribeCollapsed(listener: () => void) {
+  collapsedListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    collapsedListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
 }
 
 const SUGGESTIONS = [
@@ -80,8 +118,8 @@ function Bubble({ role, children }: { role: Msg["role"]; children: React.ReactNo
         className={cn(
           "max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm leading-relaxed shadow-sm",
           user
-            ? "rounded-br-sm bg-primary text-primary-foreground"
-            : "rounded-bl-sm border bg-muted text-foreground"
+            ? "rounded-br-sm bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white"
+            : "rounded-bl-sm border border-violet-200 bg-violet-50 text-violet-950 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-100"
         )}
       >
         {children}
@@ -139,6 +177,7 @@ export function BuilderPanel({
     currentUpdatedAt: string | null;
   } | null>(null);
   const [resolving, setResolving] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
 
   useEffect(() => {
     let cancelled = false;
@@ -258,7 +297,12 @@ export function BuilderPanel({
   }
 
   return (
-    <div className="flex h-full w-96 shrink-0 flex-col border-l bg-background">
+    <div
+      className={cn(
+        "flex h-full shrink-0 flex-col overflow-hidden border-l border-violet-200 bg-background transition-[width] duration-200 motion-reduce:transition-none dark:border-violet-900",
+        collapsed ? "w-12" : "w-96"
+      )}
+    >
       <WorkflowChangedDialog
         open={conflict !== null}
         currentUpdatedAt={conflict?.currentUpdatedAt ?? null}
@@ -266,145 +310,193 @@ export function BuilderPanel({
         onReload={() => void handleReload()}
         onOverwrite={handleOverwrite}
       />
-      <div className="flex items-center gap-2 border-b px-3 py-2.5">
-        <Sparkles className="h-4 w-4 text-primary" aria-hidden />
-        <span className="text-sm font-semibold">Build with AI</span>
-        {models && models.models.length > 1 ? (
-          <select
-            aria-label="Model"
-            className="ml-auto max-w-[11rem] truncate rounded-md border bg-background px-2 py-1 text-xs"
-            value={model ?? models.default}
-            disabled={busy}
-            onChange={(e) => {
-              setModel(e.target.value);
-              saveModel(e.target.value);
-            }}
-          >
-            {models.models.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          models && (
-            <span className="ml-auto max-w-[11rem] truncate text-xs text-muted-foreground">
-              {models.models[0]?.label}
-            </span>
-          )
-        )}
-      </div>
-      <div className="flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
-        {transcript.length === 0 && (
-          <div className="space-y-3 pt-2">
-            <p className="text-sm text-muted-foreground">
-              Describe what you want to automate and I&apos;ll draft the workflow on the canvas. I
-              propose a plan first, so nothing changes until you approve it.
-            </p>
-            <div className="space-y-2">
-              {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  data-testid="builder-suggestion"
-                  disabled={busy}
-                  onClick={() => send(s)}
-                  className="w-full rounded-xl border bg-card px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {transcript.map((m, i) => (
-          <div key={i} className="space-y-2">
-            {m.text && <Bubble role={m.role}>{m.text}</Bubble>}
-            {m.events.map((e, j) => {
-              const key = `${i}:${j}`;
-              return (
-                <div key={key}>
-                  {e.type === "plan" && (
-                    <PlanCard
-                      stages={e.stages}
-                      approved={resolved.has(key)}
-                      disabled={busy}
-                      onApprove={() => send("approve the plan", undefined, key)}
-                    />
-                  )}
-                  {e.type === "credential_request" && (
-                    <CredentialRequestCard kind={e.kind} detail={e.detail} />
-                  )}
-                  {e.type === "patch_proposal" && (
-                    <PatchDiffCard
-                      explanation={e.explanation}
-                      decided={resolved.has(key)}
-                      disabled={busy}
-                      onApprove={() => send("__APPROVE_PATCH__", undefined, key)}
-                      onReject={() => send("__REJECT_PATCH__", undefined, key)}
-                    />
-                  )}
-                  <Notice event={e} />
-                </div>
-              );
-            })}
-          </div>
-        ))}
-        {busy && (
-          <div className="flex justify-start" role="status" aria-label="Builder is working">
-            <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border bg-muted px-3 py-3">
-              {[0, 1, 2].map((d) => (
-                <span
-                  key={d}
-                  className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground"
-                  style={{ animationDelay: `${d * 150}ms` }}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
-      <div className="border-t p-3">
-        {executionId && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => send("Diagnose this failed run and suggest a fix.", executionId)}
-            className="border-destructive/40 bg-destructive/10 hover:bg-destructive/20 mb-2 w-full rounded-md border px-2 py-1 text-xs text-destructive disabled:opacity-50"
-          >
-            Ask about the failed run
-          </button>
-        )}
-        <div className="flex items-end gap-2">
-          <textarea
-            rows={2}
-            className="focus:ring-primary/40 min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 disabled:opacity-60"
-            value={input}
-            disabled={busy}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send(input);
-              }
-            }}
-            placeholder="Describe your workflow…"
+      {collapsed ? (
+        <button
+          type="button"
+          aria-label="Open AI assistant"
+          aria-expanded={false}
+          title="Open AI assistant"
+          onClick={() => saveCollapsed(false)}
+          className="relative flex h-full w-full flex-col items-center gap-3 bg-gradient-to-b from-violet-600 to-fuchsia-600 py-3 text-white hover:from-violet-500 hover:to-fuchsia-500 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+        >
+          <Sparkles
+            className={cn("h-5 w-5", busy && "animate-pulse motion-reduce:animate-none")}
+            aria-hidden
           />
-          <button
-            type="button"
-            aria-label="Send"
-            disabled={busy || !input.trim()}
-            onClick={() => send(input)}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground disabled:opacity-40"
-          >
-            <Send className="h-4 w-4" aria-hidden />
-          </button>
+          {executionId && (
+            <span
+              role="img"
+              aria-label="A run failed. Open the assistant to diagnose it."
+              className="absolute right-2 top-9 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-fuchsia-600"
+            />
+          )}
+          <span className="text-xs font-semibold tracking-wide [text-orientation:mixed] [writing-mode:vertical-rl]">
+            Build with AI
+          </span>
+        </button>
+      ) : (
+        <div className="flex h-full w-96 min-w-0 flex-col">
+          <div className="flex items-center gap-2 border-b bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-white">
+            <Sparkles
+              className={cn("h-4 w-4", busy && "animate-pulse motion-reduce:animate-none")}
+              aria-hidden
+            />
+            <span className="text-sm font-semibold">Build with AI</span>
+            {models && models.models.length > 1 ? (
+              <select
+                aria-label="Model"
+                className="ml-auto max-w-[9rem] truncate rounded-md border border-white/30 bg-white px-2 py-1 text-xs text-violet-950"
+                value={model ?? models.default}
+                disabled={busy}
+                onChange={(e) => {
+                  setModel(e.target.value);
+                  saveModel(e.target.value);
+                }}
+              >
+                {models.models.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              models && (
+                <span className="ml-auto max-w-[9rem] truncate text-xs text-white">
+                  {models.models[0]?.label}
+                </span>
+              )
+            )}
+            <button
+              type="button"
+              aria-label="Collapse AI assistant"
+              aria-expanded={true}
+              title="Collapse AI assistant"
+              onClick={() => saveCollapsed(true)}
+              className={cn(
+                "flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white",
+                !models && "ml-auto"
+              )}
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden />
+            </button>
+          </div>
+          <div className="flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
+            {transcript.length === 0 && (
+              <div className="space-y-3 pt-2">
+                <p className="text-sm text-muted-foreground">
+                  Describe what you want to automate and I&apos;ll draft the workflow on the canvas.
+                  I propose a plan first, so nothing changes until you approve it.
+                </p>
+                <div className="space-y-2">
+                  {SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      data-testid="builder-suggestion"
+                      disabled={busy}
+                      onClick={() => send(s)}
+                      className="flex w-full items-start gap-2 rounded-xl border border-violet-300 bg-card px-3 py-2 text-left text-sm hover:bg-gradient-to-r hover:from-violet-50 hover:to-fuchsia-50 disabled:opacity-50 dark:border-violet-700 dark:hover:from-violet-950/60 dark:hover:to-fuchsia-950/60"
+                    >
+                      <Wand2
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-300"
+                        aria-hidden
+                      />
+                      <span>{s}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {transcript.map((m, i) => (
+              <div key={i} className="space-y-2">
+                {m.text && <Bubble role={m.role}>{m.text}</Bubble>}
+                {m.events.map((e, j) => {
+                  const key = `${i}:${j}`;
+                  return (
+                    <div key={key}>
+                      {e.type === "plan" && (
+                        <PlanCard
+                          stages={e.stages}
+                          approved={resolved.has(key)}
+                          disabled={busy}
+                          onApprove={() => send("approve the plan", undefined, key)}
+                        />
+                      )}
+                      {e.type === "credential_request" && (
+                        <CredentialRequestCard kind={e.kind} detail={e.detail} />
+                      )}
+                      {e.type === "patch_proposal" && (
+                        <PatchDiffCard
+                          explanation={e.explanation}
+                          decided={resolved.has(key)}
+                          disabled={busy}
+                          onApprove={() => send("__APPROVE_PATCH__", undefined, key)}
+                          onReject={() => send("__REJECT_PATCH__", undefined, key)}
+                        />
+                      )}
+                      <Notice event={e} />
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            {busy && (
+              <div className="flex justify-start" role="status" aria-label="Builder is working">
+                <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border border-violet-200 bg-violet-50 px-3 py-3 dark:border-violet-800 dark:bg-violet-950/40">
+                  {[0, 1, 2].map((d) => (
+                    <span
+                      key={d}
+                      className="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-500 motion-reduce:animate-none dark:bg-violet-300"
+                      style={{ animationDelay: `${d * 150}ms` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+            <div ref={endRef} />
+          </div>
+          <div className="border-t p-3">
+            {executionId && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => send("Diagnose this failed run and suggest a fix.", executionId)}
+                className="border-destructive/40 bg-destructive/10 hover:bg-destructive/20 mb-2 w-full rounded-md border px-2 py-1 text-xs text-destructive disabled:opacity-50"
+              >
+                Ask about the failed run
+              </button>
+            )}
+            <div className="flex items-end gap-2">
+              <textarea
+                rows={2}
+                className="min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/50 disabled:opacity-60"
+                value={input}
+                disabled={busy}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    send(input);
+                  }
+                }}
+                placeholder="Describe your workflow…"
+              />
+              <button
+                type="button"
+                aria-label="Send"
+                disabled={busy || !input.trim()}
+                onClick={() => send(input)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-40"
+              >
+                <Send className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              Enter to send · Shift+Enter for a new line
+            </p>
+          </div>
         </div>
-        <p className="mt-1.5 text-[11px] text-muted-foreground">
-          Enter to send · Shift+Enter for a new line
-        </p>
-      </div>
+      )}
     </div>
   );
 }
