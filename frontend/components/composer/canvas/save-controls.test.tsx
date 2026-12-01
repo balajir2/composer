@@ -53,7 +53,8 @@ describe("SaveControls warnings", () => {
   });
 
   it("shows a loop warning without claiming the workflow can't run", () => {
-    const msg = 'Step "M" runs once per loop iteration of "Loop" (w), plus once after the loop ends.';
+    const msg =
+      'Step "M" runs once per loop iteration of "Loop" (w), plus once after the loop ends.';
     renderControls([{ code: "loop_repeats", nodeId: "M", branch: null, message: msg }]);
     const box = screen.getByTestId("save-warnings");
     expect(box).toHaveTextContent("1 problem");
