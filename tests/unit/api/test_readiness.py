@@ -14,7 +14,6 @@ from src.main import create_app
 @pytest.fixture
 def ready_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, AsyncMock, FastAPI]:
     monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("TELEMETRY_ENABLED", "true")
     app = create_app()
     app.state.db_engine = MagicMock()
     app.state.runtime_initialized = True
@@ -22,17 +21,13 @@ def ready_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, AsyncMock
     check = AsyncMock(return_value=DatabaseHealth(reachable=True, schema_current=True, error=None))
     monkeypatch.setattr("src.api.readiness.check_database", check)
     monkeypatch.setattr("src.api.readiness.alembic_head_revision", lambda: "head-rev")
-    monkeypatch.setattr(
-        "src.api.readiness.get_settings", lambda: app.state.telemetry_runtime.settings
-    )
     return TestClient(app), check, app
 
 
-def test_ready_returns_bounded_component_states_and_ignores_telemetry_degradation(
+def test_ready_returns_bounded_component_states(
     ready_client: tuple[TestClient, AsyncMock, FastAPI],
 ) -> None:
     client, check, app = ready_client
-    app.state.telemetry_runtime.settings.telemetry_enabled = True
 
     response = client.get("/ready")
 
@@ -44,7 +39,6 @@ def test_ready_returns_bounded_component_states_and_ignores_telemetry_degradatio
             "database": "ready",
             "schema": "current",
             "runtime": "ready",
-            "telemetry": "degraded",
         },
     }
     check.assert_awaited_once_with(

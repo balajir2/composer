@@ -1,14 +1,10 @@
 # Test doubles intentionally implement only the ASGI/runtime surface exercised here.
 # pyright: reportUnknownParameterType=false, reportMissingParameterType=false, reportArgumentType=false, reportPrivateUsage=false, reportAttributeAccessIssue=false
 import asyncio
-from typing import TYPE_CHECKING
 
 import pytest
 
 from src.telemetry.context import bind_context, current_correlation
-
-if TYPE_CHECKING:
-    from src.telemetry.runtime import TelemetryRuntime
 
 
 def test_context_nested_reset_and_rejects_unknown_fields() -> None:
@@ -48,7 +44,6 @@ async def test_context_isolated_across_tasks_and_cleaned_on_cancel() -> None:
 async def test_server_error_snapshot_does_not_leak_into_another_task() -> None:
     import json
     import logging
-    from types import SimpleNamespace
 
     from src.telemetry.context import CorrelationMiddleware
     from src.telemetry.logging import JSONFormatter
@@ -64,7 +59,7 @@ async def test_server_error_snapshot_does_not_leak_into_another_task() -> None:
     async def send(message):
         pass
 
-    middleware = CorrelationMiddleware(app, runtime=SimpleNamespace(tracer_provider=None))
+    middleware = CorrelationMiddleware(app)
 
     async def first_request():
         with pytest.raises(RuntimeError):
@@ -131,7 +126,6 @@ async def test_dead_snapshot_is_not_used_by_event_loop_callback() -> None:
 
 @pytest.mark.asyncio
 async def test_same_task_new_request_invalidates_old_exception_snapshot() -> None:
-    from types import SimpleNamespace
 
     from src.telemetry.context import CorrelationMiddleware, exception_correlation
 
@@ -150,18 +144,15 @@ async def test_same_task_new_request_invalidates_old_exception_snapshot() -> Non
     async def send(message):
         pass
 
-    runtime = SimpleNamespace(tracer_provider=None)
     scope = {"type": "http", "path": "/", "method": "GET", "headers": []}
     with pytest.raises(RuntimeError):
-        await CorrelationMiddleware(failing, runtime=runtime)(scope, receive, send)
-    await CorrelationMiddleware(later, runtime=runtime)(scope, receive, send)
+        await CorrelationMiddleware(failing)(scope, receive, send)
+    await CorrelationMiddleware(later)(scope, receive, send)
     assert observed == [None]
 
 
 @pytest.mark.asyncio
 async def test_nested_same_task_request_restores_outer_error_generation() -> None:
-    from types import SimpleNamespace
-    from typing import cast
 
     from starlette.types import Message, Receive, Scope, Send
 
@@ -174,7 +165,7 @@ async def test_nested_same_task_request_restores_outer_error_generation() -> Non
         inner_request_ids.append(scope["state"]["telemetry_request_id"])
 
     async def outer_app(scope: Scope, receive: Receive, send: Send) -> None:
-        await CorrelationMiddleware(inner_app, runtime=runtime)(
+        await CorrelationMiddleware(inner_app)(
             {"type": "http", "path": "/inner", "method": "GET", "headers": []},
             receive,
             send,
@@ -187,7 +178,6 @@ async def test_nested_same_task_request_restores_outer_error_generation() -> Non
     async def send(message: Message) -> None:
         pass
 
-    runtime = cast("TelemetryRuntime", SimpleNamespace(tracer_provider=None))
     outer_scope: Scope = {
         "type": "http",
         "path": "/outer",
@@ -195,7 +185,7 @@ async def test_nested_same_task_request_restores_outer_error_generation() -> Non
         "headers": [],
     }
     with pytest.raises(RuntimeError) as caught:
-        await CorrelationMiddleware(outer_app, runtime=runtime)(outer_scope, receive, send)
+        await CorrelationMiddleware(outer_app)(outer_scope, receive, send)
 
     snapshot = exception_correlation(caught.value)
     assert snapshot is not None

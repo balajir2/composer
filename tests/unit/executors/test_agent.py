@@ -1,61 +1,23 @@
 """Tests for the Agent executor — non-tool path, single provider mocked."""
 
 import asyncio
-from collections.abc import Iterator
-from typing import Any, cast
+from typing import Any
 
 import httpx
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from pydantic import BaseModel
 from pytest_httpx import HTTPXMock  # pyright: ignore[reportMissingImports]
 
 from src.engine.state import initial_state
 from src.engine.workflow import AgentNode
 from src.executors.agent import AgentExecutor, unwrap_message_content
-from src.telemetry.providers import configure_provider_metrics
 
 
 @pytest.fixture(autouse=True)
 def _disable_environment_langsmith_tracing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
-
-
-@pytest.fixture
-def provider_metric_reader() -> Iterator[InMemoryMetricReader]:
-    reader = InMemoryMetricReader()
-    provider = MeterProvider(metric_readers=[reader])
-    configure_provider_metrics(provider)
-    yield reader
-    configure_provider_metrics(None)
-    provider.shutdown()
-
-
-def _provider_request_series(reader: InMemoryMetricReader) -> dict[tuple[str, str, str], int]:
-    data = reader.get_metrics_data()
-    assert data is not None
-    request_metric = next(
-        metric
-        for resource_metrics in data.resource_metrics
-        for scope in resource_metrics.scope_metrics
-        for metric in scope.metrics
-        if metric.name == "composer.provider.request"
-    )
-    series: dict[tuple[str, str, str], int] = {}
-    for point in request_metric.data.data_points:
-        assert point.attributes is not None
-        attributes = cast("dict[str, str]", point.attributes)
-        series[
-            (
-                attributes["provider"],
-                attributes["operation"],
-                attributes["result"],
-            )
-        ] = cast("Any", point).value
-    return series
 
 
 def _install_model(monkeypatch: pytest.MonkeyPatch, model: Any) -> None:
@@ -109,27 +71,8 @@ async def test_agent_text_output_no_tools(monkeypatch: pytest.MonkeyPatch) -> No
     assert delta["node_results"]["a"]["output"] == "Hello!"
 
 
-async def test_agent_records_actual_llm_invocation(
+async def test_agent_json_output_invokes_model_twice_main_then_structured(
     monkeypatch: pytest.MonkeyPatch,
-    provider_metric_reader: InMemoryMetricReader,
-) -> None:
-    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
-    fake = FakeListChatModel(responses=["private answer"])
-    _install_model(monkeypatch, fake)
-
-    result = await AgentExecutor(_agent_node(model="openai/private-model-name")).arun(
-        initial_state("private prompt")
-    )
-
-    assert result["variables"]["lastOutput"] == "private answer"
-    assert _provider_request_series(provider_metric_reader) == {
-        ("openai", "invoke", "success"): 1,
-    }
-
-
-async def test_agent_records_main_and_structured_output_llm_invocations(
-    monkeypatch: pytest.MonkeyPatch,
-    provider_metric_reader: InMemoryMetricReader,
 ) -> None:
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
 
@@ -156,14 +99,10 @@ async def test_agent_records_main_and_structured_output_llm_invocations(
 
     assert result["variables"]["lastOutput"] == {"answer": 42}
     assert len(fake.calls) == 2
-    assert _provider_request_series(provider_metric_reader) == {
-        ("openai", "invoke", "success"): 2,
-    }
 
 
-async def test_agent_cancellation_keeps_identity_and_records_bounded_result(
+async def test_agent_cancellation_keeps_identity(
     monkeypatch: pytest.MonkeyPatch,
-    provider_metric_reader: InMemoryMetricReader,
 ) -> None:
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     cancellation = asyncio.CancelledError("private prompt and provider message")
@@ -180,14 +119,10 @@ async def test_agent_cancellation_keeps_identity_and_records_bounded_result(
         )
 
     assert raised.value is cancellation
-    assert _provider_request_series(provider_metric_reader) == {
-        ("anthropic", "invoke", "cancellation"): 1,
-    }
 
 
 async def test_agent_provider_error_keeps_exception_identity_and_redacts_message(
     monkeypatch: pytest.MonkeyPatch,
-    provider_metric_reader: InMemoryMetricReader,
 ) -> None:
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     request = httpx.Request("POST", "https://provider.example/private-path")
@@ -206,15 +141,11 @@ async def test_agent_provider_error_keeps_exception_identity_and_redacts_message
         )
 
     assert raised.value is failure
-    series = _provider_request_series(provider_metric_reader)
-    assert series == {("openai", "invoke", "provider_error"): 1}
-    assert "private response body" not in repr(series)
 
 
-async def test_agent_measures_standard_tool_once_without_recording_tool_data(
+async def test_agent_runs_standard_tool_and_returns_final_answer(
     monkeypatch: pytest.MonkeyPatch,
     httpx_mock: HTTPXMock,  # pyright: ignore[reportUnknownParameterType]
-    provider_metric_reader: InMemoryMetricReader,
 ) -> None:
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     monkeypatch.setenv("TAVILY_API_KEY", "test-key")
@@ -266,17 +197,11 @@ async def test_agent_measures_standard_tool_once_without_recording_tool_data(
     ).arun(initial_state("private prompt"))
 
     assert result["variables"]["lastOutput"] == "private final answer"
-    assert _provider_request_series(provider_metric_reader) == {
-        ("openai", "invoke", "success"): 2,
-        ("tavily", "tool", "success"): 1,
-    }
-    assert "private query" not in repr(_provider_request_series(provider_metric_reader))
 
 
-async def test_agent_skips_generic_metric_for_mcp_bound_tool(
+async def test_agent_runs_mcp_bound_tool(
     monkeypatch: pytest.MonkeyPatch,
     httpx_mock: HTTPXMock,  # pyright: ignore[reportUnknownParameterType]
-    provider_metric_reader: InMemoryMetricReader,
 ) -> None:
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     httpx_mock.add_response(
@@ -339,17 +264,10 @@ async def test_agent_skips_generic_metric_for_mcp_bound_tool(
     ).arun(initial_state("private prompt"))
 
     assert result["variables"]["lastOutput"] == "done"
-    assert _provider_request_series(provider_metric_reader) == {
-        ("openai", "invoke", "success"): 2,
-        ("other", "tool", "success"): 1,
-    }
 
 
-@pytest.mark.parametrize("telemetry_enabled", [True, False])
-async def test_agent_preserves_langsmith_config_with_telemetry_on_or_off(
+async def test_agent_preserves_langsmith_config(
     monkeypatch: pytest.MonkeyPatch,
-    provider_metric_reader: InMemoryMetricReader,
-    telemetry_enabled: bool,
 ) -> None:
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     from src.engine.context import LangSmithConfig
@@ -373,21 +291,12 @@ async def test_agent_preserves_langsmith_config_with_telemetry_on_or_off(
         return fake
 
     monkeypatch.setattr(providers, "build_chat_model", _build)
-    if not telemetry_enabled:
-        configure_provider_metrics(None)
-
     result = await AgentExecutor(_agent_node(model="openai/private-model")).arun(
         initial_state("private prompt")
     )
 
     assert result["variables"]["lastOutput"] == "answer"
     assert observed == [config]
-    if telemetry_enabled:
-        assert _provider_request_series(provider_metric_reader) == {
-            ("openai", "invoke", "success"): 1,
-        }
-    else:
-        assert provider_metric_reader.get_metrics_data() is None
 
 
 async def test_agent_renders_instructions_via_substitution(

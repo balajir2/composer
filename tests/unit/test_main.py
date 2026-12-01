@@ -1,7 +1,9 @@
 """Tests for create_app()'s mode-aware behavior (Phase 7a)."""
 
-# Tests use deliberately partial ASGI, span, and runtime doubles.
+# Tests use deliberately partial ASGI doubles.
 # pyright: reportUnknownParameterType=false, reportMissingParameterType=false, reportArgumentType=false, reportOptionalMemberAccess=false, reportOptionalSubscript=false, reportUnknownLambdaType=false, reportOperatorIssue=false
+
+from typing import Any
 
 import pytest
 
@@ -211,77 +213,33 @@ def test_http_correlation_ignores_untrusted_request_identity() -> None:
     assert current_correlation().request_id is None
 
 
-def test_tracing_propagation_status_and_health_exclusion() -> None:
+def test_request_id_header_is_set_on_every_response_and_unmatched_routes_still_404() -> None:
     from fastapi.testclient import TestClient
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-    from opentelemetry.trace import StatusCode
 
     from src.main import create_app
-    from src.telemetry.context import current_correlation
+    from src.telemetry.context import CorrelationContext, current_correlation
 
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider(shutdown_on_exit=False)
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
     app = create_app()
-    app.state.telemetry_runtime.tracer_provider = provider
 
-    @app.get("/trace-test")
-    async def trace_test() -> dict[str, str | None]:
-        c = current_correlation()
-        return {"trace_id": c.trace_id, "span_id": c.span_id, "request_id": c.request_id}
+    @app.get("/correlation-fields")
+    async def correlation_fields() -> dict[str, str | None]:
+        return {"request_id": current_correlation().request_id}
 
     client = TestClient(app)
-    trace_id = "0123456789abcdef0123456789abcdef"
     response = client.get(
-        "/trace-test",
-        headers={
-            "traceparent": f"00-{trace_id}-0123456789abcdef-01",
-            "tracestate": "vendor=opaque",
-        },
+        "/correlation-fields", headers={"traceparent": "00-" + "0" * 32 + "-" + "0" * 16 + "-01"}
     )
-    assert response.json()["trace_id"] == trace_id
     assert response.json()["request_id"] == response.headers["x-request-id"]
-    span = exporter.get_finished_spans()[-1]
-    assert span.attributes["request_id"] == response.headers["x-request-id"]
-    assert f"{span.parent.span_id:016x}" == "0123456789abcdef"
-    assert span.context.trace_state.get("vendor") == "opaque"
-    client.get("/trace-test", headers={"traceparent": "malformed"})
-    assert exporter.get_finished_spans()[-1].parent is None
-    before = len(exporter.get_finished_spans())
-    client.get("/health")
-    assert len(exporter.get_finished_spans()) == before
-    client.get("/missing")
-    assert exporter.get_finished_spans()[-1].status.status_code == StatusCode.UNSET
-    assert exporter.get_finished_spans()[-1].attributes["http.response.status_code"] == 404
-    provider.shutdown()
-
-
-def test_telemetry_end_failure_does_not_change_response() -> None:
-    from contextlib import contextmanager
-
-    from fastapi.testclient import TestClient
-
-    from src.main import create_app
-
-    class BrokenTracer:
-        @contextmanager
-        def start_as_current_span(self, *args: object, **kwargs: object):
-            yield None
-            raise RuntimeError("export failure")
-
-    class BrokenProvider:
-        def get_tracer(self, name: str) -> BrokenTracer:
-            return BrokenTracer()
-
-    app = create_app()
-    app.state.telemetry_runtime.tracer_provider = BrokenProvider()
-    assert TestClient(app).get("/missing").status_code == 404
+    # No span/trace identifiers exist any more: the correlation record carries only local IDs.
+    assert not hasattr(CorrelationContext(), "trace_id")
+    assert not hasattr(CorrelationContext(), "span_id")
+    missing = client.get("/missing")
+    assert missing.status_code == 404
+    assert len(missing.headers["x-request-id"]) == 32
 
 
 @pytest.mark.asyncio
-async def test_telemetry_wraps_both_database_lifecycles_even_on_failure(
+async def test_lifespan_wraps_both_database_lifecycles_even_on_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextlib import asynccontextmanager
@@ -289,15 +247,6 @@ async def test_telemetry_wraps_both_database_lifecycles_even_on_failure(
     import src.main as main
 
     events: list[str] = []
-
-    class Runtime:
-        def start(self, *args: object) -> None:
-            events.append("telemetry start")
-            raise RuntimeError("failure")
-
-        def shutdown(self) -> None:
-            events.append("telemetry stop")
-            raise RuntimeError("failure")
 
     @asynccontextmanager
     async def checkpointer(app: object):
@@ -330,7 +279,6 @@ async def test_telemetry_wraps_both_database_lifecycles_even_on_failure(
     monkeypatch.setattr(main, "stop_sweeper", stop)
     monkeypatch.setattr(main, "validate_production_config", lambda settings: None)
     app = main.create_app()
-    app.state.telemetry_runtime = Runtime()
 
     @asynccontextmanager
     async def session():
@@ -342,7 +290,6 @@ async def test_telemetry_wraps_both_database_lifecycles_even_on_failure(
         assert app.state.event_bus.sessionmaker is session
         assert app.state.rate_limiter.sessionmaker is session
     assert events == [
-        "telemetry start",
         "sql start",
         "checkpointer start",
         "sync",
@@ -351,7 +298,6 @@ async def test_telemetry_wraps_both_database_lifecycles_even_on_failure(
         "sweeper stop",
         "checkpointer stop",
         "sql stop",
-        "telemetry stop",
     ]
 
 
@@ -410,20 +356,12 @@ async def test_shutdown_closes_cloud_tasks_and_survives_its_failure(
     ]
 
 
-def test_error_response_records_error_status_without_exception_payload() -> None:
+def test_error_response_is_generic_and_carries_the_request_id() -> None:
     from fastapi.testclient import TestClient
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-    from opentelemetry.trace import StatusCode
 
     from src.main import create_app
 
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider(shutdown_on_exit=False)
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
     app = create_app()
-    app.state.telemetry_runtime.tracer_provider = provider
 
     @app.get("/failure-test")
     async def failure() -> None:
@@ -432,10 +370,7 @@ def test_error_response_records_error_status_without_exception_payload() -> None
     response = TestClient(app, raise_server_exceptions=False).get("/failure-test")
     assert response.status_code == 500
     assert len(response.headers["x-request-id"]) == 32
-    span = exporter.get_finished_spans()[-1]
-    assert span.status.status_code == StatusCode.ERROR
-    assert "private body contents" not in str(span.events)
-    provider.shutdown()
+    assert "private body contents" not in response.text
 
 
 @pytest.mark.asyncio
@@ -473,62 +408,17 @@ async def test_concurrent_http_requests_keep_distinct_context() -> None:
     assert current_correlation().request_id is None
 
 
-def test_span_uses_route_template_method_and_repeated_tracestate() -> None:
-    from fastapi.testclient import TestClient
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-
-    from src.main import create_app
-
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider(shutdown_on_exit=False)
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    app = create_app()
-    app.state.telemetry_runtime.tracer_provider = provider
-
-    @app.get("/items/{item_id}")
-    async def item(item_id: str) -> dict[str, str]:
-        return {"id": item_id}
-
-    client = TestClient(app)
-    response = client.get(
-        "/items/private123?secret=token",
-        headers=[
-            ("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"),
-            ("tracestate", "a=one"),
-            ("tracestate", "b=two"),
-        ],
-    )
-    assert response.status_code == 200
-    span = exporter.get_finished_spans()[-1]
-    assert span.name == "GET /items/{item_id}"
-    assert span.attributes["http.request.method"] == "GET"
-    assert span.attributes["http.route"] == "/items/{item_id}"
-    assert span.context.trace_state.get("a") == "one"
-    assert span.context.trace_state.get("b") == "two"
-    assert "private123" not in str(span.attributes) + span.name
-    assert "secret" not in str(span.attributes) + span.name
-    provider.shutdown()
-
-
 @pytest.mark.asyncio
-async def test_cancellation_does_not_invent_http_status() -> None:
+async def test_cancellation_propagates_unchanged_through_the_middleware() -> None:
     import asyncio
-    from types import SimpleNamespace
 
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from src.telemetry.context import CorrelationMiddleware, current_correlation
 
-    from src.telemetry.context import CorrelationMiddleware
-
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider(shutdown_on_exit=False)
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    cancelled = asyncio.CancelledError()
 
     async def app(scope, receive, send):
-        raise asyncio.CancelledError()
+        assert current_correlation().request_id == scope["state"]["telemetry_request_id"]
+        raise cancelled
 
     async def receive():
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -536,66 +426,46 @@ async def test_cancellation_does_not_invent_http_status() -> None:
     async def send(message):
         pass
 
-    middleware = CorrelationMiddleware(app, runtime=SimpleNamespace(tracer_provider=provider))
-    with pytest.raises(asyncio.CancelledError):
-        await middleware(
+    with pytest.raises(asyncio.CancelledError) as raised:
+        await CorrelationMiddleware(app)(
             {"type": "http", "path": "/cancel", "method": "GET", "headers": []}, receive, send
         )
-    span = exporter.get_finished_spans()[-1]
-    assert "http.response.status_code" not in span.attributes
-    provider.shutdown()
+    assert raised.value is cancelled
+    assert current_correlation().request_id is None
 
 
 @pytest.mark.asyncio
-async def test_cancellation_after_response_preserves_sent_status() -> None:
-    import asyncio
-    from types import SimpleNamespace
-
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-
+async def test_middleware_replaces_a_forged_response_request_id_header() -> None:
     from src.telemetry.context import CorrelationMiddleware
 
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider(shutdown_on_exit=False)
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    sent: list[dict[str, Any]] = []
 
     async def app(scope, receive, send):
-        await send({"type": "http.response.start", "status": 202, "headers": []})
-        raise asyncio.CancelledError()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 202,
+                "headers": [(b"x-request-id", b"forged")],
+            }
+        )
 
     async def receive():
         return {"type": "http.request", "body": b"", "more_body": False}
 
     async def send(message):
-        pass
+        sent.append(message)
 
-    middleware = CorrelationMiddleware(app, runtime=SimpleNamespace(tracer_provider=provider))
-    with pytest.raises(asyncio.CancelledError):
-        await middleware(
-            {"type": "http", "path": "/cancel", "method": "GET", "headers": []}, receive, send
-        )
-    span = exporter.get_finished_spans()[-1]
-    assert span.attributes["http.response.status_code"] == 202
-    assert span.attributes["error.type"] == "cancelled"
-    provider.shutdown()
+    scope: dict[str, Any] = {"type": "http", "path": "/ok", "method": "GET", "headers": []}
+    await CorrelationMiddleware(app)(scope, receive, send)
+    headers = [(k, v) for k, v in sent[0]["headers"] if k == b"x-request-id"]
+    assert headers == [(b"x-request-id", scope["state"]["telemetry_request_id"].encode())]
 
 
 @pytest.mark.asyncio
-async def test_failed_response_send_does_not_record_unsent_status() -> None:
+async def test_failed_response_send_propagates() -> None:
     import asyncio
-    from types import SimpleNamespace
-
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
     from src.telemetry.context import CorrelationMiddleware
-
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider(shutdown_on_exit=False)
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
 
     async def app(scope, receive, send):
         await send({"type": "http.response.start", "status": 201, "headers": []})
@@ -606,17 +476,14 @@ async def test_failed_response_send_does_not_record_unsent_status() -> None:
     async def send(message):
         raise asyncio.CancelledError()
 
-    middleware = CorrelationMiddleware(app, runtime=SimpleNamespace(tracer_provider=provider))
     with pytest.raises(asyncio.CancelledError):
-        await middleware(
+        await CorrelationMiddleware(app)(
             {"type": "http", "path": "/cancel", "method": "GET", "headers": []}, receive, send
         )
-    assert "http.response.status_code" not in exporter.get_finished_spans()[-1].attributes
-    provider.shutdown()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("signal", ["access", "error", "span"])
+@pytest.mark.parametrize("signal", ["access", "error"])
 async def test_uvicorn_h11_unhandled_error_keeps_request_correlation(signal, monkeypatch):
     import asyncio
     import io
@@ -626,26 +493,17 @@ async def test_uvicorn_h11_unhandled_error_keeps_request_correlation(signal, mon
     import httpx
     import uvicorn
     from fastapi import Request
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
     from src.main import create_app
     from src.telemetry.context import current_correlation
     from src.telemetry.logging import JSONFormatter
 
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider(shutdown_on_exit=False)
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
     app = create_app()
-    app.state.telemetry_runtime.tracer_provider = provider
 
-    traceparents = []
     client_hosts = []
 
     @app.get("/h11-failure/{item_id}")
     async def fail(item_id: str, request: Request) -> None:
-        traceparents.append(request.headers.get("traceparent"))
         client_hosts.append(request.client.host if request.client else None)
         raise RuntimeError("private body secret")
 
@@ -679,14 +537,12 @@ async def test_uvicorn_h11_unhandled_error_keeps_request_correlation(signal, mon
             response = await client.get(
                 "/h11-failure/private-id?token=secret",
                 headers={
-                    "traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
                     "x-request-id": "forged",
                     "x-forwarded-for": "9.9.9.9, 203.0.113.7",
                     "x-forwarded-proto": "https",
                 },
             )
             assert response.status_code == 500
-            assert traceparents == ["00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"]
             assert client_hosts == ["203.0.113.7"]
             from src.security.proxy_headers import TrustedProxyHeadersMiddleware
             from src.telemetry.context import CorrelationMiddleware
@@ -698,19 +554,9 @@ async def test_uvicorn_h11_unhandled_error_keeps_request_correlation(signal, mon
             later = await client.get("/h11-ok")
             assert later.json()["request_id"] == later.headers["x-request-id"] != request_id
         for _ in range(100):
-            if (
-                len(exporter.get_finished_spans()) >= 2
-                and '"logger": "uvicorn.error"' in stream.getvalue()
-            ):
+            if '"logger": "uvicorn.error"' in stream.getvalue():
                 break
             await asyncio.sleep(0.01)
-        spans = exporter.get_finished_spans()
-        failed = next(
-            span
-            for span in spans
-            if span.name == "GET /h11-failure/{item_id}"
-            or span.attributes.get("request_id") == request_id
-        )
         rows = [json.loads(line) for line in stream.getvalue().splitlines()]
         assert "private body" not in stream.getvalue() and "token=secret" not in stream.getvalue()
         healthy_log = next(
@@ -719,26 +565,20 @@ async def test_uvicorn_h11_unhandled_error_keeps_request_correlation(signal, mon
             if row["logger"] == "uvicorn.access" and row.get("status_code") == 200
         )
         assert healthy_log["request_id"] == later.headers["x-request-id"]
-        assert healthy_log["trace_id"] != "0123456789abcdef0123456789abcdef"
-        if signal == "span":
-            assert failed.attributes["http.response.status_code"] == 500
-        else:
-            selected = [
-                row
-                for row in rows
-                if row["logger"] == f"uvicorn.{signal}"
-                and (
-                    (signal == "error" and row.get("level") == "ERROR")
-                    or row.get("status_code") == 500
-                )
-            ]
-            assert len(selected) == 1
-            row = selected[0]
-            assert row["request_id"] == request_id
-            assert row["trace_id"] == "0123456789abcdef0123456789abcdef"
-            assert row["span_id"] == f"{failed.context.span_id:016x}"
+        assert "trace_id" not in healthy_log
+        selected = [
+            row
+            for row in rows
+            if row["logger"] == f"uvicorn.{signal}"
+            and (
+                (signal == "error" and row.get("level") == "ERROR") or row.get("status_code") == 500
+            )
+        ]
+        assert len(selected) == 1
+        row = selected[0]
+        assert row["request_id"] == request_id
+        assert "trace_id" not in row and "span_id" not in row
         assert current_correlation().request_id is None
     finally:
         server.should_exit = True
         await task
-        provider.shutdown()
