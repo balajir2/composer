@@ -413,3 +413,84 @@ describe("BuilderPanel optimistic locking", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy());
   });
 });
+
+describe("BuilderPanel collapse", () => {
+  beforeEach(() => {
+    sendBuilderMessage.mockReset();
+    listBuilderModels.mockReset();
+    listBuilderModels.mockResolvedValue({
+      default: "anthropic/sonnet",
+      models: [{ id: "anthropic/sonnet", label: "Sonnet" }],
+    });
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("starts expanded and collapses to a rail, hiding the body", () => {
+    render(<BuilderPanel workflowId="wf-1" onWorkflowUpdated={vi.fn()} />);
+    const collapse = screen.getByRole("button", { name: "Collapse AI assistant" });
+    expect(collapse.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(collapse);
+
+    expect(screen.queryByPlaceholderText("Describe your workflow…")).toBeNull();
+    const open = screen.getByRole("button", { name: "Open AI assistant" });
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps the transcript and the input draft across collapse and expand", async () => {
+    sendBuilderMessage.mockResolvedValueOnce(reply({ reply: "hello there" }));
+    render(<BuilderPanel workflowId="wf-1" onWorkflowUpdated={vi.fn()} />);
+    const input = screen.getByPlaceholderText("Describe your workflow…");
+    fireEvent.change(input, { target: { value: "first" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByText("hello there");
+    fireEvent.change(screen.getByPlaceholderText("Describe your workflow…"), {
+      target: { value: "draft text" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse AI assistant" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open AI assistant" }));
+
+    expect(screen.getByText("hello there")).toBeTruthy();
+    expect(
+      (screen.getByPlaceholderText("Describe your workflow…") as HTMLTextAreaElement).value
+    ).toBe("draft text");
+  });
+
+  it("remembers the choice in localStorage", () => {
+    const first = render(<BuilderPanel workflowId="wf-1" onWorkflowUpdated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse AI assistant" }));
+    expect(window.localStorage.getItem("composer.builder.collapsed")).toBe("1");
+    first.unmount();
+
+    render(<BuilderPanel workflowId="wf-1" onWorkflowUpdated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI assistant" }));
+    expect(window.localStorage.getItem("composer.builder.collapsed")).toBe("0");
+  });
+
+  it("still renders and toggles when localStorage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    render(<BuilderPanel workflowId="wf-1" onWorkflowUpdated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse AI assistant" }));
+    expect(screen.getByRole("button", { name: "Open AI assistant" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open AI assistant" }));
+    expect(screen.getByPlaceholderText("Describe your workflow…")).toBeTruthy();
+  });
+
+  it("flags a failed run on the collapsed rail without expanding", () => {
+    const { rerender } = render(<BuilderPanel workflowId="wf-1" onWorkflowUpdated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse AI assistant" }));
+    expect(screen.queryByLabelText(/run failed/i)).toBeNull();
+
+    rerender(<BuilderPanel workflowId="wf-1" onWorkflowUpdated={vi.fn()} executionId="exec-9" />);
+
+    expect(screen.getByLabelText(/run failed/i)).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Describe your workflow…")).toBeNull();
+  });
+});

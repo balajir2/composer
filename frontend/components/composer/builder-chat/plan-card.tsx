@@ -15,7 +15,7 @@ export function PlanCard({
   disabled?: boolean;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-3 shadow-sm">
+    <div className="rounded-xl border border-violet-200 bg-card p-3 shadow-sm dark:border-violet-800">
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         Proposed plan
       </p>

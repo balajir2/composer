@@ -8,7 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed — Build with AI panel is collapsible and has its own look
+
+- **Why:** the assistant was a permanent 24 rem column that crowded the canvas and looked like every other panel.
+- **What:** the panel collapses to a slim violet rail on the right edge and expands again with one click. The choice is remembered per browser (`composer.builder.collapsed`) and defaults to expanded. Collapsing keeps the conversation, your unsent draft and any request in flight, and the rail shows a dot when a run has failed. The panel also gets a violet-to-fuchsia colour scheme (header, message bubbles, suggestion chips, send button) with dark-mode variants, and the width animation respects reduced-motion settings. Frontend only; no API or schema change.
+
 
 ## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
 

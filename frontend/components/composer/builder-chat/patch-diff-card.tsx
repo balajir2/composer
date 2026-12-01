@@ -16,7 +16,7 @@ export function PatchDiffCard({
   disabled?: boolean;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-3 text-sm shadow-sm">
+    <div className="rounded-xl border border-violet-200 bg-card p-3 text-sm shadow-sm dark:border-violet-800">
       <p className="mb-2 font-medium">Suggested fix</p>
       <p className="mb-3 whitespace-pre-wrap text-muted-foreground">{explanation}</p>
       <div className="flex gap-2">
