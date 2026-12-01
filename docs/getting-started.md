@@ -163,8 +163,8 @@ uv run pytest -m "not integration"
 # Just the unit suite (~2 minutes)
 uv run pytest -m "not integration" -q
 
-# Frontend gates (what CI runs: format:check, type-check, test, build)
-cd frontend && npm run format:check && npm run type-check && npm test
+# Frontend gates (what CI runs: format:check, lint, type-check, test, build)
+cd frontend && npm run format:check && npm run lint && npm run type-check && npm test
 ```
 
 ## Where to next

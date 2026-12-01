@@ -270,8 +270,8 @@ uv run ruff format --check src tests && \
 uv run pyright src tests && \
 uv run pytest -m "not integration"
 
-# Frontend gates (CI runs format:check, type-check, test, build)
-cd frontend && npm run format:check && npm run type-check && npm test && npm run build
+# Frontend gates (CI runs format:check, lint, type-check, test, build)
+cd frontend && npm run format:check && npm run lint && npm run type-check && npm test && npm run build
 # Lint is a local check only (not in CI): npm run lint
 ```
 
