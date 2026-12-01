@@ -8,7 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed — database hygiene and test hardening (2026-12-01)
+
+- **Redundant index dropped (revision `0008_drop_workflow_id_idx`).** `workflow_executions_workflow_id_idx` is gone: 0007's `(workflow_id, started_at)` index leads with `workflow_id` and serves every workflow-scoped lookup, so the old one only added write amplification on a hot table. EXPLAIN on a seeded 50,000-row table with the old index dropped used the composite index (run list) or the idempotency unique index (counts, deletes). Production stays at 0007 until this deploys; the downgrade recreates the index.
+- **`test_legacy_tables_gone` allow-list is per line.** It used to exempt whole files; each allowed line is now listed with a count, so a new mention of a dropped table or the old saver in an allowed file fails.
+- **Two flaky integration tests investigated, not fixed.** Neither reproduced in isolation; the findings are in `docs/deferred-backlog.md` (entry stays open).
 
 ## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
 
