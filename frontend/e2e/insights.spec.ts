@@ -12,6 +12,7 @@ import { test, expect } from "@playwright/test";
 import { execSync } from "child_process";
 import path from "path";
 import { createTestUser, cleanupTestUsers } from "./fixtures/test-user";
+import { loginAs } from "./fixtures/login";
 
 test.afterEach(async () => {
   await cleanupTestUsers();
@@ -29,15 +30,6 @@ function promoteToAdmin(email: string): void {
       process.platform === "win32" ? "Scripts/python.exe" : "bin/python"
     );
   execSync(`"${pythonBin}" "${scriptPath}" "${email}"`, { stdio: "inherit" });
-}
-
-async function loginAs(page: import("@playwright/test").Page, email: string, password: string) {
-  await page.goto("/login");
-  await page.fill('input[type="email"]', email);
-  await page.fill('input[type="password"]', password);
-  await page.click('button[type="submit"]');
-  // Admins land on /admin, members on /runs.
-  await expect(page).toHaveURL(/\/(runs|admin)/, { timeout: 15_000 });
 }
 
 test("admin opens Insights and sees headline numbers and the range picker", async ({ page }) => {
