@@ -488,6 +488,7 @@ class _ExecutableGraph:
         }
         self._markers = _branch_markers(nodes, self.edges)
         self._forward_cache: dict[tuple[str, frozenset[str]], frozenset[str]] = {}
+        self._backward_cache: dict[str, frozenset[str]] = {}
         self.order = self._planning_order()
         self.rank = {node_id: i for i, node_id in enumerate(self.order)}
 
@@ -577,6 +578,20 @@ class _ExecutableGraph:
         self._forward_cache[key] = result
         return result
 
+    def backward(self, target: str) -> frozenset[str]:
+        """Steps from which `target` can be reached (excluding `target` unless on a loop)."""
+        cached = self._backward_cache.get(target)
+        if cached is None:
+            seen: set[str] = set()
+            stack = [e.source for e in self.incoming[target]]
+            while stack:
+                current = stack.pop()
+                if current not in seen:
+                    seen.add(current)
+                    stack.extend(e.source for e in self.incoming[current])
+            cached = self._backward_cache[target] = frozenset(seen)
+        return cached
+
     def edge_groups(
         self, fan_out: str, target: str, plans: dict[str, StepPlan]
     ) -> dict[_EdgeKey, frozenset[_Group]]:
@@ -596,16 +611,19 @@ class _ExecutableGraph:
         propagation only follows edges forward in `self.order`, so every step
         it passes through is planned already.
 
-        Fixpoint iteration, in planning order so an acyclic region settles in
-        one pass: every group on an edge originates either at a successor of
-        the fan-out (a singleton) or at one waiting step (the union it
-        merges), and the transfer functions are monotone, so each origin's
-        group only grows; with at most |successors| + |plans| origins of at
-        most |successors| members each, the passes needed are bounded by
-        their product. The pass cap below is that bound, a guard only.
+        One pass in planning order is therefore the whole computation: each
+        step's inputs come only from steps earlier in that order, already
+        settled, so it terminates and is exact. Only steps that can still
+        reach `target` matter, so the walk is limited to them.
         """
         avoid = frozenset({target, fan_out})
-        region = sorted(self.forward(fan_out, avoid) - avoid, key=self.rank.__getitem__)
+        upstream = self.backward(target)
+        # `target` itself is left out, so nothing flows through it; a step reached only
+        # through it gets no input here (its edges from `target` carry nothing).
+        region = sorted(
+            (self.forward(fan_out, frozenset({fan_out})) & upstream) - avoid,
+            key=self.rank.__getitem__,
+        )
         out: dict[str, frozenset[_Group]] = {}
 
         def on_edge(edge: WorkflowEdge) -> frozenset[_Group]:
@@ -615,21 +633,13 @@ class _ExecutableGraph:
                 return frozenset({frozenset({edge.target})})
             return out.get(edge.source, frozenset())
 
-        bound = (len(self.successors[fan_out]) + len(plans) + 1) * len(self.successors[fan_out])
-        for _ in range(bound + 2):
-            changed = False
-            for node_id in region:
-                arriving = {_key(e): on_edge(e) for e in self.incoming[node_id]}
-                plan = plans.get(node_id)
-                if plan is not None and plan.wait is not None:
-                    new = _wait_groups(plan.wait, arriving)
-                else:
-                    new = frozenset[_Group]().union(*arriving.values())
-                if new != out.get(node_id, frozenset()):
-                    out[node_id] = new
-                    changed = True
-            if not changed:
-                break
+        for node_id in region:
+            arriving = {_key(e): on_edge(e) for e in self.incoming[node_id]}
+            plan = plans.get(node_id)
+            if plan is not None and plan.wait is not None:
+                out[node_id] = _wait_groups(plan.wait, arriving)
+            else:
+                out[node_id] = frozenset[_Group]().union(*arriving.values())
         return {_key(e): on_edge(e) for e in self.incoming[target]}
 
 

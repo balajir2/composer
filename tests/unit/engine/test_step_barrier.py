@@ -542,33 +542,41 @@ def test_a_fan_out_inside_a_lane_with_its_own_end_is_not_an_escape() -> None:
     assert find_barrier_problems(wf) == []
 
 
-def test_grid_of_fan_outs_plans_quickly_without_false_warnings() -> None:
-    """Every step of an 8x8 grid fans out and is reached by two parallel paths: about the worst
-    shape the size cap allows (0.15 s locally, about 1.5 s under coverage tracing). The bound is a
-    generous regression guard, not a benchmark."""
+def _grid(rows: int, cols: int) -> Workflow:
+    """Every step fans out right and down and is reached by two parallel paths."""
+    nodes: list[dict[str, Any]] = [S]
+    edges = [_ed("s", "g0_0")]
+    for i in range(rows):
+        for j in range(cols):
+            nid = f"g{i}_{j}"
+            nodes.append(_n(nid, "end") if (i, j) == (rows - 1, cols - 1) else _ss(nid))
+            if i + 1 < rows:
+                edges.append(_ed(nid, f"g{i + 1}_{j}"))
+            if j + 1 < cols:
+                edges.append(_ed(nid, f"g{i}_{j + 1}"))
+    return _wf(nodes, edges)
+
+
+def test_grid_at_the_size_cap_plans_quickly_without_false_warnings() -> None:
+    """9x11 grid plus Start: 100 nodes / 179 edges, the size cap, with 80 waiting steps and
+    every step a fan-out -- about the worst shape the cap allows. About 0.2 s locally and
+    under 2 s with coverage tracing; the 8 s bound is a regression guard against the
+    quadratic-in-pairs blow-up (the first version took 1.4 s uninstrumented), not a
+    benchmark, so a slow CI runner does not flake."""
     import time
 
     from src.engine import graph_builder as gb
 
-    n = 8
-    nodes: list[dict[str, Any]] = [S]
-    edges = [_ed("s", "g0_0")]
-    for i in range(n):
-        for j in range(n):
-            nid = f"g{i}_{j}"
-            nodes.append(_n(nid, "end") if (i, j) == (n - 1, n - 1) else _ss(nid))
-            if i + 1 < n:
-                edges.append(_ed(nid, f"g{i + 1}_{j}"))
-            if j + 1 < n:
-                edges.append(_ed(nid, f"g{i}_{j + 1}"))
-    wf = _wf(nodes, edges)
+    rows, cols = 9, 11
+    wf = _grid(rows, cols)
+    assert (len(wf.nodes), len(wf.edges)) == (100, 179)
     gb._ANALYSIS_CACHE.clear()  # pyright: ignore[reportPrivateUsage]
     started = time.perf_counter()
     assert collect_workflow_violations(wf) == []
     assert find_barrier_problems(wf) == []
-    assert time.perf_counter() - started < 5.0
+    assert time.perf_counter() - started < 8.0
     plans = gb._analyze_workflow(wf).plans  # pyright: ignore[reportPrivateUsage]
-    assert len(plans) == (n - 1) ** 2
+    assert len(plans) == (rows - 1) * (cols - 1)
     assert all(isinstance(p.wait, AllOf) for p in plans.values())
 
 
