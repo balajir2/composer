@@ -59,6 +59,7 @@ def test_upgrade_is_idempotent_when_the_index_is_already_gone() -> None:
     try:
         _alembic("downgrade", PREV)
         with _conn() as conn:
+            conn.execute("SET lock_timeout = '10s'")
             conn.execute(f"DROP INDEX {DROPPED}")
         _alembic("upgrade", THIS)
         with _conn() as conn:
