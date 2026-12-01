@@ -11,7 +11,12 @@ touches:
   Joins);
 - any shape still refused (a step whose parallel and alternative inputs cannot
   be waited for);
-- any workflow that was runnable before and is refused now.
+- any workflow that was runnable before and is refused now;
+- how many of its runs are paused at an approval (``waiting_approval``) or in
+  flight (``queued``/``running``): the resume check for runs paused before the
+  deploy (ADR-0040) only concerns those.
+
+Workflows that do not parse are listed separately, not counted as affected.
 
 Read only: the session runs in a ``SET TRANSACTION READ ONLY`` transaction that
 is rolled back, and nothing is written.
@@ -55,6 +60,8 @@ class WorkflowReport:
     runnable_before: bool = False
     runnable_now: bool = False
     refusal_now: str | None = None
+    paused_runs: int = 0  # waiting_approval: resumed on the new wiring after the deploy
+    in_flight_runs: int = 0  # queued or running at the time of the report
 
     @property
     def newly_refused(self) -> bool:
@@ -66,9 +73,10 @@ class WorkflowReport:
 
     @property
     def changed(self) -> bool:
+        if self.unparseable:
+            return False  # listed separately
         return bool(
-            self.unparseable
-            or self.new_waiting_steps
+            self.new_waiting_steps
             or self.lane_escape_warnings
             or self.still_refused
             or self.newly_refused
@@ -103,10 +111,18 @@ def _runnable_before(workflow: Workflow) -> bool:
 
 
 def report_workflow(
-    workflow_id: str, name: str, nodes: list[Any], edges: list[Any]
+    workflow_id: str,
+    name: str,
+    nodes: list[Any],
+    edges: list[Any],
+    *,
+    paused_runs: int = 0,
+    in_flight_runs: int = 0,
 ) -> WorkflowReport:
     """The ADR-0040 report for one stored workflow (pure: no database)."""
-    report = WorkflowReport(workflow_id, name)
+    report = WorkflowReport(
+        workflow_id, name, paused_runs=paused_runs, in_flight_runs=in_flight_runs
+    )
     try:
         workflow = Workflow.model_validate({"name": name, "nodes": nodes, "edges": edges})
     except ValueError as exc:
@@ -144,14 +160,13 @@ def report_workflow(
 
 
 def format_report(reports: list[WorkflowReport]) -> str:
-    """Human-readable text: one block per workflow the change touches, then totals."""
+    """Human-readable text: one block per workflow the change touches, unparseable workflows
+    separately, then totals."""
     lines: list[str] = []
     touched = [r for r in reports if r.changed]
+    broken = [r for r in reports if r.unparseable]
     for r in touched:
         lines.append(f"== {r.name} ({r.workflow_id})")
-        if r.unparseable:
-            lines.append(f"   does not parse: {r.unparseable}")
-            continue
         for step in r.new_waiting_steps:
             lines.append(f"   now waits for its parallel paths: {step}")
         for step in r.joins_already_waiting:
@@ -164,14 +179,25 @@ def format_report(reports: list[WorkflowReport]) -> str:
             lines.append(f"   RUNNABLE BEFORE, REFUSED NOW: {r.refusal_now}")
         if r.newly_runnable:
             lines.append("   refused before, runnable now")
+        if r.paused_runs or r.in_flight_runs:
+            lines.append(
+                f"   runs: {r.paused_runs} paused at an approval, {r.in_flight_runs} in flight"
+            )
+    if broken:
+        lines.append("")
+        lines.append("Workflows that do not parse (not analysed):")
+        lines.extend(f"   {r.name} ({r.workflow_id}): {r.unparseable}" for r in broken)
     lines.append("")
     lines.append(
         f"{len(reports)} workflows read; {len(touched)} affected; "
+        f"{len(broken)} do not parse; "
         f"{sum(len(r.new_waiting_steps) for r in reports)} steps now wait; "
         f"{sum(len(r.lane_escape_warnings) for r in reports)} lane-escape warnings; "
         f"{sum(1 for r in reports if r.still_refused)} with a refused step; "
         f"{sum(1 for r in reports if r.newly_refused)} runnable before and refused now; "
-        f"{sum(1 for r in reports if r.newly_runnable)} refused before and runnable now."
+        f"{sum(1 for r in reports if r.newly_runnable)} refused before and runnable now; "
+        f"{sum(r.paused_runs for r in touched)} paused and "
+        f"{sum(r.in_flight_runs for r in touched)} in-flight runs on affected workflows."
     )
     return "\n".join(lines)
 
@@ -185,8 +211,32 @@ async def _load_reports() -> list[WorkflowReport]:
         rows = (
             await session.execute(text("SELECT id, name, nodes, edges FROM workflows ORDER BY id"))
         ).all()
+        runs = (
+            await session.execute(
+                text(
+                    "SELECT workflow_id, status, count(*) AS n FROM workflow_executions "
+                    "WHERE status IN ('waiting_approval', 'queued', 'running') "
+                    "GROUP BY workflow_id, status"
+                )
+            )
+        ).all()
         await session.rollback()
-    return [report_workflow(str(r.id), str(r.name), r.nodes or [], r.edges or []) for r in rows]
+    paused: dict[str, int] = {}
+    in_flight: dict[str, int] = {}
+    for run in runs:
+        bucket = paused if run.status == "waiting_approval" else in_flight
+        bucket[str(run.workflow_id)] = bucket.get(str(run.workflow_id), 0) + int(run.n)
+    return [
+        report_workflow(
+            str(r.id),
+            str(r.name),
+            r.nodes or [],
+            r.edges or [],
+            paused_runs=paused.get(str(r.id), 0),
+            in_flight_runs=in_flight.get(str(r.id), 0),
+        )
+        for r in rows
+    ]
 
 
 async def main() -> None:

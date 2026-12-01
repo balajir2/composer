@@ -158,3 +158,33 @@ def test_unparseable_workflow_is_reported() -> None:
     report = report_workflow("w7", "Broken", [{"id": "x", "type": "no-such-type"}], [])
     assert report.unparseable
     assert "does not parse" in format_report([report])
+
+
+def test_unparseable_workflow_is_listed_separately_not_as_affected() -> None:
+    report = report_workflow("w8", "Broken", [{"id": "x", "type": "no-such-type"}], [])
+    assert not report.changed
+    text = format_report([report])
+    assert "== Broken" not in text
+    assert "Workflows that do not parse (not analysed):" in text
+    assert "0 affected; 1 do not parse;" in text.splitlines()[-1]
+
+
+def test_paused_and_in_flight_runs_are_shown_for_an_affected_workflow() -> None:
+    report = report_workflow(
+        "w9",
+        "Plain",
+        [S, _ss("p"), _ss("a"), _ss("b"), _ss("m"), END],
+        [
+            _ed("s", "p"),
+            _ed("p", "a"),
+            _ed("p", "b"),
+            _ed("a", "m"),
+            _ed("b", "m"),
+            _ed("m", "end"),
+        ],
+        paused_runs=2,
+        in_flight_runs=1,
+    )
+    text = format_report([report])
+    assert "   runs: 2 paused at an approval, 1 in flight" in text
+    assert "2 paused and 1 in-flight runs on affected workflows." in text
