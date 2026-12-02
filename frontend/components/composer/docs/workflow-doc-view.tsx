@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { TriangleAlertIcon } from "lucide-react";
 import { ComposerApiError } from "@/lib/api/client";
-import { getWorkflowDoc } from "@/lib/api/documents";
+import { getWorkflowDoc, type WorkflowDoc } from "@/lib/api/documents";
 import { formatDateDisplay, parseISODate } from "@/lib/date-format";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { NODE_VISUALS } from "@/components/composer/canvas/node-visuals";
+import { blocksRun, type WorkflowWarning } from "@/lib/workflow-warnings";
 import { cn } from "@/lib/utils";
 import { DocsNotFound } from "./docs-not-found";
 import { DocsShell } from "./docs-shell";
@@ -33,6 +34,40 @@ const CRUMBS = [
   { label: "Flow definitions", href: "/docs/flows/steps" },
   { label: "Workflows", href: "/docs/flows/workflows" },
 ];
+
+const TONE = {
+  blocking:
+    "border-destructive/40 bg-destructive/10 text-destructive dark:border-destructive/50 dark:bg-destructive/20",
+  advice:
+    "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100",
+} as const;
+
+function WarningGroup({
+  title,
+  items,
+  tone,
+}: {
+  title: string;
+  items: WorkflowDoc["warnings"];
+  tone: keyof typeof TONE;
+}) {
+  return (
+    <>
+      <h3>{title}</h3>
+      <ul className="not-prose flex list-none flex-col gap-2 p-0">
+        {items.map((x, k) => (
+          <li
+            key={`${x.code}-${x.nodeId}-${k}`}
+            className={cn("flex items-start gap-2 rounded-lg border p-3 text-sm", TONE[tone])}
+          >
+            <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span>{x.message}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 export function WorkflowDocView({ id }: { id: string }) {
   const { data: session } = useSession();
@@ -78,6 +113,9 @@ export function WorkflowDocView({ id }: { id: string }) {
   // The session carries the Composer user id (NextAuth `sub`), the same id as `ownerId`.
   const canEdit = s?.role === "admin" || (!!userId && !!w.ownerId && userId === w.ownerId);
   const updated = w.updatedAt ? parseISODate(w.updatedAt.slice(0, 10)) : undefined;
+  const blocking = w.warnings.filter((x) => blocksRun(x as WorkflowWarning));
+  const advisory = w.warnings.filter((x) => !blocksRun(x as WorkflowWarning));
+  const blocked = blocking.length > 0;
   const labelOf = new Map(w.steps.map((st) => [st.id, st.label]));
   const toc = [
     { level: 2, text: "Overview", id: "overview" },
@@ -103,10 +141,17 @@ export function WorkflowDocView({ id }: { id: string }) {
               Open in Designer
             </Link>
           )}
-          <Link href={`/runs/${w.id}`} className={cn(buttonVariants({ size: "sm" }))}>
-            Run
-          </Link>
+          {blocked ? (
+            <Button size="sm" aria-disabled="true" tabIndex={-1} className="opacity-50">
+              Run
+            </Button>
+          ) : (
+            <Link href={`/runs/${w.id}`} className={cn(buttonVariants({ size: "sm" }))}>
+              Run
+            </Link>
+          )}
         </span>
+        {blocked && <span className="w-full text-right">Fix the issues below before running</span>}
       </div>
 
       <h2 id="overview">Overview</h2>
@@ -190,17 +235,10 @@ export function WorkflowDocView({ id }: { id: string }) {
       {w.warnings.length > 0 && (
         <>
           <h2 id="warnings">Warnings</h2>
-          <ul className="not-prose flex list-none flex-col gap-2 p-0">
-            {w.warnings.map((x, k) => (
-              <li
-                key={`${x.code}-${x.nodeId}-${k}`}
-                className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
-              >
-                <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>{x.message}</span>
-              </li>
-            ))}
-          </ul>
+          {blocking.length > 0 && (
+            <WarningGroup title="Can't run yet" items={blocking} tone="blocking" />
+          )}
+          {advisory.length > 0 && <WarningGroup title="Advice" items={advisory} tone="advice" />}
         </>
       )}
 

@@ -89,7 +89,7 @@ const DOC = {
   ],
   warnings: [
     {
-      code: "missing-branch",
+      code: "missing_branch",
       nodeId: "i",
       branch: "false",
       message: "Branch 'false' leads nowhere.",
@@ -122,6 +122,7 @@ describe("WorkflowDocView", () => {
   });
 
   it("hides Open in Designer from a non-owner member but offers Run", async () => {
+    api.getWorkflowDoc.mockResolvedValue({ ...DOC, warnings: [] });
     renderView();
     await screen.findByRole("heading", { level: 1, name: "Onboarding" });
     expect(screen.queryByRole("link", { name: "Open in Designer" })).not.toBeInTheDocument();
@@ -241,5 +242,54 @@ describe("WorkflowDocView", () => {
     expect(screen.getByText(`br ${IMG} → End`)).toBeInTheDocument();
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("script")).toBeNull();
+  });
+
+  const MIXED = [
+    { code: "missing_branch", nodeId: "i", branch: "false", message: "False leads nowhere." },
+    { code: "join_mixed_inputs", nodeId: "e", branch: null, message: "Join mixes inputs." },
+    { code: "loop_repeats", nodeId: "e", branch: null, message: "Runs once per loop." },
+    { code: "unknown_variable", nodeId: "e", branch: null, message: "Unknown variable x." },
+  ];
+
+  it("groups blocking warnings under Can't run yet and advisory ones under Advice", async () => {
+    api.getWorkflowDoc.mockResolvedValue({ ...DOC, warnings: MIXED });
+    renderView();
+    const blocking = (await screen.findByRole("heading", { name: "Can't run yet" }))
+      .nextElementSibling as HTMLElement;
+    expect(
+      within(blocking)
+        .getAllByRole("listitem")
+        .map((l) => l.textContent)
+    ).toEqual(["False leads nowhere.", "Join mixes inputs."]);
+    const advice = screen.getByRole("heading", { name: "Advice" })
+      .nextElementSibling as HTMLElement;
+    expect(
+      within(advice)
+        .getAllByRole("listitem")
+        .map((l) => l.textContent)
+    ).toEqual(["Runs once per loop.", "Unknown variable x."]);
+  });
+
+  it("omits the group that has no warnings", async () => {
+    api.getWorkflowDoc.mockResolvedValue({ ...DOC, warnings: [MIXED[2]] });
+    renderView();
+    await screen.findByRole("heading", { name: "Advice" });
+    expect(screen.queryByRole("heading", { name: "Can't run yet" })).not.toBeInTheDocument();
+  });
+
+  it("disables Run, with an explanation, while a blocking warning exists", async () => {
+    api.getWorkflowDoc.mockResolvedValue({ ...DOC, warnings: MIXED });
+    renderView();
+    const run = await screen.findByRole("button", { name: "Run" });
+    expect(run).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("link", { name: "Run" })).not.toBeInTheDocument();
+    expect(screen.getByText("Fix the issues below before running")).toBeInTheDocument();
+  });
+
+  it("keeps Run enabled when warnings are only advisory", async () => {
+    api.getWorkflowDoc.mockResolvedValue({ ...DOC, warnings: [MIXED[2], MIXED[3]] });
+    renderView();
+    expect(await screen.findByRole("link", { name: "Run" })).toHaveAttribute("href", "/runs/w1");
+    expect(screen.queryByText("Fix the issues below before running")).not.toBeInTheDocument();
   });
 });
