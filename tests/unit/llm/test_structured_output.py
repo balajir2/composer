@@ -122,9 +122,9 @@ def _bound_kwargs(structured: object) -> dict[str, object]:
 
 
 def _structured_for(monkeypatch: pytest.MonkeyPatch, model: str) -> object:
-    from src.llm.structured_output import _structured_model
+    from src.llm.structured_output import build_structured_model
 
-    return _structured_model(_anthropic(monkeypatch, model), _Verdict)
+    return build_structured_model(_anthropic(monkeypatch, model), _Verdict)
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"])
@@ -146,10 +146,10 @@ def test_claude_4_5_keeps_forced_tool_choice(monkeypatch: pytest.MonkeyPatch, mo
 
 
 def test_claude_5_payload_carries_output_format(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.llm.structured_output import _structured_model
+    from src.llm.structured_output import build_structured_model
 
     model = _anthropic(monkeypatch, "claude-sonnet-5-5")
-    kwargs = _bound_kwargs(_structured_model(model, _Verdict))
+    kwargs = _bound_kwargs(build_structured_model(model, _Verdict))
     payload = model._get_request_payload([HumanMessage("hi")], **kwargs)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
     fmt = payload["output_config"]["format"]
     assert fmt["type"] == "json_schema"
@@ -158,21 +158,21 @@ def test_claude_5_payload_carries_output_format(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_claude_4_5_payload_carries_tool_choice(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.llm.structured_output import _structured_model
+    from src.llm.structured_output import build_structured_model
 
     model = _anthropic(monkeypatch, "claude-haiku-4-5-20251001")
-    kwargs = _bound_kwargs(_structured_model(model, _Verdict))
+    kwargs = _bound_kwargs(build_structured_model(model, _Verdict))
     payload = model._get_request_payload([HumanMessage("hi")], **kwargs)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
     assert payload["tool_choice"]["type"] == "tool"
     assert "output_config" not in payload
 
 
 def test_non_anthropic_models_use_the_default_method() -> None:
-    from src.llm.structured_output import _structured_model
+    from src.llm.structured_output import build_structured_model
 
     fake = MagicMock(spec=BaseChatModel)
     fake.with_structured_output = MagicMock(return_value="x")
-    assert _structured_model(fake, _Verdict) == "x"
+    assert build_structured_model(fake, _Verdict) == "x"
     fake.with_structured_output.assert_called_once_with(_Verdict)
 
 
@@ -184,18 +184,20 @@ def test_anthropic_choice_literal_schema_converts_for_json_schema(
 
     from pydantic import create_model
 
-    from src.llm.structured_output import _structured_model
+    from src.llm.structured_output import build_structured_model
 
     opt: object = Literal["a", "b"]
     schema = create_model("ChoiceDecision", option=(opt, ...), confidence=(float, ...))
-    kwargs = _bound_kwargs(_structured_model(_anthropic(monkeypatch, "claude-sonnet-5-5"), schema))
+    kwargs = _bound_kwargs(
+        build_structured_model(_anthropic(monkeypatch, "claude-sonnet-5-5"), schema)
+    )
     assert kwargs["output_config"]["format"]["schema"]["properties"]["option"]  # pyright: ignore[reportIndexIssue]
 
 
 def test_selection_sees_through_with_config_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
     """build_chat_model wraps the model in a RunnableBinding when tracing is on."""
-    from src.llm.structured_output import _anthropic_model_name
+    from src.llm.structured_output import anthropic_model_name
 
     wrapped = _anthropic(monkeypatch, "claude-sonnet-5-5").with_config({"tags": ["composer"]})
-    assert _anthropic_model_name(wrapped) == "claude-sonnet-5-5"
-    assert _anthropic_model_name(MagicMock(spec=BaseChatModel)) is None
+    assert anthropic_model_name(wrapped) == "claude-sonnet-5-5"
+    assert anthropic_model_name(MagicMock(spec=BaseChatModel)) is None
