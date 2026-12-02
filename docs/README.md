@@ -67,7 +67,7 @@ Signed-in users read these docs inside Composer (**Documents** in the navigation
 1. Write the Markdown file under `docs/` (relative links to other listed pages are rewritten to in-app links; images referenced from a page are served too).
 2. Add a page entry to `manifest.json`.
 3. Re-include the file in the `docs/*` allow-list in the repository's `.dockerignore` (`!docs/<file>`), and any image it references. The backend image copies only what the manifest lists.
-4. Run `uv run pytest tests/unit/documents` and `python scripts/check_doc_links.py`.
+4. Run `uv run pytest tests/unit/documents` and `python scripts/check_doc_links.py`. The link check is a script you run yourself; no CI workflow runs it, while the unit tests do run in CI.
 
 The tests enforce both halves: `tests/unit/documents/test_manifest.py` (valid slugs, no duplicates, every file exists and stays under `docs/`), `test_dockerignore.py` (every listed page and referenced asset ships in the image and unlisted docs do not), `test_docs_secret_scan.py` (no secret-shaped strings in any listed page) and `test_links.py`. The "last updated" date on each page is written at build time by `scripts/record_doc_dates.py` into `docs/.dates.json`.
 
