@@ -29,6 +29,22 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **Also:** minor and patch updates (lucide-react 1.86, @axe-core/playwright 4.14.1, postcss 8.5.34, shadcn 4.23.1).
 - **Docs:** Next.js 16, Node 24 and Tailwind 4 in the READMEs, getting-started, architecture, operations and Vercel setup pages.
 
+## Live in production — `main` at `41a4d67` (deployed 2026-12-02)
+
+Everything below this heading is running in production. Recent deploys:
+
+| PR | Merge commit | Deployed | What it carried |
+|---|---|---|---|
+| #68 | `41a4d67` | 2026-12-02 | Every step reached by parallel paths waits for all of them (ADR-0040), in-app Documents (ADR-0041), OpenTelemetry export removed (ADR-0039), ESLint in CI, collapsible AI panel, revision `0008_drop_workflow_id_idx`, frontend OpenSSL 3.5.10 |
+| #59 | `455b9d6` | 2026-11-30 | In-app Insights (revision `0007_llm_usage`, ADR-0038), documentation audit and configuration reference, AI Builder `transform` description fix, Composer logo |
+| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
+| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
+| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
+| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
+| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
+
+Production database schema: Alembic head `0008_drop_workflow_id_idx`.
+
 ### Added — in-app Documents (2026-12-02)
 
 - **Why:** the guides, runbooks and API reference were only readable in the repository, and nothing in the app explained what a step does or what a workflow is made of.
@@ -49,7 +65,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **Why:** the assistant was a permanent 24 rem column that crowded the canvas and looked like every other panel.
 - **What:** the panel collapses to a slim violet rail on the right edge and expands again with one click. The choice is remembered per browser (`composer.builder.collapsed`) and defaults to expanded. Collapsing keeps the conversation, your unsent draft and any request in flight, and the rail shows a dot when a run has failed. The panel also gets a violet-to-fuchsia colour scheme (header, message bubbles, suggestion chips, send button) with dark-mode variants, and the width animation respects reduced-motion settings. Frontend only; no API or schema change.
 
-
 ### Removed — the OpenTelemetry export (2026-11-30)
 
 - **Why:** the export was switched off in production, emitted only six metrics and one span, and in-app Insights (ADR-0038) now covers the product need from Postgres. Removing it means fewer dependencies, less attack surface and no collector cost. Decision and consequences: ADR-0039.
@@ -65,7 +80,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **`test_legacy_tables_gone` allow-list is per line.** It used to exempt whole files; each allowed line is now listed with a count, so a new mention of a dropped table or the old saver in an allowed file fails.
 - **Two flaky integration tests investigated, not fixed.** Neither reproduced in isolation; the findings are in `docs/deferred-backlog.md` (entry stays open).
 
-
 ### Changed — every step reached by parallel paths waits for all of them (2026-12-01)
 
 - **Why:** only a Join waited for parallel paths. Any other step that two parallel paths both reached ran once per arrival, and so did everything after it; the stopgap was a set of refusals (`join_collision`, and an End reachable by parallel paths).
@@ -78,21 +92,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **Pre-deploy report:** `python -m scripts.report_step_barriers` (read-only, needs `DATABASE_URL`) lists per workflow which steps now wait, lane-escape warnings, steps still refused, and "RUNNABLE BEFORE, REFUSED NOW" cases, against a frozen copy of the earlier rules (`scripts/_pre_adr0040_rules.py`). Run it against production before deploying.
 - **AI Builder:** the `join` catalog purpose now says a Join is an explicit merge point and that any step reached by parallel paths also waits; the orchestration prompt no longer requires one incoming edge on an End or a Join before it.
 - **Docs:** ADR-0040, designer guide, architecture, API reference, product capabilities, overview, incident response and production deployment runbooks; the backlog item "Non-Join steps reached by two parallel paths still run twice" is resolved.
-
-## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
-
-Everything below this heading is running in production. Recent deploys:
-
-| PR | Merge commit | Deployed | What it carried |
-|---|---|---|---|
-| #59 | `455b9d6` | 2026-11-30 | In-app Insights (revision `0007_llm_usage`, ADR-0038), documentation audit and configuration reference, AI Builder `transform` description fix, Composer logo |
-| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
-| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
-| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
-| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
-| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
-
-Production database schema: Alembic head `0007_llm_usage`.
 
 ### Added — in-app Insights (2026-11-29)
 

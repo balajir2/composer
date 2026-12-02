@@ -1105,7 +1105,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0039: Remove the OpenTelemetry export
 
-**Date.** 2026-11-30. **Status.** Accepted.
+**Date.** 2026-11-30. **Status.** Accepted; live in production since PR #68 (merged `41a4d67`, deployed 2026-12-02).
 
 **Context.** Composer carried an OpenTelemetry pipeline: an in-process runtime (`src/telemetry/runtime.py`) exporting OTLP traces and metrics to a collector sidecar on Cloud Run, which forwarded them to Google Cloud. It was switched off in production (`telemetry_enabled=False`; `/ready` reported `telemetry: disabled`). Only six metrics were ever emitted (provider requests and four WebSocket instruments) plus one HTTP server span, and the Cloud Monitoring dashboard and alerts read only those. ADR-0038 then put the product's operational visibility (run outcomes, failure codes, durations, token counts) in the app itself, computed from Postgres.
 
@@ -1127,7 +1127,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0040: Every step reached by parallel paths waits for all of them
 
-**Date.** 2026-12-01. **Status.** Accepted.
+**Date.** 2026-12-01. **Status.** Accepted; live in production since PR #68 (merged `41a4d67`, deployed 2026-12-02).
 
 **Context.** Since the Join barrier (PR #57) only a `join` step waited for parallel paths. Any other step that two parallel paths both reached was triggered by each path in a different superstep, so it and everything after it ran twice (a Join placed after an inner Join plus further steps had the same flaw). The workaround was a set of refusals: `join_collision` for an ordinary step reached by parallel paths before a Join, and an End-specific rule that refused an End reachable by parallel paths. The deferred backlog carried the open question: refuse the shape, or make every multi-input step wait.
 
@@ -1153,7 +1153,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0041: In-app Documents, served by the backend from `docs/` behind sign-in
 
-**Date.** 2026-12-02. **Status.** Accepted.
+**Date.** 2026-12-02. **Status.** Accepted; live in production since PR #68 (merged `41a4d67`, deployed 2026-12-02).
 
 **Context.** The product guides, runbooks and API reference lived only in the repository, so a designer or end user had to leave the app (and often have repository access) to read how a step behaves. People also had no readable view of what a workflow does apart from opening its canvas.
 

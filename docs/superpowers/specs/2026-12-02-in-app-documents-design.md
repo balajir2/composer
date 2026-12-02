@@ -1,6 +1,6 @@
 # In-app Documents — design
 
-**Date:** 2026-12-02. **Status:** Approved design, not yet built. **Ships in:** PR #68 (branch `feat/in-app-documents`, merged into `feat/platform-batch-2026-12` before #68 merges).
+**Date:** 2026-12-02. **Status:** Shipped in PR #68 (merged `41a4d67`, deployed 2026-12-02). **Ships in:** PR #68 (branch `feat/in-app-documents`, merged into `feat/platform-batch-2026-12` before #68 merges).
 
 ## Goal
 

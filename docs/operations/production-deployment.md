@@ -391,7 +391,7 @@ The general principle: **prefer rollback over forward-fix during an incident**. 
 
 ### Rolling back across `0008_drop_workflow_id_idx`
 
-`0008_drop_workflow_id_idx` only drops the single-column `workflow_executions_workflow_id_idx`, which 0007's `(workflow_id, started_at)` index made redundant (production stays at 0007 until this deploys). Rolling the image back to a 0007 head is a revision swap with the database left at 0008; `/ready` reports `schema=mismatch` (503) on the older image while traffic still flows, and nothing breaks because the composite index serves the same lookups. Its downgrade rebuilds the index with a plain `CREATE INDEX` (a SHARE lock on `workflow_executions` for the build) and loses no data. The upgrade holds ACCESS EXCLUSIVE only for an instant, under the usual 5 s `lock_timeout`.
+`0008_drop_workflow_id_idx` only drops the single-column `workflow_executions_workflow_id_idx`, which 0007's `(workflow_id, started_at)` index made redundant (live in production since PR #68, 2026-12-02). Rolling the image back to a 0007 head is a revision swap with the database left at 0008; `/ready` reports `schema=mismatch` (503) on the older image while traffic still flows, and nothing breaks because the composite index serves the same lookups. Its downgrade rebuilds the index with a plain `CREATE INDEX` (a SHARE lock on `workflow_executions` for the build) and loses no data. The upgrade holds ACCESS EXCLUSIVE only for an instant, under the usual 5 s `lock_timeout`.
 
 ## Adjacent docs
 

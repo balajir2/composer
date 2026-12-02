@@ -313,7 +313,7 @@ amplification, after confirming no plan relies on it (`EXPLAIN` the workflow-sco
 
 Resolved 2026-12-01 by revision `0008_drop_workflow_id_idx`: `EXPLAIN` on 50,000 seeded rows with the old index
 dropped used `workflow_executions_workflow_id_started_at_idx` (run list) or the idempotency unique index (counts
-and deletes, which also lead with `workflow_id`). Production stays at 0007 until this deploys.
+and deletes, which also lead with `workflow_id`). Live in production since PR #68 (2026-12-02).
 
 ## 🟡 Insights: slim storage for step durations and approval-wait indexes
 
