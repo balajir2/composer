@@ -35,8 +35,8 @@ export function DocImage({ src, alt }: { src: string; alt: string }) {
     // eslint-disable-next-line @next/next/no-img-element -- a blob: URL, which next/image cannot optimise
     return <img src={current.url} alt={alt} className="my-4 h-auto max-w-full rounded-lg border" />;
   }
-  if (current) return <span className="text-sm italic text-muted-foreground">{alt}</span>;
+  if (current) return <span className="text-sm text-muted-foreground italic">{alt}</span>;
   return (
-    <span className="bg-muted/40 inline-block h-24 w-full animate-pulse rounded-lg" aria-hidden />
+    <span className="inline-block h-24 w-full animate-pulse rounded-lg bg-muted/40" aria-hidden />
   );
 }

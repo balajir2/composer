@@ -56,7 +56,7 @@ export function PublishedEndpoint({
         <Globe className="h-3.5 w-3.5 text-emerald-700" />
         <Badge
           variant="default"
-          className="border-emerald-300 bg-emerald-100 text-[10px] uppercase tracking-wide text-emerald-800 hover:bg-emerald-100"
+          className="border-emerald-300 bg-emerald-100 text-[10px] tracking-wide text-emerald-800 uppercase hover:bg-emerald-100"
         >
           Published
         </Badge>
@@ -87,7 +87,7 @@ export function PublishedEndpoint({
         </Badge>
       </div>
       <div className="flex items-center gap-2">
-        <code className="flex-1 break-all rounded bg-white px-2 py-1 font-mono text-xs text-emerald-900">
+        <code className="flex-1 rounded bg-white px-2 py-1 font-mono text-xs break-all text-emerald-900">
           POST {fullUrl}
         </code>
         <Button variant="outline" size="sm" onClick={handleCopy} aria-label="Copy endpoint URL">

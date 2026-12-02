@@ -106,7 +106,7 @@ export function ExecutionResult({ output, title = "Result" }: { output: unknown;
         </div>
       </CardHeader>
       <CardContent>
-        <pre className="bg-muted/30 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md p-3 text-sm">
+        <pre className="max-h-96 overflow-auto rounded-md bg-muted/30 p-3 text-sm wrap-break-word whitespace-pre-wrap">
           {pretty}
         </pre>
       </CardContent>

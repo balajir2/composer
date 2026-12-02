@@ -20,24 +20,6 @@
       "expires": "2027-02-01"
     },
     {
-      "id": "GHSA-6G55-P6WH-862Q",
-      "ecosystem": "npm",
-      "package": "postcss",
-      "owner": "balajirajan@gmail.com",
-      "rationale": "PostCSS <8.5.10 reads an arbitrary .map file named by an attacker-controlled sourceMappingURL comment while PROCESSING CSS. The copy flagged is the one Next.js 15.5.28 bundles privately (next/node_modules/postcss 8.4.31); it only processes this project's own CSS at build time, and the server never feeds it request-supplied CSS. The top-level postcss in this project is already patched. The only npm-offered fix is a jump to Next 16, which is a separate, larger migration (params/proxy renames); revisit then.",
-      "surface": "next/node_modules/postcss (build-time CSS pipeline of our own stylesheets)",
-      "expires": "2027-02-01"
-    },
-    {
-      "id": "GHSA-R28C-9Q8G-F849",
-      "ecosystem": "npm",
-      "package": "postcss",
-      "owner": "balajirajan@gmail.com",
-      "rationale": "Same exposure as GHSA-6G55-P6WH-862Q: path traversal in previous-source-map auto-loading, which requires PostCSS to process attacker-controlled CSS. Not reachable — it only builds our own stylesheets.",
-      "surface": "next/node_modules/postcss (build-time CSS pipeline of our own stylesheets)",
-      "expires": "2027-02-01"
-    },
-    {
       "id": "GHSA-MRHX-C7XC-M3W5",
       "ecosystem": "npm",
       "package": "zod",

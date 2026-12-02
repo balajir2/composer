@@ -177,6 +177,8 @@ concurrent work settles.
 
 ## 🟡 P2-4 — Improve dependency and build reproducibility (PARTIALLY RESOLVED)
 
+**Update (2026-12-02):** the frontend is now on Next.js 16.4.6, Node 24 and Tailwind CSS 4 (React 19.3, ESLint 9, Vitest 5 unchanged); the PostCSS audit exceptions that waited for Next 16 are gone.
+
 **Update (2026-11-28):** the frontend is on Next.js 15.5.28, React 19.3, ESLint 9 (flat `eslint.config.mjs`, `npm run lint` = `eslint .`), Vitest 5 and Node 22, with the Dependabot catch-up merged in PR #58. CI uses `npm ci`, backend installs use the committed `uv.lock`, and CI audits production dependencies and container images. NextAuth is still a beta release (`^5.0.0-beta.31`) and React Flow is still v11 (`reactflow`); compatibility-set pinning and upgrade cadence remain open policy work. TypeScript 7 and ESLint 10 are held back (see the follow-ups at the end).
 
 **Why it's a decision:** This is a policy question (how strict should pinning be, what's the
@@ -236,7 +238,7 @@ Dependencies between these argue for roughly this sequence, not strict P0→P3 p
    decision.
 6. **P2-3** (module splits) — whenever the concurrent-session file contention on
    `workflow.py`/`langgraph_executor.py` settles.
-7. **P2-4** (dependency reproducibility) — ongoing hygiene; the Next.js 15 upgrade, the React 19 / ESLint 9 / Node 22 catch-up and lockfile-based CI are complete, while NextAuth/React Flow migrations and compatibility policy remain.
+7. **P2-4** (dependency reproducibility) — ongoing hygiene; the Next.js 16 upgrade, the React 19 / ESLint 9 / Node 24 / Tailwind 4 catch-up and lockfile-based CI are complete, while NextAuth/React Flow migrations and compatibility policy remain.
 
 ---
 
@@ -288,8 +290,7 @@ instead of `watch()`. `npm run lint` also runs in CI (the frontend job's Lint st
 
 ## 🔴 TypeScript 7 and ESLint 10
 
-Held back (Dependabot #51 and #42). TypeScript stays on 5.9.x: Next.js 15.5 `next build` cannot
-resolve the `@/*` alias under TS 7, and openapi-typescript and typescript-eslint peer-conflict.
+Held back (Dependabot #51 and #42). TypeScript stays on 5.9.x. **Re-checked 2026-12-02 on Next.js 16.4.6:** TypeScript 7.0.2 now passes `tsc --noEmit` and `next build` (the `@/*` alias problem of Next 15.5 is gone), but `npm run lint` crashes while loading eslint-config-next (its typescript-eslint peers `typescript <6.1`), and openapi-typescript still peers `^5.x`. So the remaining blockers are typescript-eslint and openapi-typescript, not Next.js.
 ESLint stays on 9.x: eslint-plugin-react, jsx-a11y and import (dependencies of
 eslint-config-next 16) peer `eslint <=9`. Revisit when Next.js supports TypeScript 7 and its lint
 config supports ESLint 10.
@@ -337,3 +338,17 @@ header (`X-Custom-Token`, `X-Secret`), a header given as a list of `{key, value}
 (`?api_key=...`), credentials in a URL (`user:pass@host`) and secrets nested inside other node settings come back as
 stored. Widen the redaction (and the matching encrypt-on-save) to cover them. The in-app Documents pages
 (`src/documents/workflow_doc.py`) already mask all of these themselves, so they do not add to the exposure.
+
+## 🟡 Dark theme: no ThemeProvider; app is light-only (dark: variant bound to .dark class)
+
+The app has no `ThemeProvider`, so nothing ever sets a `.dark` class and the `.dark` token block in
+`frontend/app/globals.css` never applies. Until Tailwind 4 (2026-12-02) the `dark:` utilities followed
+the OS `prefers-color-scheme`, so OS-dark users got light text (`dark:prose-invert`, AI panel
+classes) on a light page. `globals.css` now declares `@custom-variant dark (&:where(.dark, .dark *))`,
+so `dark:` applies only under a `.dark` class, and the app is consistently light. The Shiki and
+Mermaid blocks and the sonner toaster read `useTheme()`, which is `undefined` without a provider, so they
+use light themes.
+
+A real dark mode needs: a `ThemeProvider` from `next-themes` with `attribute="class"`, a toggle in the
+shell, and a check of every `dark:` class and every hard-coded light colour (brand gradients, the
+canvas, node visuals, the docs prose) against the `.dark` tokens.

@@ -10,6 +10,7 @@ type Drawn = { key: string; svg: string | null };
  * `securityLevel: "strict"`, which makes it sanitise its own SVG before we insert it.
  */
 export function MermaidBlock({ code }: { code: string }) {
+  // No ThemeProvider yet (the app is light-only), so resolvedTheme is always undefined here.
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? "dark" : "default";
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -41,7 +42,7 @@ export function MermaidBlock({ code }: { code: string }) {
 
   if (current && current.svg === null) {
     return (
-      <div className="not-prose bg-muted/30 my-4 rounded-lg border p-3 text-sm">
+      <div className="not-prose my-4 rounded-lg border bg-muted/30 p-3 text-sm">
         <p className="mb-2 text-xs text-muted-foreground">Diagram could not be drawn</p>
         <pre className="overflow-x-auto">
           <code>{code}</code>
@@ -62,7 +63,7 @@ export function MermaidBlock({ code }: { code: string }) {
     <div
       role="img"
       aria-label="Loading diagram"
-      className="bg-muted/40 my-4 h-24 animate-pulse rounded-lg"
+      className="my-4 h-24 animate-pulse rounded-lg bg-muted/40"
     />
   );
 }

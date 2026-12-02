@@ -96,13 +96,13 @@ deployment model.
 | Backend | Python 3.11/3.12 (3.12 in the container image), FastAPI, Pydantic |
 | Workflow runtime | LangGraph and LangChain |
 | Persistence | PostgreSQL through SQLAlchemy 2 (async, psycopg 3) with Alembic migrations, and the official LangGraph Postgres checkpointer |
-| Frontend | Next.js 15 App Router, React 19, Tailwind, shadcn/ui, React Flow |
+| Frontend | Next.js 16 App Router, React 19, Tailwind 4, shadcn/ui, React Flow |
 | Authentication | NextAuth, Composer JWTs, Azure AD/standalone modes, per-user API keys |
 | Real-time | WebSocket execution events |
 | Security primitives | AES-256-GCM, bcrypt, sandboxed `simpleeval` expressions (no arbitrary code execution) |
 | Observability | Structured logs and optional LangSmith traces |
 
-The architecture is sound for the product. The frontend already runs Next.js 15 and React 19; React Flow is still on the 11.x line. The archived Prisma Client Python dependency that
+The architecture is sound for the product. The frontend already runs Next.js 16 and React 19; React Flow is still on the 11.x line. The archived Prisma Client Python dependency that
 earlier versions of this page flagged is gone: ADR-0035 replaced it with SQLAlchemy 2 and Alembic,
 and ADR-0037 records its removal. See [Architecture](architecture.md) and
 [Engineering Decisions](decisions.md).

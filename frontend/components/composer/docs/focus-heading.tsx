@@ -9,7 +9,7 @@ export function FocusHeading({ children }: { children: React.ReactNode }) {
     ref.current?.focus();
   }, []);
   return (
-    <h1 ref={ref} tabIndex={-1} className="outline-none">
+    <h1 ref={ref} tabIndex={-1} className="outline-hidden">
       {children}
     </h1>
   );

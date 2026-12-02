@@ -76,7 +76,7 @@ function NodeChip({ type, id, data }: NodeChipProps) {
 
   return (
     <div
-      className="composer-chip group relative flex min-w-[180px] items-center gap-3 rounded-xl border bg-card px-3 py-2.5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+      className="composer-chip group relative flex min-w-[180px] items-center gap-3 rounded-xl border bg-card px-3 py-2.5 shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
       data-node-type={type}
     >
       <span
@@ -85,15 +85,15 @@ function NodeChip({ type, id, data }: NodeChipProps) {
         <Icon className="size-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className={`truncate text-sm font-semibold leading-tight ${visual.accent}`}>
+        <div className={`truncate text-sm leading-tight font-semibold ${visual.accent}`}>
           {displayName}
         </div>
         {showSubtitle && (
-          <div className="truncate text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="truncate text-[10px] tracking-wide text-muted-foreground uppercase">
             {visual.label}
           </div>
         )}
-        <div className="text-muted-foreground/70 mt-0.5 truncate font-mono text-[9px]">{id}</div>
+        <div className="mt-0.5 truncate font-mono text-[9px] text-muted-foreground/70">{id}</div>
       </div>
       {warnings && warnings.length > 0 && (
         <span
@@ -101,7 +101,7 @@ function NodeChip({ type, id, data }: NodeChipProps) {
           data-testid="node-warning"
           aria-label={warnings.join(" ")}
           title={warnings.join(" ")}
-          className="absolute -right-2 -top-2 flex size-5 items-center justify-center rounded-full bg-amber-500 text-white shadow"
+          className="absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full bg-amber-500 text-white shadow-sm"
         >
           <AlertTriangle className="size-3" />
         </span>
@@ -225,7 +225,7 @@ function BranchingNode({ id, data, type }: NodeProps<NodeData>) {
               }}
             />
             <span
-              className="pointer-events-none absolute select-none rounded-sm bg-white/95 px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide text-foreground shadow-sm"
+              className="pointer-events-none absolute rounded-sm bg-white/95 px-1 py-0.5 text-[10px] font-medium tracking-wide text-foreground uppercase shadow-xs select-none"
               style={{
                 left: 18,
                 top: -2,
@@ -613,7 +613,7 @@ export function WorkflowCanvas({
             className="h-full w-full"
           >
             <Background gap={18} size={1.2} color="#d7d6de" />
-            <Controls className="!shadow-md" />
+            <Controls className="shadow-md!" />
           </ReactFlow>
 
           {/* Right-click context menu */}

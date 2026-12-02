@@ -80,13 +80,13 @@ export function ExecutionAttemptTimeline({
       {isError && (
         <div
           role="status"
-          className="border-destructive/40 flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-3 text-sm"
         >
           <span>Could not refresh attempt history. Displayed information may be stale.</span>
           <button
             type="button"
             onClick={onRetry}
-            className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             aria-label="Retry attempt history refresh"
           >
             Retry

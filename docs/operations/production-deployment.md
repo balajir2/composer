@@ -19,7 +19,7 @@ Decisions you'll be locked into until the next major maintenance window. Make th
 | Hosting region | EU / US / APAC | Anchored by data residency commitments to your customers. See [`../saas/privacy.md`](../saas/privacy.md). |
 | Database host | Neon (recommended) / RDS / self-hosted Postgres | Neon's branching + PITR shorten DR drills considerably. |
 | Backend host | Fly / Render / Cloud Run / your container platform | Must be **long-lived** for WebSocket support; not Vercel Serverless Functions. |
-| Frontend host | GCP Cloud Run (current deployment); Vercel is supported as an alternate | The frontend is a Next.js 15 App Router server application, not a static-only export. |
+| Frontend host | GCP Cloud Run (current deployment); Vercel is supported as an alternate | The frontend is a Next.js 16 App Router server application, not a static-only export. |
 | Auth mode | Standalone (username/password) / Azure AD SSO / Embedded (IE-issued JWT) | SSO recommended for any customer-facing deployment. See [azure-sso.md](azure-sso.md). |
 | LangSmith tracing | Enabled / disabled | Strongly recommended; opt out only if your privacy policy demands it. |
 | Initial admin email | A real human's email | Not a shared inbox; promote a second admin on Day 1 ([../admin-guide.md](../admin-guide.md)). |

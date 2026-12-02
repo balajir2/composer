@@ -132,7 +132,7 @@ export function PublishDialog({ open, onOpenChange, workflow }: PublishDialogPro
           </div>
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground">External URL preview:</p>
-            <p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs text-foreground">
+            <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs break-all text-foreground">
               {previewUrl}
             </p>
           </div>

@@ -60,7 +60,7 @@ Stack we're committed to (see [`../decisions.md`](../decisions.md) for the ratio
 | ORM | SQLAlchemy 2.x (async) + Alembic | Maintained ORM; Alembic is the only migration tool |
 | Database | Postgres 15+ (Neon recommended) | Battle-tested transactional store; PITR available |
 | Orchestration | LangGraph Python + LangChain | Resumable state machines with first-class checkpoint persistence |
-| Frontend | Next.js 15 + Tailwind + shadcn/ui | Modern App Router; the canvas uses React Flow |
+| Frontend | Next.js 16 + Tailwind + shadcn/ui | Modern App Router; the canvas uses React Flow |
 | Auth | NextAuth v5 + Composer JWT (HS256) + per-user API keys | Three-layer model — covers SSO, password, and machine-to-machine |
 | Real-time | WebSocket | Long-lived connections for execution events |
 | Encryption at rest | `cryptography` AES-256-GCM | NIST-blessed; what we use to protect API keys + OAuth tokens |

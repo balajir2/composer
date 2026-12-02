@@ -91,7 +91,7 @@ export default function StartPanel({
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <Label className="text-xs font-semibold uppercase text-muted-foreground">
+        <Label className="text-xs font-semibold text-muted-foreground uppercase">
           Input variables
         </Label>
         <p className="text-xs text-muted-foreground">

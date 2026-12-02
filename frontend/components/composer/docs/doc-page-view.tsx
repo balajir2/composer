@@ -108,7 +108,7 @@ export function DocPageView({ slug }: { slug: string }) {
       <div ref={contentRef}>
         {/* The Markdown is rendered whole so heading ids match the server's. A page whose
             Markdown has no leading H1 gets the manifest title as its H1 instead. */}
-        {!titled && <h1 className="outline-none">{doc.title}</h1>}
+        {!titled && <h1 className="outline-hidden">{doc.title}</h1>}
         {!titled && dateLine}
         <MarkdownView markdown={doc.markdown} afterTitle={dateLine} />
         <DocPager prev={doc.prev} next={doc.next} />

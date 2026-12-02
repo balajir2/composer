@@ -191,7 +191,7 @@ export function VariableReferencePicker({
             ref={popoverRef}
             role="dialog"
             aria-label="Available variables"
-            className="fixed z-[60] w-80 max-w-[calc(100vw-16px)] rounded-md border bg-popover text-popover-foreground shadow-xl"
+            className="fixed z-60 w-80 max-w-[calc(100vw-16px)] rounded-md border bg-popover text-popover-foreground shadow-xl"
             style={{ top: anchor.top, right: anchor.right }}
           >
             <div className="border-b px-3 py-2">
@@ -203,7 +203,7 @@ export function VariableReferencePicker({
             <div className="max-h-80 overflow-y-auto">
               {groups.map((group) => (
                 <div key={group.category}>
-                  <div className="bg-muted/80 sticky top-0 px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <div className="sticky top-0 bg-muted/80 px-3 py-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
                     {group.category}
                   </div>
                   {group.items.map((item) => (

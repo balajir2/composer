@@ -128,7 +128,7 @@ export default function GuardrailsPanel({
           content go?" question that comes up immediately.  Fields show
           the LIVE alias for THIS node so designers can copy verbatim;
           earlier `<name>` placeholder text was a copy-paste trap. */}
-      <div className="bg-muted/40 space-y-2 rounded-md border px-3 py-2 text-xs text-muted-foreground">
+      <div className="space-y-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
         <p className="font-medium text-foreground">Output behaviour</p>
         <p>
           The upstream node&apos;s <code className="font-mono">lastOutput</code> is preserved
@@ -191,7 +191,7 @@ function CopyableCode({
         type="button"
         onClick={handleClick}
         title="Click to copy"
-        className="block w-full cursor-pointer select-all rounded border bg-white px-2 py-1 text-left font-mono text-xs text-foreground hover:bg-muted"
+        className="block w-full cursor-pointer rounded border bg-white px-2 py-1 text-left font-mono text-xs text-foreground select-all hover:bg-muted"
       >
         {value}
       </button>
@@ -202,7 +202,7 @@ function CopyableCode({
       type="button"
       onClick={handleClick}
       title="Click to copy"
-      className="cursor-pointer select-all rounded border bg-white px-1.5 py-0.5 font-mono text-[11px] text-foreground hover:bg-muted"
+      className="cursor-pointer rounded border bg-white px-1.5 py-0.5 font-mono text-[11px] text-foreground select-all hover:bg-muted"
     >
       {value}
     </button>
@@ -221,7 +221,7 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="hover:bg-muted/50 flex cursor-pointer items-start gap-2 rounded px-1.5 py-1 text-sm">
+    <label className="flex cursor-pointer items-start gap-2 rounded px-1.5 py-1 text-sm hover:bg-muted/50">
       <input
         type="checkbox"
         checked={checked}

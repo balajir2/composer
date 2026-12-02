@@ -58,7 +58,7 @@ export function DocsShell({
   );
 
   return (
-    <div className="mx-auto flex max-w-[88rem] gap-6">
+    <div className="mx-auto flex max-w-352 gap-6">
       <aside className="sticky top-6 hidden max-h-[calc(100vh-3rem)] w-56 shrink-0 self-start overflow-y-auto xl:block print:hidden">
         {tree}
       </aside>
