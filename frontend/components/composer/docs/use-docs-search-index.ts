@@ -30,6 +30,7 @@ export type DocsIndex = MiniSearch<IndexDoc>;
 export function buildSearchIndex(entries: SearchEntry[]): DocsIndex {
   const index = new MiniSearch<IndexDoc>({
     idField: "slug",
+    // No word segmentation, so CJK text is one long token and only matches as a prefix.
     // The default tokenizer keeps symbols such as < > $ + inside words; split on anything else.
     tokenize: (text) => text.split(/[^\p{L}\p{N}_]+/u).filter(Boolean),
     fields: ["title", "headings", "text"],
@@ -103,15 +104,17 @@ export function searchDocs(index: DocsIndex, query: string): SearchHit[] {
     });
 }
 
+/** Shared by the hook and by the search button's prefetch so both use the same cache entry. */
+export const docsSearchIndexQuery = {
+  queryKey: ["docs-search-index"],
+  queryFn: () => getSearchIndex(),
+  staleTime: Infinity,
+  gcTime: Infinity,
+} as const;
+
 /** Loads the index once per session and builds the MiniSearch instance once per data version. */
 export function useDocsSearchIndex(enabled: boolean) {
-  const query = useQuery({
-    queryKey: ["docs-search-index"],
-    queryFn: getSearchIndex,
-    staleTime: Infinity,
-    gcTime: Infinity,
-    enabled,
-  });
+  const query = useQuery({ ...docsSearchIndexQuery, enabled });
   const index = useMemo(() => (query.data ? buildSearchIndex(query.data) : null), [query.data]);
   return {
     index,

@@ -121,6 +121,14 @@ describe("searchDocs", () => {
     expect(hit?.snippet.find((s) => s.match)?.text.toLowerCase()).toBe("needle");
   });
 
+  it("tokenizes accented and Greek words", () => {
+    const idx = buildSearchIndex([
+      { slug: "u", title: "Unicode", section: "S", headings: [], text: "Un café noir et λόγος." },
+    ]);
+    expect(searchDocs(idx, "café")[0]?.slug).toBe("u");
+    expect(searchDocs(idx, "λόγος")[0]?.slug).toBe("u");
+  });
+
   it("is a MiniSearch instance", () => {
     expect(index()).toBeInstanceOf(MiniSearch);
   });
@@ -209,11 +217,89 @@ describe("DocsSearch dialog", () => {
     const input = await openAndType("insights");
     const options = await screen.findAllByRole("option");
     expect(options.length).toBeGreaterThan(1);
-    const second = searchDocs(buildSearchIndex(ENTRIES), "insights")[1];
+    // Expected target comes from the rendered (grouped) order, not the ranked order.
+    const second = options[1]?.getAttribute("data-value") ?? "";
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
     const url = push.mock.calls[0]?.[0] as string;
-    expect(url.startsWith(`/docs/${second?.slug}`)).toBe(true);
+    expect(url).toBe(`/docs/${second.replace(/#$/, "")}`);
+  });
+
+  it("ignores Ctrl+Shift+K and toggles closed on a second Ctrl+K", async () => {
+    mount();
+    fireEvent.keyDown(document, { key: "K", ctrlKey: true, shiftKey: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("prevents the browser default only when it opens search", async () => {
+    mount();
+    const open = new KeyboardEvent("keydown", {
+      key: "k",
+      ctrlKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    document.dispatchEvent(open);
+    expect(open.defaultPrevented).toBe(true);
+    await screen.findByRole("dialog");
+    const other = new KeyboardEvent("keydown", {
+      key: "k",
+      altKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    document.dispatchEvent(other);
+    expect(other.defaultPrevented).toBe(false);
+  });
+
+  it("types a slash into the search input without toggling", async () => {
+    mount();
+    const input = await openAndType("a");
+    const ev = new KeyboardEvent("keydown", { key: "/", cancelable: true, bubbles: true });
+    input.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("finds a typo typed through the dialog", async () => {
+    mount();
+    await openAndType("aproval");
+    expect(await screen.findByRole("option", { name: /Approval steps/ })).toBeInTheDocument();
+  });
+
+  it("returns focus to the trigger after Escape", async () => {
+    mount(<DocsSearchButton />);
+    const trigger = screen.getByRole("button", { name: /search documentation/i });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const input = await screen.findByRole("combobox");
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("does not refocus the trigger after selecting a result", async () => {
+    mount(<DocsSearchButton />);
+    const trigger = screen.getByRole("button", { name: /search documentation/i });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const input = await screen.findByRole("combobox");
+    fireEvent.change(input, { target: { value: "insights" } });
+    await screen.findAllByRole("option");
+    const focus = vi.spyOn(trigger, "focus");
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("prefetches the index when the search button is hovered", () => {
+    mount(<DocsSearchButton />);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /search documentation/i }));
+    expect(api.getSearchIndex).toHaveBeenCalledTimes(1);
   });
 
   it("renders HTML in snippets as text", async () => {

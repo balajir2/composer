@@ -45,7 +45,8 @@ export function DocsSearch({
   onOpenChange,
 }: {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  /** `restoreFocus` is false when closing to navigate, so the new page can place focus. */
+  onOpenChange: (open: boolean, restoreFocus?: boolean) => void;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -63,7 +64,8 @@ export function DocsSearch({
   }
 
   function go(hit: SearchHit) {
-    handleOpenChange(false);
+    setQuery("");
+    onOpenChange(false, false);
     router.push(hitUrl(hit));
   }
 
