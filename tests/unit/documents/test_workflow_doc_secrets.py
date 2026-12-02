@@ -206,3 +206,30 @@ def test_unparseable_workflow_logs_and_reports_no_waits(
         doc = build_workflow_doc(read)
     assert all(n.waits is False for n in doc.nodes)
     assert any("barrier" in r.getMessage().lower() for r in caplog.records)
+
+
+def test_secret_named_input_default_is_masked() -> None:
+    read = _raw_read(
+        [
+            _node(
+                "start",
+                "start",
+                0,
+                inputVariables=[
+                    {"name": "apiKey", "type": "text", "defaultValue": "input-secret-1"},
+                    {"name": "mode", "type": "text", "defaultValue": "fast"},
+                    {
+                        "name": "url",
+                        "type": "text",
+                        "defaultValue": "https://h/x?token=input-secret-2",
+                    },
+                ],
+            )
+        ],
+        [],
+    )
+    doc = build_workflow_doc(read)
+    defaults = {i.name: i.default_value for i in doc.inputs}
+    assert defaults["apiKey"] == REDACTED_MARKER
+    assert defaults["mode"] == "fast"
+    _assert_absent(doc, "input-secret-1", "input-secret-2")

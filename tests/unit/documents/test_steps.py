@@ -1,7 +1,7 @@
 """The step reference is generated from the node catalog and the settings models."""
 
 from src.builder.node_catalog import NODE_PURPOSES
-from src.documents.steps import CATEGORIES, get_step, list_steps
+from src.documents.steps import CATEGORIES, StepReference, get_step, list_steps
 
 
 def test_every_catalog_type_is_in_exactly_one_category() -> None:
@@ -75,6 +75,8 @@ def test_join_notes_explain_waiting() -> None:
 
 def test_every_step_has_the_generic_waiting_note() -> None:
     for summary in list_steps():
+        if summary.type in ("note", "start"):
+            continue
         step = get_step(summary.type)
         assert step is not None
         assert any("waits for all of them and runs once" in n for n in step.notes)
@@ -88,3 +90,34 @@ def test_while_notes_mention_the_iteration_limit() -> None:
 
 def test_unknown_step_is_none() -> None:
     assert get_step("nope") is None
+
+
+def test_note_and_start_do_not_get_the_waiting_note() -> None:
+    for node_type in ("note", "start"):
+        step = get_step(node_type)
+        assert step is not None
+        assert not any("waits for all of them" in n for n in step.notes)
+
+
+def test_while_note_describes_the_two_repeating_shapes_only() -> None:
+    step = get_step("while")
+    assert step is not None
+    text = " ".join(step.notes)
+    assert "raises a loop_repeats warning" not in text
+    assert "also fed from outside the loop" in text
+    assert "single-input End" in text
+    assert "only from inside the loop" in text
+
+
+def test_defaults_are_json_style() -> None:
+    agent = {f.name: f for f in (get_step("agent") or _missing()).fields}
+    assert agent["includeChatHistory"].default == "false"
+    http = {f.name: f for f in (get_step("http") or _missing()).fields}
+    assert http["httpUrl"].default is None
+    assert http["httpHeaders"].default is None
+    gamma = {f.name: f for f in (get_step("gamma-ai") or _missing()).fields}
+    assert gamma["format"].default == '"presentation"'
+
+
+def _missing() -> "StepReference":
+    raise AssertionError("step missing")

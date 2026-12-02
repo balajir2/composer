@@ -5,6 +5,8 @@ settings table is read off each node type's Pydantic data model, so the referenc
 cannot drift from what the Designer and the engine actually accept.
 """
 
+import json
+
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
 
@@ -42,6 +44,9 @@ _WAIT_NOTE = (
     "If two or more parallel paths lead into this step, it waits for all of them and runs once."
 )
 
+# These never have two parallel paths leading into them.
+_NO_WAIT_NOTE = {"note", "start"}
+
 NOTES: dict[str, list[str]] = {
     "join": [
         "Waits for every parallel path that leads into it and runs once; any other step "
@@ -63,7 +68,10 @@ NOTES: dict[str, list[str]] = {
         "Has two branches: body (repeats while the condition holds) and exit (taken once it "
         "stops holding).",
         "Stops after at most 100 iterations, whatever the condition says.",
-        "A step that the loop reaches once per iteration raises a loop_repeats warning on save.",
+        "A step reached only from inside the loop is part of the loop and gets no warning. "
+        "Two shapes repeat and raise a loop_repeats warning on save: a step also fed from "
+        "outside the loop (it runs once per iteration, plus once after the loop), and a "
+        "single-input End that the loop reaches on every iteration.",
     ],
     "user-approval": [
         "Pauses the run until someone approves or rejects it; resume it from the approval "
@@ -135,8 +143,8 @@ def _fields(node_type: str) -> list[StepField]:
         secret = bool(SECRET_FIELD.search(shown))
         required = info.is_required()
         default = None
-        if not (required or secret or info.default is PydanticUndefined):
-            default = repr(info.default)
+        if not (required or secret or info.default is PydanticUndefined or info.default is None):
+            default = json.dumps(info.default, default=str, ensure_ascii=False)
         fields.append(
             StepField(
                 name=shown,
@@ -161,5 +169,8 @@ def get_step(node_type: str) -> StepReference | None:
         purpose=NODE_PURPOSES[node_type],
         credentials=list(NODE_CREDENTIALS.get(node_type, [])),
         fields=_fields(node_type),
-        notes=[*NOTES.get(node_type, []), _WAIT_NOTE],
+        notes=[
+            *NOTES.get(node_type, []),
+            *([] if node_type in _NO_WAIT_NOTE else [_WAIT_NOTE]),
+        ],
     )

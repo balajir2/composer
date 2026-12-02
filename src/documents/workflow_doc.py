@@ -361,13 +361,15 @@ def _inputs(nodes: list[dict[str, Any]]) -> list[DocInput]:
         if not isinstance(name, str):
             continue
         default = item.get("defaultValue")
+        if default is not None and _is_secret_name(name):
+            default = REDACTED_MARKER
         inputs.append(
             DocInput(
                 name=name,
                 type=str(item.get("type") or "text"),
                 required=bool(item.get("required", False)),
                 description=str(item.get("description") or ""),
-                default_value=None if default is None else _setting_text(default),
+                default_value=None if default is None else _setting_text(_mask(default)),
             )
         )
     return inputs
