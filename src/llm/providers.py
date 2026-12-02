@@ -17,7 +17,6 @@ from src.config import get_settings
 from src.engine.context import LangSmithConfig
 from src.insights.usage_callback import UsageRecorder
 
-
 logger = logging.getLogger(__name__)
 
 # Anthropic API 2026-10-21 (anthropic SDK 2.x) rejects these (ADR-0042).
@@ -97,9 +96,7 @@ def _build_raw_chat_model(
     extra_kwargs = extra or {}
 
     if provider == "anthropic":
-        if temperature is not None or any(
-            k in extra_kwargs for k in _ANTHROPIC_SAMPLING_PARAMS
-        ):
+        if temperature is not None or any(k in extra_kwargs for k in _ANTHROPIC_SAMPLING_PARAMS):
             logger.debug("Ignoring sampling parameters for Anthropic model %s", model_name)
         kwargs: dict[str, Any] = {
             "model": model_name,
