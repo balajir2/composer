@@ -82,7 +82,9 @@ export function DocsShell({
           )}
         </div>
         <Breadcrumbs items={breadcrumbs} />
-        <article className="prose max-w-3xl dark:prose-invert print:max-w-none">{children}</article>
+        <article className="prose max-w-3xl dark:prose-invert print:max-w-none prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none">
+          {children}
+        </article>
       </div>
 
       {hasToc && (

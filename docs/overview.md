@@ -8,8 +8,8 @@ state, and published APIs in one inspectable system.
 
 Composer is an **early commercial product** with an operational backend, visual Designer, Runs and
 Approvals experience, administration console, production invocation API, and 21 reference
-templates. The current repository collects 3,592 backend tests (2,601 unit and 991
-integration-marked) plus 304 frontend Vitest tests, alongside Playwright end-to-end suites.
+templates. The current repository collects 3,835 backend tests (2,794 unit and 1,041
+integration-marked) plus 503 frontend Vitest tests, alongside Playwright end-to-end suites.
 
 Durable queued execution, cross-instance execution events, and cross-instance rate limits now run
 on Cloud Tasks and Postgres (ADR-0033), so the strongest deployment shape is no longer limited by

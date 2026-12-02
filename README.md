@@ -275,7 +275,7 @@ cd frontend && npm run format:check && npm run lint && npm run type-check && npm
 # Lint is a local check only (not in CI): npm run lint
 ```
 
-The current tree collects **3,592 backend tests** (verified 2026-11-28: 2,601 unit and 991 integration-marked), plus **304 frontend Vitest tests** in 46 files.
+The current tree collects **3,835 backend tests** (verified 2026-12-02: 2,794 unit and 1,041 integration-marked, 21 of them `live`), plus **503 frontend Vitest tests** in 70 files.
 Integration tests that require real Postgres or external providers are environment-gated. The
 frontend adds Vitest component/unit coverage and Playwright end-to-end suites. Pyright runs in
 strict mode.

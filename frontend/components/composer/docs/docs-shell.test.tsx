@@ -47,6 +47,19 @@ describe("DocsShell", () => {
     expect(aside?.className).toContain("print:hidden");
   });
 
+  it("renders inline code without the typography plugin's literal backticks", () => {
+    renderShell(
+      <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }]}>
+        <p>
+          run <code>node --version</code>
+        </p>
+      </DocsShell>
+    );
+    const article = document.querySelector("article");
+    expect(article?.className).toContain("prose-code:before:content-none");
+    expect(article?.className).toContain("prose-code:after:content-none");
+  });
+
   it("shows the tree column from xl and the table of contents only from 2xl", () => {
     renderShell(
       <DocsShell breadcrumbs={[]} toc={[{ level: 2, text: "Intro", id: "intro" }]}>
