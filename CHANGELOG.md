@@ -8,7 +8,7 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-### Changed — frontend on Node 24 LTS, Next.js 16 and Tailwind CSS 4 (2026-12-02)
+### Changed â€” frontend on Node 24 LTS, Next.js 16 and Tailwind CSS 4 (2026-12-02)
 
 - **Why:** Node 22 is leaving active LTS, and the PostCSS advisories in the audit allowlist could only be fixed by Next 16 (Next 15 bundles its own old PostCSS).
 - **What:** the frontend image is `node:24-alpine` (re-pinned by digest, OpenSSL floor unchanged at 3.5.10-r0), CI uses Node 24, `@types/node` is `^24`, and Next.js is 16.4.6. `middleware.ts` is now `proxy.ts` (Next 16 renamed the convention); the NextAuth `auth()` wrapper and matcher are unchanged. `next build` now uses Turbopack and needed no config change. `tsconfig.json` got the two edits Next 16 makes itself (`jsx: react-jsx`, `.next/dev/types`).
