@@ -69,37 +69,43 @@ def test_upgrade_is_idempotent_when_the_index_is_already_gone() -> None:
 
 
 def test_workflow_scoped_lookup_still_uses_an_index() -> None:
+    # Runs are spread over many workflows, as in production, so `workflow_id = ?` is
+    # selective. With every row in one workflow the filter matches the whole table and the
+    # planner rightly prefers a plain started_at scan, which says nothing about 0008.
     tag = secrets.token_hex(6)
-    user_id, wf_id = f"u-{tag}", f"w-{tag}"
+    user_id = f"u-{tag}"
+    wf_ids = [f"w-{tag}-{n}" for n in range(30)]
+    target = wf_ids[0]
     with _conn() as conn:
         conn.execute(
             "INSERT INTO users (id, email, updated_at) VALUES (%s, %s, now())",
             (user_id, f"{tag}@t.local"),
         )
-        conn.execute(
-            "INSERT INTO workflows (id, user_id, name, nodes, edges, updated_at) "
-            "VALUES (%s, %s, 'wf', '[]', '[]', now())",
-            (wf_id, user_id),
-        )
         try:
-            conn.execute(
-                "INSERT INTO workflow_executions (id, workflow_id, user_id, status, "
-                "node_results, variables, thread_id, started_at) "
-                "SELECT %s || i, %s, %s, 'completed', '{}', '{}', %s || i, "
-                "now() - (i || ' minutes')::interval FROM generate_series(1, 3000) i",
-                (f"e-{tag}-", wf_id, user_id, f"t-{tag}-"),
-            )
+            for wf_id in wf_ids:
+                conn.execute(
+                    "INSERT INTO workflows (id, user_id, name, nodes, edges, updated_at) "
+                    "VALUES (%s, %s, 'wf', '[]', '[]', now())",
+                    (wf_id, user_id),
+                )
+                conn.execute(
+                    "INSERT INTO workflow_executions (id, workflow_id, user_id, status, "
+                    "node_results, variables, thread_id, started_at) "
+                    "SELECT %s || i, %s, %s, 'completed', '{}', '{}', %s || i, "
+                    "now() - (i || ' minutes')::interval FROM generate_series(1, 200) i",
+                    (f"e-{wf_id}-", wf_id, user_id, f"t-{wf_id}-"),
+                )
             conn.execute("ANALYZE workflow_executions")
             plan = "\n".join(
                 r[0]
                 for r in conn.execute(
                     "EXPLAIN SELECT * FROM workflow_executions WHERE workflow_id = %s "
                     "ORDER BY started_at DESC LIMIT 20",
-                    (wf_id,),
+                    (target,),
                 )
             )
             assert KEPT in plan, plan
             assert DROPPED not in plan
         finally:
-            conn.execute("DELETE FROM workflows WHERE id = %s", (wf_id,))
+            conn.execute("DELETE FROM workflows WHERE id = ANY(%s)", (wf_ids,))
             conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
