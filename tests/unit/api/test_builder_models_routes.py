@@ -29,7 +29,7 @@ class _Limiter:
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _CATALOG = [
-    ("anthropic", "claude-sonnet-4-5", "Sonnet"),
+    ("anthropic", "claude-sonnet-5-5", "Sonnet"),
     ("openai", "gpt-5", "GPT-5"),
     ("groq", "llama", None),
 ]
@@ -104,8 +104,8 @@ def test_member_sees_default_plus_admin_allowed_models(monkeypatch: pytest.Monke
 
     body = client.get("/builder/models").json()
 
-    assert body["default"] == "anthropic/claude-sonnet-4-5"
-    assert [m["id"] for m in body["models"]] == ["anthropic/claude-sonnet-4-5", "openai/gpt-5"]
+    assert body["default"] == "anthropic/claude-sonnet-5-5"
+    assert [m["id"] for m in body["models"]] == ["anthropic/claude-sonnet-5-5", "openai/gpt-5"]
     assert body["models"][1]["label"] == "GPT-5"
     session.commit.assert_not_called()
 
@@ -142,13 +142,13 @@ def test_admin_can_read_and_update_the_allowed_models(monkeypatch: pytest.Monkey
 
     put = client.put(
         "/admin/builder-models",
-        json={"defaultModel": "anthropic/claude-sonnet-4-5", "allowedModels": ["openai/gpt-5"]},
+        json={"defaultModel": "anthropic/claude-sonnet-5-5", "allowedModels": ["openai/gpt-5"]},
     )
 
     assert put.status_code == 200
     assert put.json() == {
-        "defaultModel": "anthropic/claude-sonnet-4-5",
-        "allowedModels": ["anthropic/claude-sonnet-4-5", "openai/gpt-5"],
+        "defaultModel": "anthropic/claude-sonnet-5-5",
+        "allowedModels": ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
     }
     assert values["builder_allowed_models"] == '["openai/gpt-5"]'
     session.commit.assert_awaited_once()
@@ -162,7 +162,7 @@ def test_admin_cannot_allow_a_model_missing_from_the_catalog(
     client, session = _client(monkeypatch, {}, role="admin")
     resp = client.put(
         "/admin/builder-models",
-        json={"defaultModel": "anthropic/claude-sonnet-4-5", "allowedModels": ["x/nope"]},
+        json={"defaultModel": "anthropic/claude-sonnet-5-5", "allowedModels": ["x/nope"]},
     )
 
     assert resp.status_code == 400
@@ -174,7 +174,7 @@ def test_members_cannot_change_the_allowed_models(monkeypatch: pytest.MonkeyPatc
     client, session = _client(monkeypatch, {}, role="member")
     resp = client.put(
         "/admin/builder-models",
-        json={"defaultModel": "anthropic/claude-sonnet-4-5", "allowedModels": []},
+        json={"defaultModel": "anthropic/claude-sonnet-5-5", "allowedModels": []},
     )
 
     assert resp.status_code == 403

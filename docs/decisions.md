@@ -1178,7 +1178,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0042: Anthropic API 2026-10-21; Claude runs with its default sampling
 
-**Date.** 2026-12-02. **Status.** Accepted.
+**Date.** 2026-12-02. **Status.** Accepted; live in production since PR #70 (merged `d97e4a3`, deployed 2026-12-02).
 
 **Context.** `langchain-anthropic` was capped below 1.7 because 1.7 uses the Anthropic SDK 2.x, which sends API version 2026-10-21. That version rejects `temperature`, `top_p` and `top_k` with a 400, and Composer sent `temperature=0.0` from the Guardrails executor and the Decision judgment provider. The owner decided to move to the new API version rather than stay pinned.
 

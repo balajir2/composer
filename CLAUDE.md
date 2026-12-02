@@ -88,7 +88,7 @@ All ten phases of the original plan are done and Composer is live in production 
 | 6e — Vector-DB | ✅ Complete | 5 providers (Pinecone/Qdrant/Chroma/Weaviate/Milvus) + OpenAI embeddings; provider framework per ADR-0020; ~30 unit tests, smoke test manual |
 | 7b — Workflow CRUD | ✅ Complete | GET list/search, GET/PUT/DELETE by id, GET /executions list; owner-only PUT/DELETE; cascade via Prisma; verified against real Neon |
 | 7c — API auxiliaries | ⏸ | vector-db test endpoint, config endpoint (optional) |
-| 7d — Regression suite port from OAB | ⏸ | deferred; Composer's own suite (3,592 backend tests + 304 frontend unit tests + Playwright e2e, as of 2026-11-28) already covers behavioral parity |
+| 7d — Regression suite port from OAB | ⏸ | deferred; Composer's own suite (3,835 backend tests + 503 frontend unit tests + Playwright e2e, as of 2026-12-02) already covers behavioral parity |
 | 8 — Security + hardening | ✅ Complete | authz (private = 404 for non-owner; execution owner-only), size caps (100 nodes / 200 edges / 1 MB input), in-memory token-bucket rate limits, security regression tests; verified against real Neon (two-user) |
 | 9 — Cutover (Convex→Postgres migration, WebSocket) | ✅ Complete | OAB→Composer migration + email-based reconciliation; admin capabilities; Postgres-SoT LLM keys w/ Vercel sync; WebSocket replaces SSE (DES-007); deployment docs |
 | 10 — Composer frontend + enterprise UX | ✅ Complete | Next.js 16 + Tailwind 4 + shadcn/ui; three role-aware audiences (Designer / End User / Admin); Azure SSO via NextAuth; production workflows + external-invoke API (`POST /api/run/{slug}` with per-user API keys); unified tools/MCPs catalog; Playwright e2e suite |
@@ -105,6 +105,7 @@ Backend phases 0–9 ≈ 10 weeks. UI phase 10 ≈ 3 weeks. Total ≈ 13 weeks.
 | In-app Insights (ADR-0038) | ✅ Live (PR #59, 2026-11-30) | `GET /insights`, `/admin/insights` and `/designer/insights`, `llm_usage` table filled by a callback in `build_chat_model`. Alembic revision `0007_llm_usage` added it; production is now at `0008_drop_workflow_id_idx` |
 | Every step reached by parallel paths waits for all of them (ADR-0040) | ✅ Live (PR #68, 2026-12-02) | A step (End included) fed by parallel paths waits for every path and runs once; a path that may not arrive is a save warning (`join_lane_escapes`); loop repeats warn (`loop_repeats`) |
 | In-app Documents (ADR-0041) | ✅ Live (PR #68, 2026-12-02) | `/docs` for every signed-in user, backend `/documents` routes; content is `docs/` chosen by `docs/manifest.json` (adding a page also needs a `.dockerignore` re-include); generated step reference and per-workflow pages |
+| Platform upgrades (ADR-0042) | ✅ Live (PR #70, 2026-12-02) | Anthropic SDK 2.x (`langchain-anthropic` 1.7, API 2026-10-21): no `temperature`/`top_p`/`top_k` to Claude, native structured output on Claude 5.x, guardrails no-verdict fails the step; frontend on Node 24, Next.js 16 (`proxy.ts`), Tailwind 4 (light-only until a ThemeProvider exists) |
 | Workflow validation: required branches + Join barrier | ✅ Live (PR #57) | Warn on save, refuse (422) on run / publish / promote / invoke / resume; a Join fed by parallel paths waits for all of them and runs once |
 
 Open follow-ups live in [`docs/deferred-backlog.md`](docs/deferred-backlog.md).

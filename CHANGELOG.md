@@ -8,6 +8,33 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Fixed — the AI Builder's default model had been retired (2026-12-02)
+
+- **Why:** Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and it was the code default for "Build with AI" (`DEFAULT_BUILDER_MODEL`). Where no admin had chosen a builder model, every builder request failed with a 404 from Anthropic. The live provider smoke run after PR #70 found it.
+- **What:** the default is now `anthropic/claude-sonnet-5-5`. An admin-chosen default (Admin → LLM models → "Build with AI" models) still takes precedence. The three new Decision live tests also wired their decision exits properly (one labelled edge per outcome); the API had refused the unlabelled edge with 422.
+
+### Changed — Documents inline code and current test counts (2026-12-02)
+
+- **Why:** inline code in Documents showed the typography plugin's literal backticks, and the README, `CLAUDE.md` and overview still quoted the 2026-11-28 test counts.
+- **What:** inline code in Documents renders on a light grey background with no backticks; the test counts read 3,835 backend (2,794 unit, 1,041 integration-marked) and 503 frontend.
+
+## Live in production — `main` at `d97e4a3` (deployed 2026-12-02)
+
+Everything below this heading is running in production. Recent deploys:
+
+| PR | Merge commit | Deployed | What it carried |
+|---|---|---|---|
+| #70 | `d97e4a3` | 2026-12-02 | Anthropic SDK 2.x (ADR-0042: no sampling parameters to Claude, native structured output on Claude 5.x, guardrails no-verdict fails the step), Node 24, Next.js 16 (`proxy.ts`), Tailwind 4, dark-mode and shadcn style fixes |
+| #68 | `41a4d67` | 2026-12-02 | Every step reached by parallel paths waits for all of them (ADR-0040), in-app Documents (ADR-0041), OpenTelemetry export removed (ADR-0039), ESLint in CI, collapsible AI panel, revision `0008_drop_workflow_id_idx`, frontend OpenSSL 3.5.10 |
+| #59 | `455b9d6` | 2026-11-30 | In-app Insights (revision `0007_llm_usage`, ADR-0038), documentation audit and configuration reference, AI Builder `transform` description fix, Composer logo |
+| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
+| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
+| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
+| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
+| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
+
+Production database schema: Alembic head `0008_drop_workflow_id_idx`.
+
 ### Changed — Anthropic API 2026-10-21; Claude uses default sampling (2026-12-02)
 
 - **Why:** `langchain-anthropic` was capped below 1.7 because SDK 2.x rejects `temperature`, `top_p` and `top_k`. The owner approved the upgrade.
@@ -28,22 +55,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **Dark mode decision:** the app has no `ThemeProvider`, so it is light-only. `dark:` is now bound to a `.dark` class that is never set (`@custom-variant dark` in `globals.css`); before, `dark:` followed the OS setting and OS-dark users saw light text on a light page in Documents and the AI panel. The sonner toaster defaults to light. A real dark theme is in the deferred backlog.
 - **Also:** minor and patch updates (lucide-react 1.86, @axe-core/playwright 4.14.1, postcss 8.5.34, shadcn 4.23.1).
 - **Docs:** Next.js 16, Node 24 and Tailwind 4 in the READMEs, getting-started, architecture, operations and Vercel setup pages.
-
-## Live in production — `main` at `41a4d67` (deployed 2026-12-02)
-
-Everything below this heading is running in production. Recent deploys:
-
-| PR | Merge commit | Deployed | What it carried |
-|---|---|---|---|
-| #68 | `41a4d67` | 2026-12-02 | Every step reached by parallel paths waits for all of them (ADR-0040), in-app Documents (ADR-0041), OpenTelemetry export removed (ADR-0039), ESLint in CI, collapsible AI panel, revision `0008_drop_workflow_id_idx`, frontend OpenSSL 3.5.10 |
-| #59 | `455b9d6` | 2026-11-30 | In-app Insights (revision `0007_llm_usage`, ADR-0038), documentation audit and configuration reference, AI Builder `transform` description fix, Composer logo |
-| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
-| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
-| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
-| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
-| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
-
-Production database schema: Alembic head `0008_drop_workflow_id_idx`.
 
 ### Added — in-app Documents (2026-12-02)
 

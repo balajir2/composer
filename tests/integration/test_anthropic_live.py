@@ -39,11 +39,24 @@ async def _run(client: AsyncClient, middle: dict[str, Any], text: str) -> dict[s
         {**middle, "position": {"x": 200, "y": 0}},
         {"id": "e", "type": "end", "position": {"x": 300, "y": 0}, "data": {"label": "E"}},
     ]
-    edges = [
+    edges: list[dict[str, Any]] = [
         {"id": "e1", "source": "s", "target": "ss"},
         {"id": "e2", "source": "ss", "target": middle["id"]},
-        {"id": "e3", "source": middle["id"], "target": "e"},
     ]
+    # A decision must wire every outcome (true/false, or one edge per option
+    # label); the API refuses an unlabelled exit with 422. Other steps have one.
+    if middle["type"] == "decision":
+        data = middle["data"]
+        branches = (
+            ["true", "false"]
+            if data.get("mode") == "binary"
+            else [o["label"] for o in data["options"]]
+        )
+        edges += [
+            {"id": f"e3-{b}", "source": middle["id"], "target": "e", "branch": b} for b in branches
+        ]
+    else:
+        edges.append({"id": "e3", "source": middle["id"], "target": "e"})
     wf = await client.post(
         "/workflows", json={"name": "ADR-0042 live", "nodes": nodes, "edges": edges}
     )

@@ -28,7 +28,7 @@ def _db(
     """Fake the repository layer in memory; the 'session' is a stand-in object."""
     values = settings if settings is not None else {}
     models = enabled or [
-        ("anthropic", "claude-sonnet-4-5", "Sonnet"),
+        ("anthropic", "claude-sonnet-5-5", "Sonnet"),
         ("openai", "gpt-5", None),
         ("groq", "llama", None),
     ]
@@ -79,14 +79,14 @@ async def test_admin_allowed_models_are_offered_alongside_the_default(
     db = _db(
         monkeypatch,
         {
-            "builder_model": "anthropic/claude-sonnet-4-5",
+            "builder_model": "anthropic/claude-sonnet-5-5",
             "builder_allowed_models": '["openai/gpt-5"]',
         },
     )
 
     policy = await load_policy(db)
 
-    assert policy.allowed_ids == ["anthropic/claude-sonnet-4-5", "openai/gpt-5"]
+    assert policy.allowed_ids == ["anthropic/claude-sonnet-5-5", "openai/gpt-5"]
 
 
 async def test_models_disabled_in_the_catalog_are_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -129,7 +129,7 @@ async def test_labels_come_from_the_catalog(monkeypatch: pytest.MonkeyPatch) -> 
     policy = await load_policy(_db(monkeypatch, {"builder_allowed_models": '["openai/gpt-5"]'}))
 
     labels = {m.id: m.label for m in policy.options}
-    assert labels["anthropic/claude-sonnet-4-5"] == "Sonnet"
+    assert labels["anthropic/claude-sonnet-5-5"] == "Sonnet"
     assert labels["openai/gpt-5"] == "openai/gpt-5"  # no label -> falls back to the id
 
 
@@ -139,7 +139,7 @@ async def test_save_policy_validates_against_the_enabled_catalog(
     db = _db(monkeypatch)
 
     with pytest.raises(ValueError, match="openai/missing"):
-        await save_policy(db, default="anthropic/claude-sonnet-4-5", allowed=["openai/missing"])
+        await save_policy(db, default="anthropic/claude-sonnet-5-5", allowed=["openai/missing"])
 
 
 async def test_save_policy_round_trips_and_keeps_the_default_allowed(

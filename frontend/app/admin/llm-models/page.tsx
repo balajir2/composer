@@ -376,7 +376,7 @@ function CreateModelDialog({ existing }: { existing: LlmModelSummary[] }) {
                 <Input
                   id="new-model-id"
                   required
-                  placeholder="e.g. claude-sonnet-4-5-20250929"
+                  placeholder="e.g. claude-sonnet-5-5"
                   value={modelId}
                   onChange={(e) => setModelId(e.target.value)}
                 />
