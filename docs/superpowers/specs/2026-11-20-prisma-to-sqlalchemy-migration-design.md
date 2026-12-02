@@ -187,7 +187,7 @@ No `prisma` import anywhere; Node.js and asyncpg removed from the backend image;
 
 - Schema redesign or renames
 - Query optimisation beyond like-for-like
-- Moving the Anthropic API version (held at 2023-06-01; `langchain-anthropic` capped below 1.7)
+- Moving the Anthropic API version (held at 2023-06-01; `langchain-anthropic` capped below 1.7) (lifted by ADR-0042, 2026-12-02)
 - Python upgrade (planned for 3.15 after this migration)
 
 ## 7. Risks
