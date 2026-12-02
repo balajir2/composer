@@ -344,6 +344,8 @@ Pass-through behaviour: `lastOutput` is **not** overwritten — upstream content
 
 Branch on `{{<node_alias>.passed}}` with an `if-else` to deliver-or-redact.
 
+**No verdict means failure, not a pass.** Each check asks the model for a single YES or NO. If the reply holds neither (it is empty, contains only reasoning, or is prose with no verdict), the node fails with `Guardrail check returned no verdict` in both `block` and `warn` modes. `warn` only softens *detected* violations. A check that could not decide is never counted as safe. Retry, or pick a model that answers directly.
+
 #### `gamma-ai`
 
 Generate a slide deck via [Gamma](https://gamma.app)'s API.
