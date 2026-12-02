@@ -61,6 +61,31 @@ describe("MarkdownView headings", () => {
     expect(ids).toEqual(["setup", "setup-1"]);
   });
 
+  it("announces when copying a heading link fails", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<MarkdownView markdown={"## Approvals"} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("link", { name: "Link to section: Approvals" }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Copy failed");
+  });
+
+  it("renders afterTitle right after the leading H1 without changing heading ids", () => {
+    render(
+      <MarkdownView
+        markdown={"# Setup\n\nintro\n\n## Setup"}
+        afterTitle={<p data-testid="after">Updated today</p>}
+      />
+    );
+    const h1 = screen.getByRole("heading", { level: 1 });
+    const after = screen.getByTestId("after");
+    expect(h1.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(h1.nextElementSibling).toBe(after);
+    expect(screen.getAllByRole("heading").map((h) => h.id)).toEqual(["setup", "setup-1"]);
+    expect(screen.getAllByTestId("after")).toHaveLength(1);
+  });
+
   it("can demote the H1 to an H2 without changing its id", () => {
     render(<MarkdownView markdown={"# Composer"} demoteTitle />);
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();

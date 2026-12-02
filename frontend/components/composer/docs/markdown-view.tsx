@@ -2,7 +2,10 @@
 
 import {
   Children,
+  createContext,
   isValidElement,
+  useContext,
+  useMemo,
   useEffect,
   useRef,
   useState,
@@ -10,7 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSlug from "rehype-slug";
 import { CodeBlock } from "./code-block";
@@ -26,11 +29,16 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
+/** Content to show right after the page's leading H1 (the one on `line`). */
+const TitleContext = createContext<{ line: number; after: ReactNode } | null>(null);
+
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
 
 function heading(Tag: HeadingTag) {
-  function Heading({ id, children }: ComponentProps<"h1">) {
-    const [copied, setCopied] = useState(false);
+  function Heading({ id, children, node }: ComponentProps<"h1"> & ExtraProps) {
+    const title = useContext(TitleContext);
+    const showAfter = Tag === "h1" && title !== null && node?.position?.start.line === title.line;
+    const [notice, setNotice] = useState("");
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(
       () => () => {
@@ -42,35 +50,39 @@ function heading(Tag: HeadingTag) {
     // The link still navigates (so the hash updates); it also copies the full URL.
     async function copyLink() {
       if (!id) return;
+      let result = "Link copied";
       try {
         await navigator.clipboard.writeText(new URL(`#${id}`, window.location.href).href);
       } catch {
-        return;
+        result = "Copy failed";
       }
-      setCopied(true);
+      setNotice(result);
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 2000);
+      timer.current = setTimeout(() => setNotice(""), 2000);
     }
 
     return (
-      <Tag id={id} className="group scroll-mt-20 outline-none">
-        {children}
-        {id ? (
-          <>
-            <a
-              href={`#${id}`}
-              aria-label={`Link to section: ${textOf(children)}`}
-              onClick={copyLink}
-              className="ml-2 text-muted-foreground no-underline opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 print:hidden [@media(pointer:coarse)]:opacity-60"
-            >
-              #
-            </a>
-            <span role="status" aria-live="polite" className="sr-only">
-              {copied ? "Link copied" : ""}
-            </span>
-          </>
-        ) : null}
-      </Tag>
+      <>
+        <Tag id={id} className="group scroll-mt-20 outline-none">
+          {children}
+          {id ? (
+            <>
+              <a
+                href={`#${id}`}
+                aria-label={`Link to section: ${textOf(children)}`}
+                onClick={copyLink}
+                className="ml-2 text-muted-foreground no-underline opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 print:hidden [@media(pointer:coarse)]:opacity-60"
+              >
+                #
+              </a>
+              <span role="status" aria-live="polite" className="sr-only">
+                {notice}
+              </span>
+            </>
+          ) : null}
+        </Tag>
+        {showAfter ? title.after : null}
+      </>
     );
   }
   return Heading;
@@ -146,18 +158,29 @@ const REHYPE_PLUGINS = [rehypeSlug];
 export function MarkdownView({
   markdown,
   demoteTitle = false,
+  afterTitle,
 }: {
   markdown: string;
+  /** Shown right after the leading H1, when the Markdown starts with one. */
+  afterTitle?: ReactNode;
   /** Show a leading H1 as an H2, for a page that already has its own title. */
   demoteTitle?: boolean;
 }) {
+  const title = useMemo(() => {
+    if (afterTitle == null || !/^\s*#[ \t]+\S/.test(markdown)) return null;
+    // The leading H1 sits on the first non-blank line.
+    const line = markdown.split("\n").findIndex((l) => l.trim() !== "") + 1;
+    return { line, after: afterTitle };
+  }, [markdown, afterTitle]);
   return (
-    <ReactMarkdown
-      remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={REHYPE_PLUGINS}
-      components={demoteTitle ? DEMOTED_COMPONENTS : COMPONENTS}
-    >
-      {markdown}
-    </ReactMarkdown>
+    <TitleContext.Provider value={title}>
+      <ReactMarkdown
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
+        components={demoteTitle ? DEMOTED_COMPONENTS : COMPONENTS}
+      >
+        {markdown}
+      </ReactMarkdown>
+    </TitleContext.Provider>
   );
 }

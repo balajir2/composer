@@ -8,9 +8,10 @@ vi.mock("@/lib/api/documents", () => api);
 vi.mock("next/navigation", () => ({ usePathname: () => "/docs/manuals/designer-guide" }));
 vi.mock("./markdown-view", () => ({
   // Mirrors the real renderer: the Markdown's own leading "# Title" becomes the page H1.
-  MarkdownView: ({ markdown }: { markdown: string }) => (
+  MarkdownView: ({ markdown, afterTitle }: { markdown: string; afterTitle?: React.ReactNode }) => (
     <div data-testid="md">
       {markdown.startsWith("# ") && <h1>{markdown.split("\n")[0]?.slice(2)}</h1>}
+      {markdown.startsWith("# ") && afterTitle}
       <p>{markdown}</p>
       <h2 id="nodes">Nodes</h2>
     </div>
@@ -79,6 +80,26 @@ describe("DocPageView", () => {
       "DocumentsUser manualsDesigner guide"
     );
     expect(api.getDocumentPage).toHaveBeenCalledWith("manuals/designer-guide");
+    await waitFor(() => expect(h1).toHaveFocus());
+  });
+
+  it("puts the updated line after the page title, whichever supplies it", async () => {
+    renderView();
+    const h1 = await screen.findByRole("heading", { level: 1 });
+    const date = screen.getByText(/Updated Nov 30, 2026/);
+    expect(h1.compareDocumentPosition(date) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+    api.getDocumentPage.mockResolvedValue({ ...PAGE, markdown: "Just text." });
+    renderView();
+    const own = await screen.findByRole("heading", { level: 1 });
+    const date2 = screen.getByText(/Updated Nov 30, 2026/);
+    expect(own.compareDocumentPosition(date2) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("survives a malformed hash and focuses the title", async () => {
+    window.location.hash = "#%";
+    renderView();
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Designer guide" });
     await waitFor(() => expect(h1).toHaveFocus());
   });
 

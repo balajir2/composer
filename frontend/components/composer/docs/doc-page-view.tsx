@@ -33,7 +33,13 @@ export function DocPageView({ slug }: { slug: string }) {
   // screen readers announce the new page.
   useEffect(() => {
     if (!loadedSlug) return;
-    const id = decodeURIComponent(window.location.hash.slice(1));
+    const raw = window.location.hash.slice(1);
+    let id = raw;
+    try {
+      id = decodeURIComponent(raw);
+    } catch {
+      /* malformed escape such as "#%": use the text as typed */
+    }
     const target = id ? document.getElementById(id) : null;
     const focus = (el: HTMLElement, options?: FocusOptions) => {
       if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
@@ -84,6 +90,11 @@ export function DocPageView({ slug }: { slug: string }) {
   const doc = page.data;
   const updated = doc.updated ? parseISODate(doc.updated) : undefined;
   const titled = hasLeadingTitle(doc.markdown);
+  const dateLine = updated ? (
+    <p className="not-prose mb-6 text-sm text-muted-foreground">
+      Updated {formatDateDisplay(updated)}
+    </p>
+  ) : null;
 
   return (
     <DocsShell
@@ -98,12 +109,8 @@ export function DocPageView({ slug }: { slug: string }) {
         {/* The Markdown is rendered whole so heading ids match the server's. A page whose
             Markdown has no leading H1 gets the manifest title as its H1 instead. */}
         {!titled && <h1 className="outline-none">{doc.title}</h1>}
-        {updated && (
-          <p className="not-prose mb-6 text-sm text-muted-foreground">
-            Updated {formatDateDisplay(updated)}
-          </p>
-        )}
-        <MarkdownView markdown={doc.markdown} />
+        {!titled && dateLine}
+        <MarkdownView markdown={doc.markdown} afterTitle={dateLine} />
         <DocPager prev={doc.prev} next={doc.next} />
       </div>
     </DocsShell>
