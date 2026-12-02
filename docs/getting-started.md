@@ -167,6 +167,10 @@ uv run pytest -m "not integration" -q
 cd frontend && npm run format:check && npm run lint && npm run type-check && npm test
 ```
 
+## Documents
+
+Once you are signed in, **Documents** in the navigation opens these guides inside Composer, so you do not need the repository. Press **Ctrl+K** (or `/`) on any documentation page to search every guide and every step. The **Flow definitions** section lists each step type with its settings, and a page for each workflow you own or are assigned shows its steps, inputs and a read-only diagram.
+
 ## Where to next
 
 - **Build something real** — [designer-guide.md](designer-guide.md) covers every node type, variable substitution, templates, publishing, document uploads.

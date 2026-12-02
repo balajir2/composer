@@ -8,6 +8,14 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Added — in-app Documents (2026-12-02)
+
+- **Why:** the guides, runbooks and API reference were only readable in the repository, and nothing in the app explained what a step does or what a workflow is made of.
+- **What:** a **Documents** section (`/docs`) for every signed-in user. It shows every page listed in `docs/manifest.json` with Markdown rendering, a table of contents, highlighted code, Mermaid diagrams, prev/next links and last-updated dates; **Ctrl+K** search across every page and step; a generated **Flow definitions** step reference (one page per node type, built from the AI Builder catalog and node models); and a generated page per workflow (steps in order, inputs, warnings and a read-only diagram, with secrets masked). The list shows a user's own and assigned workflows (all of them for admins); a page by id follows `GET /workflows/{id}`.
+- **How:** new `src/documents/` package and `GET /documents/*` routes (sign-in, 120 / min per user, ETag and 304 on the search index, `nosniff` and a sandbox CSP on SVG assets). The workflow visibility rule is now shared by `/workflows` and the docs pages. The frontend does not bundle the content; the code highlighter uses Shiki's JavaScript regex engine so it works without `'unsafe-eval'`. The backend image ships only the manifest's files (`.dockerignore` allow-list, guarded by `tests/unit/documents/test_dockerignore.py`), and `scripts/record_doc_dates.py` records page dates at build (CI and deploy). A Playwright spec (`frontend/e2e/docs.spec.ts`) is in the CI smoke set. No schema change.
+- **Adding a page** takes a manifest entry and a `.dockerignore` re-include; the tests fail if either is missing.
+- **Docs:** ADR-0041; `docs/README.md` (manifest format and how to add a page), a Documents section in the getting-started, Designer and admin guides, the `/documents` routes in `docs/api-reference.md`, `docs/architecture.md`.
+
 ### Changed — ESLint runs in CI; React Compiler lint rules re-enabled (2026-12-01)
 
 - **Why:** the lint gate was local only, and three React Compiler rules (`react-hooks/set-state-in-effect`, `refs`, `incompatible-library`) had been switched off to land the eslint-config-next 16 upgrade.

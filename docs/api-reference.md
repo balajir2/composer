@@ -361,6 +361,21 @@ POST   /admin/tools/{id}/test-connection                tool provider check
 
 Not part of the public surface: `POST /internal/claim-and-run`, `/internal/sweep` and `/internal/poll-file-triggers` (OIDC-authenticated, called only by Cloud Tasks and Cloud Scheduler), and `DELETE /internal/test-users/me`, a self-service cleanup for e2e accounts that is registered only when `ENVIRONMENT != production`.
 
+## Documents
+
+The in-app documentation (ADR-0041). Every route needs a signed-in user of any role (`Authorization: Bearer`), is rate limited at 120 / min per user (see [Rate limits](#rate-limits)), and answers `404 {"detail": "Document not found."}` for anything it does not serve. Pages and assets come only from the pages listed in `docs/manifest.json`; no path is built from request input. Response fields are camelCase.
+
+| Route | Returns |
+|---|---|
+| `GET /documents` | Navigation: `{sections: [{id, title, pages: [{slug, title, updated}]}]}`. `updated` is the page's last commit date (ISO, or null when `docs/.dates.json` is missing). |
+| `GET /documents/page/{slug}` | One page: `{slug, title, sectionId, sectionTitle, markdown, headings: [{level, text, id}], prev, next, updated}`, where `prev` and `next` are `{slug, title}` or null. |
+| `GET /documents/search-index` | A JSON array of `{slug, title, section, headings, text}`, one per manifest page plus one per step type (slug `flows/steps/<type>`). It carries a strong `ETag` and `Cache-Control: private, max-age=300`; send `If-None-Match` (a list and `W/` prefixes are accepted, `*` matches) to get `304` with no body. |
+| `GET /documents/assets/{path}` | An image referenced by a listed page. Sent with `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=3600`; SVGs also carry `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` so scripts in them never run. |
+| `GET /documents/steps` | `[{type, label, category, purpose}]` for every step type (the generated step reference index). |
+| `GET /documents/steps/{type}` | `{type, label, category, purpose, credentials, fields: [{name, type, required, default, description, secret}], notes}`. 404 for an unknown type. |
+| `GET /documents/workflows?limit=&offset=` | `{total, items: [{id, name, description, status, updatedAt}]}`, `limit` 1-100 (default 50). The workflows the caller owns or is assigned; admins see all. |
+| `GET /documents/workflows/{id}` | A generated page for one workflow (steps in order, inputs, warnings, graph). Visibility follows `GET /workflows/{id}`, so a workflow the caller cannot read is 404 and a public one is readable. Secret values are masked. |
+
 ## Insights
 
 ```
