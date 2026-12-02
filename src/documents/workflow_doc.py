@@ -7,8 +7,11 @@ any setting whose name looks like a credential is masked again here.
 
 import heapq
 import json
+import logging
+import re
 from collections import defaultdict
 from typing import Any, cast
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -26,6 +29,96 @@ _MAX_SETTING_LENGTH = 200
 _BRANCHING = {"if-else", "decision", "while"}
 _SKIP_SETTINGS = _GUIDE_SKIP | {"inputVariables", "inputs"}
 _MARKERS = {REDACTED_MARKER, JIRA_TOKEN_REDACTED}
+
+logger = logging.getLogger(__name__)
+
+# Names whose value is a credential. Broader than the builder's SECRET_FIELD: it also
+# catches header names ("X-Custom-Token", "Cookie") and nested keys ("oauthClientSecret").
+_SECRET_NAME_PARTS = (
+    "token",
+    "secret",
+    "password",
+    "apikey",
+    "api-key",
+    "api_key",
+    "credential",
+    "auth",
+)
+_SECRET_NAMES = {"authorization", "cookie", "set-cookie", "proxy-authorization", "x-api-key"}
+_SECRET_QUERY_PARAMS = {
+    "api_key",
+    "apikey",
+    "token",
+    "key",
+    "sig",
+    "signature",
+    "secret",
+    "password",
+    "access_token",
+}
+_URL = re.compile(r"^https?://", re.IGNORECASE)
+
+
+def _is_secret_name(name: str) -> bool:
+    lowered = name.lower()
+    return (
+        bool(SECRET_FIELD.search(name))
+        or lowered in _SECRET_NAMES
+        or any(part in lowered for part in _SECRET_NAME_PARTS)
+    )
+
+
+def _mask_url(url: str) -> str:
+    """Drop ``user:pass@`` and mask the values of secret-looking query parameters."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return REDACTED_MARKER
+    pieces: list[str] = []
+    for piece in parts.query.split("&") if parts.query else []:
+        name, eq, _value = piece.partition("=")
+        secret = name.lower() in _SECRET_QUERY_PARAMS or _is_secret_name(name)
+        pieces.append(f"{name}={REDACTED_MARKER}" if eq and secret else piece)
+    return urlunsplit(
+        (
+            parts.scheme,
+            parts.netloc.rpartition("@")[2],
+            parts.path,
+            "&".join(pieces),
+            parts.fragment,
+        )
+    )
+
+
+def _mask(value: Any) -> Any:
+    """Deep-copy ``value`` with credentials masked, whatever shape they arrive in."""
+    if isinstance(value, str):
+        if value in _MARKERS:
+            return value
+        if value.startswith("enc:"):
+            return REDACTED_MARKER
+        return _mask_url(value) if _URL.match(value) else value
+    if isinstance(value, dict):
+        source = cast("dict[Any, Any]", value)
+        masked: dict[Any, Any] = {}
+        pair_name = next(
+            (
+                source[k]
+                for k in ("key", "name")
+                if isinstance(source.get(k), str) and "value" in source
+            ),
+            None,
+        )
+        pair_secret = isinstance(pair_name, str) and _is_secret_name(pair_name)
+        for key, item in source.items():
+            is_secret = (isinstance(key, str) and _is_secret_name(key)) or (
+                pair_secret and key == "value"
+            )
+            masked[key] = REDACTED_MARKER if is_secret and item else _mask(item)
+        return masked
+    if isinstance(value, list):
+        return [_mask(item) for item in cast("list[Any]", value)]
+    return value
 
 
 class _DocModel(BaseModel):
@@ -120,6 +213,11 @@ def _waiting(read: WorkflowRead) -> set[str]:
             {"name": read.name, "nodes": read.nodes, "edges": read.edges}
         )
     except ValueError:
+        logger.debug(
+            "barrier analysis skipped for workflow %s: it does not parse as an engine workflow",
+            read.id,
+            exc_info=True,
+        )
         return set()
     nodes = {n.id: n for n in workflow.nodes}
     return set(analyze_barriers(nodes, list(workflow.edges)).waiting_steps)
@@ -240,11 +338,11 @@ def _settings(node: dict[str, Any]) -> list[tuple[str, str]]:
     for name, value in _data(node).items():
         if name in _SKIP_SETTINGS or value is None or value in ("", [], {}):
             continue
-        if SECRET_FIELD.search(name):
-            text = value if value in _MARKERS else REDACTED_MARKER
+        if _is_secret_name(name):
+            text = value if isinstance(value, str) and value in _MARKERS else REDACTED_MARKER
             settings.append((name, text))
             continue
-        settings.append((name, _setting_text(value)))
+        settings.append((name, _setting_text(_mask(value))))
     return settings
 
 

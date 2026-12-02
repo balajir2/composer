@@ -588,10 +588,11 @@ async def load_viewable_workflow(
 async def list_viewable_workflows(
     session: AsyncSession, user_id: str, role: str, limit: int, offset: int
 ) -> tuple[list[WorkflowRead], int]:
-    """Workflows this user may open, for pages that list them.
+    """Workflows to list for this user: their own and assigned ones, everything for admins.
 
-    Admin gets every workflow (mine=False); everyone else gets the ones they own
-    or are assigned (mine=True).
+    This is narrower than what ``load_viewable_workflow`` (and so ``GET
+    /workflows/{id}``) allows by id, which also opens public workflows.
+    Admin gets every workflow (mine=False); everyone else gets mine=True.
     """
     rows, total = await workflows_repo.list_page(
         session,
