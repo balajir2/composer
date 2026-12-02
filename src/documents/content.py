@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.documents.links import rewrite_links
+from src.documents.links import rewrite_links_collect
 from src.documents.manifest import load_manifest
 from src.documents.markdown import Heading, extract_headings, plain_text
 
@@ -61,12 +61,18 @@ def _read_dates(docs_root: Path) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items() if isinstance(v, str)}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
 
 
-def _collect_assets(docs_root: Path) -> dict[str, Path]:
+def _collect_assets(docs_root: Path, referenced: set[str]) -> dict[str, Path]:
+    """Images referenced from manifest pages that really live under ``docs_root``."""
     root = docs_root.resolve()
     assets: dict[str, Path] = {}
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and path.suffix.lower() in _ASSET_EXTS:
-            assets[path.relative_to(root).as_posix()] = path
+    for rel in sorted(referenced):
+        path = root / rel
+        if (
+            path.suffix.lower() in _ASSET_EXTS
+            and path.is_file()
+            and path.resolve().is_relative_to(root)
+        ):
+            assets[rel] = path
     return assets
 
 
@@ -77,9 +83,11 @@ def build_store(docs_root: Path) -> DocumentStore:
 
     flat = [(section, page) for section in manifest.sections for page in section.pages]
     pages: dict[str, DocumentPage] = {}
+    referenced: set[str] = set()
     for i, (section, page) in enumerate(flat):
         raw = (docs_root / page.file).read_text(encoding="utf-8")
-        markdown = rewrite_links(raw, page.file, file_to_slug)
+        markdown, images = rewrite_links_collect(raw, page.file, file_to_slug)
+        referenced |= images
         prev = PageRef(flat[i - 1][1].slug, flat[i - 1][1].title) if i > 0 else None
         nxt = PageRef(flat[i + 1][1].slug, flat[i + 1][1].title) if i + 1 < len(flat) else None
         pages[page.slug] = DocumentPage(
@@ -98,7 +106,9 @@ def build_store(docs_root: Path) -> DocumentStore:
     sections = tuple(
         SectionInfo(s.id, s.title, tuple(p.slug for p in s.pages)) for s in manifest.sections
     )
-    return DocumentStore(sections=sections, pages=pages, assets=_collect_assets(docs_root))
+    return DocumentStore(
+        sections=sections, pages=pages, assets=_collect_assets(docs_root, referenced)
+    )
 
 
 @functools.cache
