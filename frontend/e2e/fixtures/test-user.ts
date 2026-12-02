@@ -20,13 +20,36 @@ export interface TestUser {
 // by hand.
 const createdUsers: TestUser[] = [];
 
+// POST /auth/register is rate limited (5 a minute per client in the default
+// config). The smoke specs together register more users than that within a
+// minute, so a 429 here means "wait", not "fail": honour Retry-After and try
+// again, within a bound that stays well inside Playwright's 60 s test timeout.
+const REGISTER_MAX_WAIT_MS = 40_000;
+
+function retryAfterMs(header: string | undefined, body: string): number {
+  const fromHeader = Number(header);
+  if (Number.isFinite(fromHeader) && fromHeader > 0) return fromHeader * 1000;
+  const fromBody = /Retry after (\d+)/i.exec(body);
+  return fromBody ? Number(fromBody[1]) * 1000 : 5000;
+}
+
 export async function createTestUser(): Promise<TestUser> {
   const email = `pw-${crypto.randomBytes(4).toString("hex")}@example.com`;
   const password = "correct-horse-battery-staple";
   const ctx = await request.newContext();
-  const r = await ctx.post(`${apiUrl}/auth/register`, {
+  let waited = 0;
+  let r = await ctx.post(`${apiUrl}/auth/register`, {
     data: { email, password, displayName: "Playwright" },
   });
+  while (r.status() === 429) {
+    const wait = retryAfterMs(r.headers()["retry-after"], await r.text()) + 250;
+    if (waited + wait > REGISTER_MAX_WAIT_MS) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    waited += wait;
+    r = await ctx.post(`${apiUrl}/auth/register`, {
+      data: { email, password, displayName: "Playwright" },
+    });
+  }
   if (r.status() !== 201) {
     throw new Error(`register failed: ${r.status()} ${await r.text()}`);
   }
