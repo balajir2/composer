@@ -3,7 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-type NavItem = { href: string; label: string };
+type NavItem = {
+  href: string;
+  label: string;
+  /** Path prefix that also lights this item, so every page in a section highlights it. */
+  match?: string;
+  /** Active only on `href` itself (and `match`), never on deeper paths. */
+  exact?: boolean;
+};
 type NavGroup = {
   label: string;
   /** The group's "landing" page — the section header itself is clickable. */
@@ -35,6 +42,22 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: "Documents",
+    href: "/docs",
+    items: [
+      { href: "/docs", label: "Overview", match: "/docs/overview", exact: true },
+      { href: "/docs/manuals/getting-started", label: "User manuals", match: "/docs/manuals" },
+      { href: "/docs/flows/steps", label: "Flow definitions", match: "/docs/flows" },
+      {
+        href: "/docs/architecture/architecture",
+        label: "Architecture",
+        match: "/docs/architecture",
+      },
+      { href: "/docs/operations/overview", label: "Operations", match: "/docs/operations" },
+      { href: "/docs/api/reference", label: "API reference", match: "/docs/api" },
+    ],
+  },
+  {
     label: "Admin",
     href: "/admin",
     adminOnly: true,
@@ -58,6 +81,11 @@ function isActive(pathname: string, href: string): boolean {
   return pathname.startsWith(href + "/");
 }
 
+function itemMatches(pathname: string, it: NavItem): boolean {
+  if (pathname === it.href || (it.match !== undefined && isActive(pathname, it.match))) return true;
+  return !it.exact && isActive(pathname, it.href);
+}
+
 export function RoleNav({
   userRole,
 }: {
@@ -75,7 +103,7 @@ export function RoleNav({
         // href) matches the current path.  We use this to highlight the
         // section header so users always know where they are at a glance.
         const groupActive =
-          isActive(pathname, group.href) || group.items.some((it) => isActive(pathname, it.href));
+          isActive(pathname, group.href) || group.items.some((it) => itemMatches(pathname, it));
         return (
           <div key={group.href} className="flex flex-col">
             <Link
@@ -92,9 +120,9 @@ export function RoleNav({
                 // A sibling with a longer matching href wins, so "/designer/insights"
                 // does not also light up "Workflows" ("/designer").
                 const active =
-                  isActive(pathname, it.href) &&
+                  itemMatches(pathname, it) &&
                   !group.items.some(
-                    (o) => o.href.length > it.href.length && isActive(pathname, o.href)
+                    (o) => o.href.length > it.href.length && itemMatches(pathname, o)
                   );
                 return (
                   <Link
