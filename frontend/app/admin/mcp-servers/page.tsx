@@ -120,7 +120,7 @@ export default function AdminMcpServersPage() {
                 <TableRow key={server.id}>
                   <TableCell className="font-medium">{server.name}</TableCell>
                   <TableCell>
-                    <code className="break-all text-xs text-muted-foreground">{server.url}</code>
+                    <code className="text-xs break-all text-muted-foreground">{server.url}</code>
                   </TableCell>
                   <TableCell>
                     <Badge variant="secondary">{server.authType}</Badge>

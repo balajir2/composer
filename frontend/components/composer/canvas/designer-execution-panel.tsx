@@ -202,7 +202,7 @@ export function DesignerExecutionPanel({
       {/* Header */}
       <div className="flex items-center justify-between border-b px-4 py-3">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Draft execution
           </p>
           <div className="mt-1 flex items-center gap-2">
@@ -232,11 +232,11 @@ export function DesignerExecutionPanel({
           <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
             <div className="mb-2 flex items-center gap-2">
               <Clock className="size-3.5 shrink-0 text-amber-600" />
-              <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+              <p className="text-xs font-semibold tracking-wide text-amber-700 uppercase">
                 Approval required
               </p>
             </div>
-            <p className="mb-2 whitespace-pre-wrap break-words rounded-md border bg-background px-2 py-1.5 text-xs text-foreground">
+            <p className="mb-2 rounded-md border bg-background px-2 py-1.5 text-xs wrap-break-word whitespace-pre-wrap text-foreground">
               {pendingApproval.prompt || "This workflow requires your approval to continue."}
             </p>
             <Textarea
@@ -273,10 +273,10 @@ export function DesignerExecutionPanel({
             stale default or a prompt with a hardcoded literal). */}
         {execution?.input !== null && execution?.input !== undefined && (
           <div className="mb-4">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <p className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Input
             </p>
-            <pre className="bg-muted/40 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md border px-2 py-1 font-mono text-[11px] text-muted-foreground">
+            <pre className="max-h-32 overflow-auto rounded-md border bg-muted/40 px-2 py-1 font-mono text-[11px] wrap-break-word whitespace-pre-wrap text-muted-foreground">
               {typeof execution.input === "string"
                 ? execution.input
                 : JSON.stringify(execution.input, null, 2)}
@@ -287,11 +287,11 @@ export function DesignerExecutionPanel({
         {/* Top-level failure — rare case where the executor fails before any
             node_started event (e.g. validation). */}
         {status === "failed" && execution?.error && (
-          <div className="border-destructive/40 bg-destructive/10 mb-4 flex items-start gap-2 rounded-md border px-3 py-2 text-destructive">
+          <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">
             <AlertCircle className="mt-0.5 size-4 shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="font-semibold">Execution failed</div>
-              <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-xs">
+              <pre className="mt-1 font-mono text-xs wrap-break-word whitespace-pre-wrap">
                 {execution.error}
               </pre>
             </div>
@@ -342,7 +342,7 @@ export function DesignerExecutionPanel({
                   </Badge>
                 </div>
                 {n.error && (
-                  <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] text-destructive">
+                  <pre className="mt-1 font-mono text-[11px] wrap-break-word whitespace-pre-wrap text-destructive">
                     {n.error}
                   </pre>
                 )}
@@ -351,7 +351,7 @@ export function DesignerExecutionPanel({
                     <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
                       input
                     </summary>
-                    <pre className="bg-muted/40 mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded px-2 py-1 font-mono text-muted-foreground">
+                    <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/40 px-2 py-1 font-mono wrap-break-word whitespace-pre-wrap text-muted-foreground">
                       {typeof n.input === "string" ? n.input : JSON.stringify(n.input, null, 2)}
                     </pre>
                   </details>
@@ -361,7 +361,7 @@ export function DesignerExecutionPanel({
                     <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
                       output
                     </summary>
-                    <pre className="bg-muted/60 mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded px-2 py-1 font-mono text-muted-foreground">
+                    <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/60 px-2 py-1 font-mono wrap-break-word whitespace-pre-wrap text-muted-foreground">
                       {typeof n.output === "string" ? n.output : JSON.stringify(n.output, null, 2)}
                     </pre>
                   </details>
@@ -376,10 +376,10 @@ export function DesignerExecutionPanel({
           execution?.output !== null &&
           execution?.output !== undefined && (
             <div className="mt-4">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <p className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Final output
               </p>
-              <pre className="bg-muted/60 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border px-2 py-1 font-mono text-[11px] text-muted-foreground">
+              <pre className="max-h-60 overflow-auto rounded-md border bg-muted/60 px-2 py-1 font-mono text-[11px] wrap-break-word whitespace-pre-wrap text-muted-foreground">
                 {typeof execution.output === "string"
                   ? execution.output
                   : JSON.stringify(execution.output, null, 2)}

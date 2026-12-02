@@ -15,14 +15,14 @@ export function PlanCard({
   disabled?: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-violet-200 bg-card p-3 shadow-sm dark:border-violet-800">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <div className="rounded-xl border border-violet-200 bg-card p-3 shadow-xs dark:border-violet-800">
+      <p className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         Proposed plan
       </p>
       <ol className="mb-3 space-y-2 text-sm">
         {stages.map((s, i) => (
           <li key={s.id} className="flex gap-2">
-            <span className="bg-primary/10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-primary">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
               {i + 1}
             </span>
             <span>{s.summary}</span>

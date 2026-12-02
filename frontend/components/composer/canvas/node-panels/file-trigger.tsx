@@ -14,7 +14,7 @@ export default function FileTriggerPanel({
 }) {
   return (
     <div className="space-y-4">
-      <div className="bg-muted/20 rounded-md border p-3">
+      <div className="rounded-md border bg-muted/20 p-3">
         <p className="mb-2 text-xs font-semibold text-muted-foreground">Watch configuration</p>
         <p className="mb-3 text-[10px] text-muted-foreground">
           This node is visual-only — it does not run as part of the workflow. For Local filesystem,

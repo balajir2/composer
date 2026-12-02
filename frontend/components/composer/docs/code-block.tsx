@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
  * it when ready, so it never weighs on the main bundle.
  */
 export function CodeBlock({ code, language }: { code: string; language: string }) {
+  // No ThemeProvider yet (the app is light-only), so resolvedTheme is always undefined here.
   const { resolvedTheme } = useTheme();
   const shikiTheme = resolvedTheme === "dark" ? "github-dark" : "github-light";
   const key = `${shikiTheme}\u0000${language}\u0000${code}`;
@@ -57,7 +58,7 @@ export function CodeBlock({ code, language }: { code: string; language: string }
   const html = highlighted?.key === key ? highlighted.html : null;
 
   return (
-    <div className="not-prose bg-muted/30 group relative my-4 overflow-hidden rounded-lg border text-sm">
+    <div className="not-prose group relative my-4 overflow-hidden rounded-lg border bg-muted/30 text-sm">
       <div className="flex items-center justify-between border-b px-3 py-1 text-xs text-muted-foreground">
         <span>{language}</span>
         <Button
@@ -80,7 +81,7 @@ export function CodeBlock({ code, language }: { code: string; language: string }
       </div>
       {html ? (
         <div
-          className="overflow-x-auto p-3 [&_pre]:!bg-transparent"
+          className="overflow-x-auto p-3 [&_pre]:bg-transparent!"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (

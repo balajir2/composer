@@ -25,7 +25,7 @@ export function AdminExecutionDiagnostics({
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <dt className="text-muted-foreground">Thread</dt>
-          <dd className="break-all font-mono">{diagnostics.threadId}</dd>
+          <dd className="font-mono break-all">{diagnostics.threadId}</dd>
         </div>
         <div>
           <dt className="text-muted-foreground">Delivery attempts</dt>

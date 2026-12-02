@@ -63,7 +63,7 @@ function heading(Tag: HeadingTag) {
 
     return (
       <>
-        <Tag id={id} className="group scroll-mt-20 outline-none">
+        <Tag id={id} className="group scroll-mt-20 outline-hidden">
           {children}
           {id ? (
             <>
@@ -71,7 +71,7 @@ function heading(Tag: HeadingTag) {
                 href={`#${id}`}
                 aria-label={`Link to section: ${textOf(children)}`}
                 onClick={copyLink}
-                className="ml-2 text-muted-foreground no-underline opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 print:hidden [@media(pointer:coarse)]:opacity-60"
+                className="ml-2 text-muted-foreground no-underline opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 print:hidden pointer-coarse:opacity-60"
               >
                 #
               </a>
@@ -124,7 +124,7 @@ function Img({ src, alt }: ComponentProps<"img">) {
   // Only the app's own authenticated assets are loaded; remote images are never fetched.
   const path = typeof src === "string" ? assetPath(src) : null;
   if (path) return <DocImage src={path} alt={alt ?? ""} />;
-  return alt ? <span className="italic text-muted-foreground">{alt}</span> : null;
+  return alt ? <span className="text-muted-foreground italic">{alt}</span> : null;
 }
 
 const COMPONENTS: Components = {

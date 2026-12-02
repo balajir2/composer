@@ -136,7 +136,7 @@ export function DesignerWorkflowCard({
               >
                 <MoreHorizontal />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" className="w-auto min-w-40">
                 <DropdownMenuItem
                   onClick={() => duplicateMutation.mutate()}
                   disabled={duplicateMutation.isPending}

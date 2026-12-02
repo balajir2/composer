@@ -138,33 +138,92 @@ async def test_multiple_checks_some_violate(monkeypatch: pytest.MonkeyPatch) -> 
     assert result["violations"] == ["harmful content detected"]
 
 
-async def test_ambiguous_llm_response_treated_as_no(monkeypatch: pytest.MonkeyPatch) -> None:
-    """If the LLM returns an ambiguous non-YES response, treat as NO (no false positives)."""
+def _run(monkeypatch: pytest.MonkeyPatch, content: Any, **node_data: Any) -> Any:
     from src.executors import guardrails as gr_mod
 
-    def _fake_build_chat_model(*a: Any, **kw: Any) -> MagicMock:
-        return _stub_llm(["Well, it depends..."])
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(return_value=_FakeResponse(content))
 
-    monkeypatch.setattr(gr_mod, "build_chat_model", _fake_build_chat_model)
+    def _build(*a: Any, **kw: Any) -> MagicMock:
+        return llm
 
+    monkeypatch.setattr(gr_mod, "build_chat_model", _build)
     state = initial_state()
     state["variables"]["lastOutput"] = "Hello"
-    delta = await GuardrailsExecutor(_node(piiEnabled=True)).arun(state)
+    return GuardrailsExecutor(_node(piiEnabled=True, **node_data)).arun(state)
+
+
+@pytest.mark.parametrize("action", ["warn", "block"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Well, it depends...",
+        "",
+        "   ",
+        [],
+        [{"type": "thinking", "thinking": "YES it has an email"}],
+        [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": ""}],
+    ],
+)
+async def test_no_verdict_fails_the_node_instead_of_passing(
+    monkeypatch: pytest.MonkeyPatch, content: Any, action: str
+) -> None:
+    """An unparseable or empty reply must never count as a pass (ADR-0042)."""
+    with pytest.raises(GuardrailsNodeError, match="Guardrail check returned no verdict"):
+        await _run(monkeypatch, content, actionOnViolation=action)
+
+
+async def test_thinking_block_plus_text_yes_is_a_violation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = [
+        {"type": "thinking", "thinking": "The text has no names... NO", "signature": "s"},
+        {"type": "text", "text": "YES"},
+    ]
+    delta = await _run(monkeypatch, content)
+    result = delta["variables"]["_guardrails_result"]
+    assert result["passed"] is False
+    assert result["violations"] == ["PII detected"]
+
+
+async def test_text_block_no_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    content = [{"type": "thinking", "thinking": "YES?"}, {"type": "text", "text": "NO"}]
+    delta = await _run(monkeypatch, content)
     assert delta["variables"]["_guardrails_result"]["passed"] is True
 
 
-async def test_empty_llm_response_treated_as_no(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("content", "violated"),
+    [
+        ("NO", False),
+        ("No.", False),
+        ("yes", True),
+        ("YES - it has an email", True),
+        ("Checking the text for PII.\nYES", True),
+        ("Checking the text for PII.\nNO", False),
+    ],
+)
+async def test_verdict_parsing(
+    monkeypatch: pytest.MonkeyPatch, content: str, violated: bool
+) -> None:
+    delta = await _run(monkeypatch, content)
+    assert delta["variables"]["_guardrails_result"]["passed"] is (not violated)
+
+
+async def test_token_limit_leaves_room_for_a_preamble(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.executors import guardrails as gr_mod
 
-    def _fake_build_chat_model(*a: Any, **kw: Any) -> MagicMock:
-        return _stub_llm([""])
+    seen: dict[str, Any] = {}
 
-    monkeypatch.setattr(gr_mod, "build_chat_model", _fake_build_chat_model)
+    def _build(*a: Any, **kw: Any) -> MagicMock:
+        seen.update(kw)
+        return _stub_llm(["NO"])
 
+    monkeypatch.setattr(gr_mod, "build_chat_model", _build)
     state = initial_state()
     state["variables"]["lastOutput"] = "Hello"
-    delta = await GuardrailsExecutor(_node(piiEnabled=True)).arun(state)
-    assert delta["variables"]["_guardrails_result"]["passed"] is True
+    await GuardrailsExecutor(_node(piiEnabled=True)).arun(state)
+    assert seen["token_limit"] >= 64
 
 
 async def test_llm_raises_wrapped_as_guardrails_node_error(

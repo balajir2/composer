@@ -20,7 +20,7 @@ export default function FileWritePanel({
 }) {
   return (
     <div className="space-y-4">
-      <div className="bg-muted/20 rounded-md border p-3">
+      <div className="rounded-md border bg-muted/20 p-3">
         <p className="mb-2 text-xs font-semibold text-muted-foreground">Destination</p>
         <div className="space-y-2">
           <div className="space-y-1">

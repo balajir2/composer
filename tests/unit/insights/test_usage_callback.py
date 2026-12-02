@@ -199,3 +199,21 @@ async def test_consecutive_failures_log_one_warning_with_traceback(
 @pytest.fixture(autouse=True)
 def _fresh_failure_throttle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(usage_callback, "_FAILURE_WARNINGS", WarnThrottle(interval_seconds=900))
+
+
+def test_usage_from_result_reads_anthropic_sdk2_usage_shape() -> None:
+    """langchain-anthropic 1.7 + SDK 2.x still yields input/output via usage_metadata."""
+    from anthropic.types import Usage
+    from langchain_anthropic.chat_models import (  # pyright: ignore[reportMissingImports]
+        _create_usage_metadata,  # pyright: ignore[reportPrivateUsage]
+    )
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, LLMResult
+
+    from src.insights.usage_callback import usage_from_result
+
+    meta = _create_usage_metadata(Usage(input_tokens=11, output_tokens=7))
+    result = LLMResult(
+        generations=[[ChatGeneration(message=AIMessage(content="x", usage_metadata=meta))]]
+    )
+    assert usage_from_result(result) == (11, 7)

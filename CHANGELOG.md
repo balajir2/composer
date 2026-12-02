@@ -8,6 +8,43 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — Anthropic API 2026-10-21; Claude uses default sampling (2026-12-02)
+
+- **Why:** `langchain-anthropic` was capped below 1.7 because SDK 2.x rejects `temperature`, `top_p` and `top_k`. The owner approved the upgrade.
+- **What:** `langchain-anthropic` 1.6.1 to 1.7.13 and `anthropic` 0.125.0 to 2.16.0 (only these two changed in `uv.lock`). `build_chat_model` no longer sends sampling parameters to Anthropic models (debug log only); other providers keep `temperature`. Claude answers for Decision and Guardrails may now vary slightly between runs.
+- **Structured output:** Claude models that reject forced `tool_choice` (Sonnet 5.5, Opus 5.5, Fable 5.x) now use Anthropic's native `json_schema` structured outputs, so Decision, Extract and Agent output schemas no longer depend on an unforced tool call; Claude 4.x and other providers are unchanged.
+- **Fixed — Guardrails:** a check whose reply has no YES/NO verdict (empty, thinking blocks only, prose) used to count as a pass. It now fails the node with `Guardrail check returned no verdict` in both `warn` and `block` modes; text is read from content blocks (thinking ignored) and the token limit is 64.
+- **Tests:** the no-sampling payload test covers every default model with and without the guardrails call shape; a test fails if any `src/` call passes `temperature`, `top_p` or `top_k` at call time; new `live` tests (`tests/integration/test_anthropic_live.py`) run Decision on Haiku 4.5 and Sonnet 5.5 and a guardrails PII check.
+- **Docs:** ADR-0042, designer guide (guardrails).
+### Changed — frontend on Node 24 LTS, Next.js 16 and Tailwind CSS 4 (2026-12-02)
+
+- **Why:** Node 22 is leaving active LTS, and the PostCSS advisories in the audit allowlist could only be fixed by Next 16 (Next 15 bundles its own old PostCSS).
+- **What:** the frontend image is `node:24-alpine` (re-pinned by digest, OpenSSL floor unchanged at 3.5.10-r0), CI uses Node 24, `@types/node` is `^24`, and Next.js is 16.4.6. `middleware.ts` is now `proxy.ts` (Next 16 renamed the convention); the NextAuth `auth()` wrapper and matcher are unchanged. `next build` now uses Turbopack and needed no config change. `tsconfig.json` got the two edits Next 16 makes itself (`jsx: react-jsx`, `.next/dev/types`).
+- **Audit:** the two PostCSS allowlist entries (GHSA-6G55-P6WH-862Q, GHSA-R28C-9Q8G-F849) are removed; `npm audit --omit=dev` now reports only the zod advisory, which stays allowlisted.
+- **Not changed:** ESLint stays on 9 (the plugins bundled with eslint-config-next 16.4.6 do not yet declare ESLint 10 support). Supersedes Dependabot PRs for Node 25 and `@types/node` 26.
+- **Tailwind CSS 4:** `tailwind.config.ts` is gone; the theme is CSS-first in `app/globals.css` (`@import "tailwindcss"`, `@plugin "@tailwindcss/typography"`, `@import "tw-animate-css"`, an `@theme` block for the shadcn tokens and radii), and PostCSS uses `@tailwindcss/postcss`. A base-layer rule keeps the v3 default border colour (gray-200). The brand font variable is now `--font-jakarta` (inlined into `font-sans` with `@theme inline`; a self-referencing `--font-sans` would not resolve). The upgrade tool renamed utilities (`outline-none` to `outline-hidden`, `shadow-sm` to `shadow-xs`, `break-words` to `wrap-break-word`, `bg-gradient-*` to `bg-linear-*`, `[@media(pointer:coarse)]:` to `pointer-coarse:`, variant order); it also wrongly rewrote `variant="outline"` props and the `start-1` / `end-1` node ids, which were restored by hand. `prettier-plugin-tailwindcss` now reads `app/globals.css` (`tailwindStylesheet`), so class lists were re-sorted once. `components.json` no longer points at a Tailwind config. `tw-animate-css` was installed but never imported; it is now, so the shadcn open/close animations actually run. Dark mode: see the decision below.
+- **Now active because v4 reads the shadcn classes the v3 build ignored:** opacity colours on CSS variables (`bg-primary/90` and other button hover states, `bg-muted/NN`), card ring borders, `focus-visible` and `aria-invalid` rings, `data-*` state styling on tabs, separators and menu items, the dialog backdrop blur, and the open/close animations. Menu and select popups are now as wide as their trigger with a minimum width (`w-(--anchor-width)`), so the workflow card menu got an explicit `w-auto min-w-40`.
+- **Restored after review:** the pointer cursor on enabled buttons and the muted placeholder colour (both v3 defaults that v4 preflight dropped), and the upstream variant order in `components/ui` (the upgrade tool had reversed several stacks, which changed which elements they style). A test (`lib/globals-css.test.ts`) guards the `globals.css` rules.
+- **Dark mode decision:** the app has no `ThemeProvider`, so it is light-only. `dark:` is now bound to a `.dark` class that is never set (`@custom-variant dark` in `globals.css`); before, `dark:` followed the OS setting and OS-dark users saw light text on a light page in Documents and the AI panel. The sonner toaster defaults to light. A real dark theme is in the deferred backlog.
+- **Also:** minor and patch updates (lucide-react 1.86, @axe-core/playwright 4.14.1, postcss 8.5.34, shadcn 4.23.1).
+- **Docs:** Next.js 16, Node 24 and Tailwind 4 in the READMEs, getting-started, architecture, operations and Vercel setup pages.
+
+## Live in production — `main` at `41a4d67` (deployed 2026-12-02)
+
+Everything below this heading is running in production. Recent deploys:
+
+| PR | Merge commit | Deployed | What it carried |
+|---|---|---|---|
+| #68 | `41a4d67` | 2026-12-02 | Every step reached by parallel paths waits for all of them (ADR-0040), in-app Documents (ADR-0041), OpenTelemetry export removed (ADR-0039), ESLint in CI, collapsible AI panel, revision `0008_drop_workflow_id_idx`, frontend OpenSSL 3.5.10 |
+| #59 | `455b9d6` | 2026-11-30 | In-app Insights (revision `0007_llm_usage`, ADR-0038), documentation audit and configuration reference, AI Builder `transform` description fix, Composer logo |
+| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
+| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
+| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
+| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
+| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
+
+Production database schema: Alembic head `0008_drop_workflow_id_idx`.
+
 ### Added — in-app Documents (2026-12-02)
 
 - **Why:** the guides, runbooks and API reference were only readable in the repository, and nothing in the app explained what a step does or what a workflow is made of.
@@ -28,7 +65,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **Why:** the assistant was a permanent 24 rem column that crowded the canvas and looked like every other panel.
 - **What:** the panel collapses to a slim violet rail on the right edge and expands again with one click. The choice is remembered per browser (`composer.builder.collapsed`) and defaults to expanded. Collapsing keeps the conversation, your unsent draft and any request in flight, and the rail shows a dot when a run has failed. The panel also gets a violet-to-fuchsia colour scheme (header, message bubbles, suggestion chips, send button) with dark-mode variants, and the width animation respects reduced-motion settings. Frontend only; no API or schema change.
 
-
 ### Removed — the OpenTelemetry export (2026-11-30)
 
 - **Why:** the export was switched off in production, emitted only six metrics and one span, and in-app Insights (ADR-0038) now covers the product need from Postgres. Removing it means fewer dependencies, less attack surface and no collector cost. Decision and consequences: ADR-0039.
@@ -44,7 +80,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **`test_legacy_tables_gone` allow-list is per line.** It used to exempt whole files; each allowed line is now listed with a count, so a new mention of a dropped table or the old saver in an allowed file fails.
 - **Two flaky integration tests investigated, not fixed.** Neither reproduced in isolation; the findings are in `docs/deferred-backlog.md` (entry stays open).
 
-
 ### Changed — every step reached by parallel paths waits for all of them (2026-12-01)
 
 - **Why:** only a Join waited for parallel paths. Any other step that two parallel paths both reached ran once per arrival, and so did everything after it; the stopgap was a set of refusals (`join_collision`, and an End reachable by parallel paths).
@@ -57,21 +92,6 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **Pre-deploy report:** `python -m scripts.report_step_barriers` (read-only, needs `DATABASE_URL`) lists per workflow which steps now wait, lane-escape warnings, steps still refused, and "RUNNABLE BEFORE, REFUSED NOW" cases, against a frozen copy of the earlier rules (`scripts/_pre_adr0040_rules.py`). Run it against production before deploying.
 - **AI Builder:** the `join` catalog purpose now says a Join is an explicit merge point and that any step reached by parallel paths also waits; the orchestration prompt no longer requires one incoming edge on an End or a Join before it.
 - **Docs:** ADR-0040, designer guide, architecture, API reference, product capabilities, overview, incident response and production deployment runbooks; the backlog item "Non-Join steps reached by two parallel paths still run twice" is resolved.
-
-## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
-
-Everything below this heading is running in production. Recent deploys:
-
-| PR | Merge commit | Deployed | What it carried |
-|---|---|---|---|
-| #59 | `455b9d6` | 2026-11-30 | In-app Insights (revision `0007_llm_usage`, ADR-0038), documentation audit and configuration reference, AI Builder `transform` description fix, Composer logo |
-| #58 | `882cdb1` | 2026-11-28 | SQLAlchemy phase 7 (revision `0006`), Dependabot catch-up, frontend on Node 22, `composer watch` back-off, test-isolation fixes |
-| #57 | `6ce5495` | 2026-11-27 | Telemetry phase 5 (`execution_attempts`, revision `0005`), required-branch and Join validation, Join barrier, claim-lock fix, safe log fields, email From fallback |
-| #56 | `98d0a1f` | 2026-11-27 | SQLAlchemy phase 6: Prisma, asyncpg and Node.js removed from the backend |
-| #55 | `58d2829` | 2026-11-26 | Startup-hang fix |
-| #54 | `9d49dab` | 2026-11-25 | SQLAlchemy phase 5: official LangGraph checkpointer (revision `0004`) |
-
-Production database schema: Alembic head `0007_llm_usage`.
 
 ### Added — in-app Insights (2026-11-29)
 
@@ -753,7 +773,7 @@ Additive to the admin-only reset shipped under ADR-0024: a standard email-link f
 #### Added
 - **`POST /auth/forgot-password`** and **`POST /auth/reset-password`** in [src/api/auth_standalone.py](src/api/auth_standalone.py). `forgot-password` always returns `204` — whether the email matches a real, password-based account, an SSO-only account, or nothing at all — closing the account-enumeration vector; email-delivery failures are caught and logged, never surfaced. `reset-password` verifies the token directly via `verify_password_change_token` (deliberately not the dependency that also accepts normal access tokens, since this route must be reachable by a fully anonymous caller) and sets the new password without requiring the current one.
 - **`send_password_reset_email`** helper in [src/integrations/email/resend.py](src/integrations/email/resend.py), reusing the existing `ResendEmailProvider` already wired up for the workflow email-node executor — no new email infrastructure.
-- **`/forgot-password` and `/reset-password` pages** in `frontend/app/(auth)/`, a "Forgot password?" link on the login page, and matching client helpers `composerForgotPassword`/`composerResetPassword` in [frontend/lib/composer-api.ts](frontend/lib/composer-api.ts). [frontend/middleware.ts](frontend/middleware.ts) excludes both routes so they're reachable while logged out.
+- **`/forgot-password` and `/reset-password` pages** in `frontend/app/(auth)/`, a "Forgot password?" link on the login page, and matching client helpers `composerForgotPassword`/`composerResetPassword` in [frontend/lib/composer-api.ts](frontend/lib/composer-api.ts). `frontend/middleware.ts` (now [frontend/proxy.ts](frontend/proxy.ts)) excludes both routes so they're reachable while logged out.
 - Config: `resend_from_email`, `frontend_url` (used to build the absolute reset link in the email), `rate_limit_forgot_password_per_minute` (default 5/min/IP) in [src/config.py](src/config.py).
 - 16 new tests: [tests/unit/api/test_auth_forgot_password.py](tests/unit/api/test_auth_forgot_password.py) (4), [tests/unit/api/test_auth_reset_password.py](tests/unit/api/test_auth_reset_password.py) (6), [tests/unit/integrations/test_resend_password_reset.py](tests/unit/integrations/test_resend_password_reset.py) (2), plus 4 frontend cases in [frontend/lib/auth.test.ts](frontend/lib/auth.test.ts).
 

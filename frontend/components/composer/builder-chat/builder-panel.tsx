@@ -104,7 +104,7 @@ function Notice({ event }: { event: BuilderEvent }) {
   return (
     <div className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
       <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-      <span className="whitespace-pre-wrap break-words">{text}</span>
+      <span className="wrap-break-word whitespace-pre-wrap">{text}</span>
     </div>
   );
 }
@@ -116,9 +116,9 @@ function Bubble({ role, children }: { role: Msg["role"]; children: React.ReactNo
       <div
         data-role={role}
         className={cn(
-          "max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm leading-relaxed shadow-sm",
+          "max-w-[88%] rounded-2xl px-3 py-2 text-sm leading-relaxed wrap-break-word whitespace-pre-wrap shadow-xs",
           user
-            ? "rounded-br-sm bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white"
+            ? "rounded-br-sm bg-linear-to-br from-violet-600 to-fuchsia-600 text-white"
             : "rounded-bl-sm border border-violet-200 bg-violet-50 text-violet-950 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-100"
         )}
       >
@@ -317,7 +317,7 @@ export function BuilderPanel({
           aria-expanded={false}
           title="Open AI assistant"
           onClick={() => saveCollapsed(false)}
-          className="relative flex h-full w-full flex-col items-center gap-3 bg-gradient-to-b from-violet-600 to-fuchsia-600 py-3 text-white hover:from-violet-500 hover:to-fuchsia-500 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+          className="relative flex h-full w-full flex-col items-center gap-3 bg-linear-to-b from-violet-600 to-fuchsia-600 py-3 text-white hover:from-violet-500 hover:to-fuchsia-500 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white focus-visible:outline-solid"
         >
           <Sparkles
             className={cn("h-5 w-5", busy && "animate-pulse motion-reduce:animate-none")}
@@ -327,7 +327,7 @@ export function BuilderPanel({
             <span
               role="img"
               aria-label="A run failed. Open the assistant to diagnose it."
-              className="absolute right-2 top-9 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-fuchsia-600"
+              className="absolute top-9 right-2 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-fuchsia-600"
             />
           )}
           <span className="text-xs font-semibold tracking-wide [text-orientation:mixed] [writing-mode:vertical-rl]">
@@ -336,7 +336,7 @@ export function BuilderPanel({
         </button>
       ) : (
         <div className="flex h-full w-96 min-w-0 flex-col">
-          <div className="flex items-center gap-2 border-b bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-white">
+          <div className="flex items-center gap-2 border-b bg-linear-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-white">
             <Sparkles
               className={cn("h-4 w-4", busy && "animate-pulse motion-reduce:animate-none")}
               aria-hidden
@@ -345,7 +345,7 @@ export function BuilderPanel({
             {models && models.models.length > 1 ? (
               <select
                 aria-label="Model"
-                className="ml-auto max-w-[9rem] truncate rounded-md border border-white/30 bg-white px-2 py-1 text-xs text-violet-950"
+                className="ml-auto max-w-36 truncate rounded-md border border-white/30 bg-white px-2 py-1 text-xs text-violet-950"
                 value={model ?? models.default}
                 disabled={busy}
                 onChange={(e) => {
@@ -361,7 +361,7 @@ export function BuilderPanel({
               </select>
             ) : (
               models && (
-                <span className="ml-auto max-w-[9rem] truncate text-xs text-white">
+                <span className="ml-auto max-w-36 truncate text-xs text-white">
                   {models.models[0]?.label}
                 </span>
               )
@@ -373,7 +373,7 @@ export function BuilderPanel({
               title="Collapse AI assistant"
               onClick={() => saveCollapsed(true)}
               className={cn(
-                "flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white",
+                "flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-solid",
                 !models && "ml-auto"
               )}
             >
@@ -395,7 +395,7 @@ export function BuilderPanel({
                       data-testid="builder-suggestion"
                       disabled={busy}
                       onClick={() => send(s)}
-                      className="flex w-full items-start gap-2 rounded-xl border border-violet-300 bg-card px-3 py-2 text-left text-sm hover:bg-gradient-to-r hover:from-violet-50 hover:to-fuchsia-50 disabled:opacity-50 dark:border-violet-700 dark:hover:from-violet-950/60 dark:hover:to-fuchsia-950/60"
+                      className="flex w-full items-start gap-2 rounded-xl border border-violet-300 bg-card px-3 py-2 text-left text-sm hover:bg-linear-to-r hover:from-violet-50 hover:to-fuchsia-50 disabled:opacity-50 dark:border-violet-700 dark:hover:from-violet-950/60 dark:hover:to-fuchsia-950/60"
                     >
                       <Wand2
                         className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-300"
@@ -461,7 +461,7 @@ export function BuilderPanel({
                 type="button"
                 disabled={busy}
                 onClick={() => send("Diagnose this failed run and suggest a fix.", executionId)}
-                className="border-destructive/40 bg-destructive/10 hover:bg-destructive/20 mb-2 w-full rounded-md border px-2 py-1 text-xs text-destructive disabled:opacity-50"
+                className="mb-2 w-full rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs text-destructive hover:bg-destructive/20 disabled:opacity-50"
               >
                 Ask about the failed run
               </button>
@@ -469,7 +469,7 @@ export function BuilderPanel({
             <div className="flex items-end gap-2">
               <textarea
                 rows={2}
-                className="min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/50 disabled:opacity-60"
+                className="min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500/50 focus:outline-hidden disabled:opacity-60"
                 value={input}
                 disabled={busy}
                 onChange={(e) => setInput(e.target.value)}
@@ -486,7 +486,7 @@ export function BuilderPanel({
                 aria-label="Send"
                 disabled={busy || !input.trim()}
                 onClick={() => send(input)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-40"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-violet-600 to-fuchsia-600 text-white hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-40"
               >
                 <Send className="h-4 w-4" aria-hidden />
               </button>

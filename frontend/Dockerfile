@@ -1,4 +1,4 @@
-# Composer frontend (Next.js 14) — Cloud Run image.
+# Composer frontend (Next.js) — Cloud Run image.
 #
 # Build:   docker build -t composer-frontend \
 #            --build-arg NEXT_PUBLIC_COMPOSER_API_URL=https://api.example.com .
@@ -7,17 +7,17 @@
 # Multi-stage build:
 #   deps      → install node_modules with full dev deps for the build
 #   builder   → run next build with the public API URL baked in
-#   runner    → minimal node:22-alpine + the standalone server output
+#   runner    → minimal node:24-alpine + the standalone server output
 # Final image is ~150 MB.  Requires next.config.mjs to set
 # `output: "standalone"`.
 
 # syntax=docker/dockerfile:1.7
 
 # ─── deps ───────────────────────────────────────────────────────────
-# Base image pinned by multi-arch index digest (captured 2026-11-02 via
+# Base image pinned by multi-arch index digest (captured 2026-12-02 via
 # `docker buildx imagetools inspect`).  Bump tag AND digest together,
 # deliberately.
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS deps
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS deps
 WORKDIR /app
 
 # Copy lockfile + manifest first so this layer caches independently of
@@ -28,7 +28,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci
 
 # ─── builder ────────────────────────────────────────────────────────
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS builder
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS builder
 WORKDIR /app
 
 # Bring in the cached node_modules.
@@ -56,7 +56,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # ─── runner ─────────────────────────────────────────────────────────
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS runner
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS runner
 WORKDIR /app
 # The base image is pinned by digest (reproducible), which also freezes its OS
 # packages; patch them at build time so known-fixed CVEs (e.g. OpenSSL) don't ride

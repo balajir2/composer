@@ -109,7 +109,7 @@ export function RoleNav({
             <Link
               href={group.href}
               className={
-                "px-4 pb-1 pt-0.5 text-[0.65rem] font-bold uppercase tracking-[1.5px] transition-colors " +
+                "px-4 pt-0.5 pb-1 text-[0.65rem] font-bold tracking-[1.5px] uppercase transition-colors " +
                 (groupActive ? "text-white" : "text-white/40 hover:text-white/70")
               }
             >
@@ -129,10 +129,10 @@ export function RoleNav({
                     key={it.href}
                     href={it.href}
                     className={
-                      "flex items-center border-r-2 py-1.5 pl-7 pr-4 text-[0.82rem] transition-colors " +
+                      "flex items-center border-r-2 py-1.5 pr-4 pl-7 text-[0.82rem] transition-colors " +
                       (active
-                        ? "border-[var(--brand-pink)] bg-[var(--brand-pink-alpha)] font-semibold text-white"
-                        : "hover:bg-white/8 border-transparent text-white/65 hover:text-white")
+                        ? "border-(--brand-pink) bg-(--brand-pink-alpha) font-semibold text-white"
+                        : "border-transparent text-white/65 hover:bg-white/8 hover:text-white")
                     }
                   >
                     {it.label}

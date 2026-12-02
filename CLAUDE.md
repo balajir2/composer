@@ -91,7 +91,7 @@ All ten phases of the original plan are done and Composer is live in production 
 | 7d — Regression suite port from OAB | ⏸ | deferred; Composer's own suite (3,592 backend tests + 304 frontend unit tests + Playwright e2e, as of 2026-11-28) already covers behavioral parity |
 | 8 — Security + hardening | ✅ Complete | authz (private = 404 for non-owner; execution owner-only), size caps (100 nodes / 200 edges / 1 MB input), in-memory token-bucket rate limits, security regression tests; verified against real Neon (two-user) |
 | 9 — Cutover (Convex→Postgres migration, WebSocket) | ✅ Complete | OAB→Composer migration + email-based reconciliation; admin capabilities; Postgres-SoT LLM keys w/ Vercel sync; WebSocket replaces SSE (DES-007); deployment docs |
-| 10 — Composer frontend + enterprise UX | ✅ Complete | Next.js 15 + Tailwind + shadcn/ui; three role-aware audiences (Designer / End User / Admin); Azure SSO via NextAuth; production workflows + external-invoke API (`POST /api/run/{slug}` with per-user API keys); unified tools/MCPs catalog; Playwright e2e suite |
+| 10 — Composer frontend + enterprise UX | ✅ Complete | Next.js 16 + Tailwind 4 + shadcn/ui; three role-aware audiences (Designer / End User / Admin); Azure SSO via NextAuth; production workflows + external-invoke API (`POST /api/run/{slug}` with per-user API keys); unified tools/MCPs catalog; Playwright e2e suite |
 
 Backend phases 0–9 ≈ 10 weeks. UI phase 10 ≈ 3 weeks. Total ≈ 13 weeks.
 
@@ -100,9 +100,11 @@ Backend phases 0–9 ≈ 10 weeks. UI phase 10 ≈ 3 weeks. Total ≈ 13 weeks.
 | Work | Status | Notes |
 |---|---|---|
 | Durable execution (Cloud Tasks) + shared rate limits | ✅ Live | ADR-0033/0034; Postgres-backed events and token buckets replace the in-memory ones; bounded processing attempts in `execution_attempts` (revision 0005) |
-| Prisma → SQLAlchemy 2 + Alembic (phases 0–7) | ✅ Live (PR #58, 2026-11-28) | ADR-0035/0036/0037; official LangGraph saver tables (0004); Prisma, asyncpg and the legacy checkpoint bridge removed; head `0006_drop_legacy_tables` when it shipped (production is now at `0007_llm_usage`) |
+| Prisma → SQLAlchemy 2 + Alembic (phases 0–7) | ✅ Live (PR #58, 2026-11-28) | ADR-0035/0036/0037; official LangGraph saver tables (0004); Prisma, asyncpg and the legacy checkpoint bridge removed; head `0006_drop_legacy_tables` when it shipped (production is now at `0008_drop_workflow_id_idx`) |
 | Telemetry roadmap phases 0–5, then OpenTelemetry export removed | ✅ Shipped (phase 5 in PR #57); export removed 2026-11-30 (ADR-0039) | Kept: structured JSON logs with `request_id` correlation and safe exception fields (`docs/telemetry/`), execution observability UI and failure codes, in-app Insights. Removed: the OTLP export, collector sidecar, Cloud Monitoring dashboard and alerts, and `/ready`'s `telemetry` field. Plan `docs/superpowers/plans/2026-11-20-telemetry-roadmap.md` is superseded. |
-| In-app Insights (ADR-0038) | ✅ Live (PR #59, 2026-11-30) | `GET /insights`, `/admin/insights` and `/designer/insights`, `llm_usage` table filled by a callback in `build_chat_model`. Alembic revision `0007_llm_usage` is the production head until `0008_drop_workflow_id_idx` deploys (it drops a redundant index) |
+| In-app Insights (ADR-0038) | ✅ Live (PR #59, 2026-11-30) | `GET /insights`, `/admin/insights` and `/designer/insights`, `llm_usage` table filled by a callback in `build_chat_model`. Alembic revision `0007_llm_usage` added it; production is now at `0008_drop_workflow_id_idx` |
+| Every step reached by parallel paths waits for all of them (ADR-0040) | ✅ Live (PR #68, 2026-12-02) | A step (End included) fed by parallel paths waits for every path and runs once; a path that may not arrive is a save warning (`join_lane_escapes`); loop repeats warn (`loop_repeats`) |
+| In-app Documents (ADR-0041) | ✅ Live (PR #68, 2026-12-02) | `/docs` for every signed-in user, backend `/documents` routes; content is `docs/` chosen by `docs/manifest.json` (adding a page also needs a `.dockerignore` re-include); generated step reference and per-workflow pages |
 | Workflow validation: required branches + Join barrier | ✅ Live (PR #57) | Warn on save, refuse (422) on run / publish / promote / invoke / resume; a Join fed by parallel paths waits for all of them and runs once |
 
 Open follow-ups live in [`docs/deferred-backlog.md`](docs/deferred-backlog.md).

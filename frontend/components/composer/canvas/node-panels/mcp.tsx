@@ -236,7 +236,7 @@ export default function McpPanel({
       </div>
 
       {!data.instructions && (data.toolName as string | undefined) && (
-        <div className="bg-muted/30 rounded-md border p-2 text-xs text-muted-foreground">
+        <div className="rounded-md border bg-muted/30 p-2 text-xs text-muted-foreground">
           <p className="font-medium">Legacy deterministic mode</p>
           <p className="mt-0.5">
             This node is configured for a single tool call (

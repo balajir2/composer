@@ -112,7 +112,7 @@ export default function AdminWorkflowsPage() {
       </div>
 
       {selected.size > 0 && (
-        <div className="bg-muted/40 flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+        <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2">
           <span className="text-sm">
             <strong>{selected.size}</strong> selected
           </span>

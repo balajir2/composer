@@ -662,7 +662,7 @@ Production deployments set `ENVIRONMENT=production` (unset or typo → not `"dev
 
 **Decision.**
 
-1. **Fresh UX, not OAB visual port.** OAB is behavioral reference; frontend was built fresh with the App Router + Tailwind + shadcn/ui. **Current-state update (2026-11-20):** the frontend now runs Next.js 15.5.28; Next.js 14 was the original implementation baseline.
+1. **Fresh UX, not OAB visual port.** OAB is behavioral reference; frontend was built fresh with the App Router + Tailwind + shadcn/ui. **Current-state update (2026-11-20):** the frontend now runs Next.js 15.5.28; Next.js 14 was the original implementation baseline. **Update (2026-12-02):** the frontend is now on Next.js 16.4.6, Node 24 and Tailwind CSS 4.
 2. **Monorepo under `composer/frontend/`.** Not a separate repo. OpenAPI TS types generated in-place from Composer's FastAPI schema.
 3. **Single Next.js app, role-aware routes.** `/designer/*`, `/runs/*`, `/admin/*` guarded at layout level. One build, one deploy.
 4. **Tailwind + shadcn/ui over Ant/Mantine.** Installed `base-nova` style (on `@base-ui/react`, not Radix — the default shipped by `shadcn init` as of v4); CSS variables hook for future re-theming. `Button asChild` is unsupported in this style; use `<Link>` + `buttonVariants()`.
@@ -704,7 +704,7 @@ Production deployments set `ENVIRONMENT=production` (unset or typo → not `"dev
 
 **A follow-up fix, made during code review, closes a session-lifetime gap the initial implementation left open:** `mustChangePassword` was only checked at login, so an already-logged-in user (access token, 8h TTL; refresh token, 30d TTL) could keep using — and refreshing — their session indefinitely without ever hitting the gate. Fixed by adding `_ensure_active_and_no_pending_password_change` (checks both `isActive` and `mustChangePassword`) and wiring it into `get_current_user_id` (used by virtually every authenticated route) and into `POST /auth/refresh`. The original `_ensure_active_user` (isActive-only) is deliberately left untouched and still used by `get_user_id_allow_password_change`, since a user completing a forced reset legitimately has `mustChangePassword=True` and must not be locked out of the one endpoint that lets them clear it.
 
-On the frontend, NextAuth's `authorize()`/`jwt()`/`session()` callbacks thread `mustChangePassword`/`passwordChangeToken` through a "restricted" session that never carries a usable Composer access token. A second follow-up closed a route-level gap: `middleware.ts` and `requireSession()` (`lib/composer-session.ts`) now redirect any `mustChangePassword` session to `/change-password`, and a third fix added `requireAnySession()` (session-exists-only, no mustChangePassword branch) so the `/change-password` route itself doesn't create a redirect loop while still blocking completely anonymous visitors.
+On the frontend, NextAuth's `authorize()`/`jwt()`/`session()` callbacks thread `mustChangePassword`/`passwordChangeToken` through a "restricted" session that never carries a usable Composer access token. A second follow-up closed a route-level gap: `middleware.ts` (renamed `proxy.ts` in Next.js 16) and `requireSession()` (`lib/composer-session.ts`) now redirect any `mustChangePassword` session to `/change-password`, and a third fix added `requireAnySession()` (session-exists-only, no mustChangePassword branch) so the `/change-password` route itself doesn't create a redirect loop while still blocking completely anonymous visitors.
 
 **Consequences.**
 - No new route-level authorization logic needed anywhere else for the *type*-discrimination gate — it's automatic. The session-lifetime and route-level gaps were real oversights caught only by review, not by the original design — a reminder that "add a flag" features need an explicit sweep of every place a session is trusted (login, refresh, every route dependency, frontend middleware, and every page-level guard) before they're actually complete.
@@ -1105,7 +1105,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0039: Remove the OpenTelemetry export
 
-**Date.** 2026-11-30. **Status.** Accepted.
+**Date.** 2026-11-30. **Status.** Accepted; live in production since PR #68 (merged `41a4d67`, deployed 2026-12-02).
 
 **Context.** Composer carried an OpenTelemetry pipeline: an in-process runtime (`src/telemetry/runtime.py`) exporting OTLP traces and metrics to a collector sidecar on Cloud Run, which forwarded them to Google Cloud. It was switched off in production (`telemetry_enabled=False`; `/ready` reported `telemetry: disabled`). Only six metrics were ever emitted (provider requests and four WebSocket instruments) plus one HTTP server span, and the Cloud Monitoring dashboard and alerts read only those. ADR-0038 then put the product's operational visibility (run outcomes, failure codes, durations, token counts) in the app itself, computed from Postgres.
 
@@ -1127,7 +1127,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0040: Every step reached by parallel paths waits for all of them
 
-**Date.** 2026-12-01. **Status.** Accepted.
+**Date.** 2026-12-01. **Status.** Accepted; live in production since PR #68 (merged `41a4d67`, deployed 2026-12-02).
 
 **Context.** Since the Join barrier (PR #57) only a `join` step waited for parallel paths. Any other step that two parallel paths both reached was triggered by each path in a different superstep, so it and everything after it ran twice (a Join placed after an inner Join plus further steps had the same flaw). The workaround was a set of refusals: `join_collision` for an ordinary step reached by parallel paths before a Join, and an End-specific rule that refused an End reachable by parallel paths. The deferred backlog carried the open question: refuse the shape, or make every multi-input step wait.
 
@@ -1153,7 +1153,7 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 
 ## ADR-0041: In-app Documents, served by the backend from `docs/` behind sign-in
 
-**Date.** 2026-12-02. **Status.** Accepted.
+**Date.** 2026-12-02. **Status.** Accepted; live in production since PR #68 (merged `41a4d67`, deployed 2026-12-02).
 
 **Context.** The product guides, runbooks and API reference lived only in the repository, so a designer or end user had to leave the app (and often have repository access) to read how a step behaves. People also had no readable view of what a workflow does apart from opening its canvas.
 
@@ -1174,3 +1174,26 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 - Workflow pages make the visibility rule a shared dependency: a change to who may see a workflow now changes the Documents section too, and its tests cover both.
 
 **Related.** `docs/superpowers/specs/2026-12-02-in-app-documents-design.md` and `docs/superpowers/plans/2026-12-02-in-app-documents.md`; ADR-0038 (the Insights routes follow the same per-user rate-limit pattern).
+
+
+## ADR-0042: Anthropic API 2026-10-21; Claude runs with its default sampling
+
+**Date.** 2026-12-02. **Status.** Accepted.
+
+**Context.** `langchain-anthropic` was capped below 1.7 because 1.7 uses the Anthropic SDK 2.x, which sends API version 2026-10-21. That version rejects `temperature`, `top_p` and `top_k` with a 400, and Composer sent `temperature=0.0` from the Guardrails executor and the Decision judgment provider. The owner decided to move to the new API version rather than stay pinned.
+
+**Decision.**
+- Upgrade to `langchain-anthropic>=1.7.13,<1.8` (SDK `anthropic` 2.16).
+- `build_chat_model` never sends `temperature`, `top_p` or `top_k` to the `anthropic` provider, even when a caller passes them directly, in `extra` or in `extra["model_kwargs"]`; it logs at debug level and carries on. Callers keep passing `temperature=0.0`, which OpenAI, Google, Groq, DeepSeek and Qwen still honour.
+- No node setting exposes temperature (neither the workflow node models nor the frontend panels), so there is no UI change and no save-time warning.
+- The raw-HTTP key test and model verification calls do not use the SDK and are unchanged.
+- **Structured output on Claude 5.x.** langchain-anthropic 1.7 binds a schema tool without `tool_choice` for models that reject forced tool choice (`claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-x`, `claude-mythos-5-2`), so the model could answer in prose and the parse fail intermittently. `structured_invoke` (via `build_structured_model`) now asks those models for `method="json_schema"` (Anthropic native structured outputs, `output_config.format`), decided by the library's own `_supports_forced_tool_choice`. Claude 4.x (including Haiku 4.5 and Sonnet 4.5) keeps the forced tool call, and other providers keep the default method. The `json_mode` path (`dict`) and its `ValueError` fallback are unchanged.
+- **Guardrails never pass silently.** Models that think by default can reply with an empty string or content blocks (thinking + text). Guardrails now reads only the text blocks, allows 64 output tokens instead of 10, and treats a reply with no YES/NO verdict as an error: the node fails with `Guardrail check returned no verdict` in both `warn` and `block` modes (it used to read as NO, i.e. content passed unchecked). A leading YES/NO wins; otherwise a single upper-case YES or NO after a short preamble counts.
+- Call-time sampling kwargs (`.ainvoke(..., temperature=0)`) would reach the request as `extra_body` and be rejected, so `tests/unit/llm/test_no_call_time_sampling.py` fails if any call in `src/` passes them.
+
+**Consequences.**
+- Decision and Guardrails answers from Claude can vary slightly between runs for the same input; the earlier near-determinism of `temperature=0.0` is gone for Anthropic models. Workflows that need stable verdicts should use stricter prompts or another provider.
+- Future code must not add sampling parameters for Claude; `tests/unit/llm/test_providers.py` fails if the request payload carries them.
+- Token usage capture (Insights) is unchanged: it reads `usage_metadata`, which langchain-anthropic 1.7 still fills from the SDK 2.x `Usage` model (covered by a test).
+
+**Related.** ADR-0006 (provider dispatch), ADR-0038 (Insights).

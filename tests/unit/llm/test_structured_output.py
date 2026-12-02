@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel
@@ -95,3 +96,108 @@ async def test_schema_uses_with_structured_output() -> None:
     )
     assert result == expected_answer
     fake.with_structured_output.assert_called_once_with(Answer)
+
+
+# --- Anthropic method selection (ADR-0042) -------------------------------------
+
+
+class _Verdict(BaseModel):
+    result: bool
+    confidence: float
+
+
+def _anthropic(monkeypatch: pytest.MonkeyPatch, model: str) -> BaseChatModel:
+    from src.config import get_settings
+    from src.llm.providers import build_chat_model
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    get_settings.cache_clear()
+    return build_chat_model(f"anthropic/{model}", token_limit=100, temperature=0.0)
+
+
+def _bound_kwargs(structured: object) -> dict[str, object]:
+    """The kwargs bound onto the model inside `model.with_structured_output(...)`."""
+    first = structured.first  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    return dict(first.kwargs)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+
+
+def _structured_for(monkeypatch: pytest.MonkeyPatch, model: str) -> object:
+    from src.llm.structured_output import build_structured_model
+
+    return build_structured_model(_anthropic(monkeypatch, model), _Verdict)
+
+
+@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"])
+def test_claude_5_uses_json_schema(monkeypatch: pytest.MonkeyPatch, model: str) -> None:
+    """These models reject forced tool_choice; native structured outputs are used."""
+    kwargs = _bound_kwargs(_structured_for(monkeypatch, model))
+    assert "output_config" in kwargs
+    assert "tool_choice" not in kwargs
+    assert "tools" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "model", ["claude-haiku-4-5-20251001", "claude-sonnet-4-5", "claude-opus-4-5"]
+)
+def test_claude_4_5_keeps_forced_tool_choice(monkeypatch: pytest.MonkeyPatch, model: str) -> None:
+    kwargs = _bound_kwargs(_structured_for(monkeypatch, model))
+    assert kwargs.get("tool_choice") == {"type": "tool", "name": "_Verdict"}
+    assert "output_config" not in kwargs
+
+
+def test_claude_5_payload_carries_output_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.llm.structured_output import build_structured_model
+
+    model = _anthropic(monkeypatch, "claude-sonnet-5-5")
+    kwargs = _bound_kwargs(build_structured_model(model, _Verdict))
+    payload = model._get_request_payload([HumanMessage("hi")], **kwargs)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    fmt = payload["output_config"]["format"]
+    assert fmt["type"] == "json_schema"
+    assert "result" in fmt["schema"]["properties"]
+    assert "tool_choice" not in payload
+
+
+def test_claude_4_5_payload_carries_tool_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.llm.structured_output import build_structured_model
+
+    model = _anthropic(monkeypatch, "claude-haiku-4-5-20251001")
+    kwargs = _bound_kwargs(build_structured_model(model, _Verdict))
+    payload = model._get_request_payload([HumanMessage("hi")], **kwargs)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    assert payload["tool_choice"]["type"] == "tool"
+    assert "output_config" not in payload
+
+
+def test_non_anthropic_models_use_the_default_method() -> None:
+    from src.llm.structured_output import build_structured_model
+
+    fake = MagicMock(spec=BaseChatModel)
+    fake.with_structured_output = MagicMock(return_value="x")
+    assert build_structured_model(fake, _Verdict) == "x"
+    fake.with_structured_output.assert_called_once_with(_Verdict)
+
+
+def test_anthropic_choice_literal_schema_converts_for_json_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Decision choice schema (a Literal) must convert for native structured output."""
+    from typing import Literal
+
+    from pydantic import create_model
+
+    from src.llm.structured_output import build_structured_model
+
+    opt: object = Literal["a", "b"]
+    schema = create_model("ChoiceDecision", option=(opt, ...), confidence=(float, ...))
+    kwargs = _bound_kwargs(
+        build_structured_model(_anthropic(monkeypatch, "claude-sonnet-5-5"), schema)
+    )
+    assert kwargs["output_config"]["format"]["schema"]["properties"]["option"]  # pyright: ignore[reportIndexIssue]
+
+
+def test_selection_sees_through_with_config_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """build_chat_model wraps the model in a RunnableBinding when tracing is on."""
+    from src.llm.structured_output import anthropic_model_name
+
+    wrapped = _anthropic(monkeypatch, "claude-sonnet-5-5").with_config({"tags": ["composer"]})
+    assert anthropic_model_name(wrapped) == "claude-sonnet-5-5"
+    assert anthropic_model_name(MagicMock(spec=BaseChatModel)) is None

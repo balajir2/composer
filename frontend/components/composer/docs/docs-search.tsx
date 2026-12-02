@@ -25,7 +25,7 @@ function Snippet({ parts }: { parts: SearchHit["snippet"] }) {
       {parts.map((p, i) => (
         <Fragment key={i}>
           {p.match ? (
-            <mark className="bg-primary/20 rounded px-0.5 text-foreground">{p.text}</mark>
+            <mark className="rounded bg-primary/20 px-0.5 text-foreground">{p.text}</mark>
           ) : (
             p.text
           )}
@@ -83,7 +83,7 @@ export function DocsSearch({
         placeholder="Search documentation…"
         value={query}
         onValueChange={setQuery}
-        className="w-full border-b bg-transparent px-4 py-3 text-sm outline-none"
+        className="w-full border-b bg-transparent px-4 py-3 text-sm outline-hidden"
       />
       <div role="status" aria-live="polite" className="sr-only">
         {index && trimmed ? `${hits.length} ${hits.length === 1 ? "result" : "results"}` : ""}
@@ -112,7 +112,7 @@ export function DocsSearch({
             <Command.Group
               key={section}
               heading={section}
-              className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
+              className="**:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground"
             >
               {items.map((hit) => (
                 <Command.Item

@@ -151,7 +151,7 @@ export function PropertyPanel({
       {/* Header */}
       <div className="flex items-center justify-between border-b px-4 py-3">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             {typeLabel}
           </p>
           <p className="truncate font-mono text-[10px] text-muted-foreground">{node.id}</p>

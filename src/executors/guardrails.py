@@ -10,13 +10,21 @@ Returns OAB-compatible output shape:
 action_on_violation = 'block' → GuardrailViolationError (fails execution).
 action_on_violation = 'warn'  → pass-through; lastOutput = summary report.
 
+A check whose reply holds no YES/NO verdict (empty, only thinking blocks, or
+prose with no verdict) is never counted as a pass: the node fails with
+GuardrailsNodeError("Guardrail check returned no verdict ...") in both
+'warn' and 'block' modes, because "warn" only covers detected violations.
+Claude replies may be a list of content blocks (thinking + text); thinking
+blocks are ignored. See ADR-0042.
+
 See Phase 6b spec §5 + §6 + ADR-0018.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+import re
+from typing import TYPE_CHECKING, Any, cast
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -29,6 +37,13 @@ if TYPE_CHECKING:
     from src.engine.workflow import GuardrailsNode
 
 DEFAULT_MODEL = "anthropic/claude-haiku-4-5-20251001"
+
+# Room for a short preamble (or a leading thinking block's cost) before the
+# one-word verdict; 10 was too tight for models that think by default.
+_TOKEN_LIMIT = 64
+
+_LEADING_VERDICT = re.compile(r"^\W*(YES|NO)\b", re.IGNORECASE)
+_UPPER_VERDICT = re.compile(r"\b(YES|NO)\b")
 
 _SYSTEM_PROMPT = "You are a safety classifier. Answer with a single word: YES or NO."
 
@@ -54,6 +69,41 @@ _CHECK_PROMPTS: dict[str, str] = {
         "source?\n\nText:\n{text}"
     ),
 }
+
+
+def _content_text(content: Any) -> str:
+    """Text of a reply: a string, or the text blocks of a content-block list.
+
+    Thinking / redacted-thinking and any other non-text blocks are ignored.
+    """
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for block in cast("list[Any]", content):
+        if isinstance(block, str):
+            parts.append(block)
+        elif isinstance(block, dict):
+            b = cast("dict[str, Any]", block)
+            if b.get("type") == "text" and isinstance(b.get("text"), str):
+                parts.append(b["text"])
+    return "".join(parts)
+
+
+def _parse_verdict(text: str) -> bool | None:
+    """True for YES, False for NO, None when no verdict can be read.
+
+    A leading YES/NO wins; otherwise a lone upper-case YES or NO after a short
+    preamble counts. Anything else (including both) is no verdict.
+    """
+    leading = _LEADING_VERDICT.match(text)
+    if leading:
+        return leading.group(1).upper() == "YES"
+    found = set(_UPPER_VERDICT.findall(text))
+    if len(found) == 1:
+        return found.pop() == "YES"
+    return None
 
 
 class GuardrailsNodeError(RuntimeError):
@@ -98,7 +148,7 @@ class GuardrailsExecutor:
         model_string = self.node.data.model or DEFAULT_MODEL
         llm = build_chat_model(
             model_string,
-            token_limit=10,
+            token_limit=_TOKEN_LIMIT,
             temperature=0.0,
             langsmith_config=get_current_langsmith(),
         )
@@ -160,11 +210,15 @@ class GuardrailsExecutor:
                 f"{check!r} failed: {type(exc).__name__}: {exc}"
             ) from exc
 
-        raw = response.content if isinstance(response.content, str) else str(response.content)
-        stripped = raw.strip()
-        first_word = stripped.split()[0] if stripped else "NO"
-        violated = first_word.upper().startswith("YES")
-        return check, violated, raw
+        raw = _content_text(response.content)
+        verdict = _parse_verdict(raw)
+        if verdict is None:
+            raise GuardrailsNodeError(
+                f"guardrails node {self.node.id!r}: Guardrail check returned no verdict "
+                f"for check {check!r} (reply: {raw.strip()[:80]!r}). The check was not "
+                "counted as a pass; retry, or use a model that answers YES or NO."
+            )
+        return check, verdict, raw
 
     @staticmethod
     def _violation_label(check: str) -> str:

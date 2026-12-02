@@ -66,7 +66,7 @@ function PaletteItem({
     <div
       draggable
       onDragStart={handleDragStart}
-      className="flex cursor-grab items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-sm shadow-sm hover:bg-accent active:cursor-grabbing"
+      className="flex cursor-grab items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-sm shadow-xs hover:bg-accent active:cursor-grabbing"
     >
       {icon}
       <span className="truncate">{label}</span>
@@ -105,7 +105,7 @@ export function ToolsPalette() {
     <div className="flex h-full w-52 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
       {/* Search */}
       <div className="relative">
-        <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Search className="absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -117,7 +117,7 @@ export function ToolsPalette() {
       {/* Node types */}
       {filteredNodes.length > 0 && (
         <section>
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Nodes
           </p>
           <div className="flex flex-col gap-1">
@@ -146,7 +146,7 @@ export function ToolsPalette() {
       {/* Built-in tools */}
       {builtins.length > 0 && (
         <section>
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Built-in Tools
           </p>
           <div className="flex flex-col gap-1">
@@ -165,7 +165,7 @@ export function ToolsPalette() {
       {/* Shared MCPs */}
       {mcps.length > 0 && (
         <section>
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             MCP Servers
           </p>
           <div className="flex flex-col gap-1">

@@ -25,7 +25,7 @@ export function AppShell({
       <aside className="bg-brand-gradient flex w-64 flex-col print:hidden">
         <Link
           href="/"
-          className="flex items-center gap-3 border-b border-white/10 px-5 pb-5 pt-6 text-white"
+          className="flex items-center gap-3 border-b border-white/10 px-5 pt-6 pb-5 text-white"
         >
           <ComposerLogo size={28} />
           <span className="text-[0.8rem] font-extrabold tracking-[1.5px]">COMPOSER</span>
