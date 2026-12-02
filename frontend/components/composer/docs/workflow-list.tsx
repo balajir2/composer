@@ -32,6 +32,12 @@ export function WorkflowList() {
     placeholderData: (previous) => previous,
   });
 
+  // The filter only covers the loaded page, so a new page starts unfiltered.
+  const changePage = (next: number) => {
+    setFilter("");
+    setOffset(next);
+  };
+
   const data = list.data;
   const needle = filter.trim().toLowerCase();
   const shown = (data?.items ?? []).filter((w) => w.name.toLowerCase().includes(needle));
@@ -76,7 +82,7 @@ export function WorkflowList() {
     const last = offset + data.items.length;
     body = (
       <>
-        <div className="not-prose mb-4">
+        <div className="not-prose mb-4 flex flex-wrap items-center gap-3">
           <Input
             type="search"
             aria-label="Filter workflows"
@@ -85,9 +91,14 @@ export function WorkflowList() {
             onChange={(e) => setFilter(e.target.value)}
             className="max-w-sm"
           />
+          {data.total > PAGE_SIZE && (
+            <span className="text-sm text-muted-foreground">
+              Filters the workflows on this page
+            </span>
+          )}
         </div>
         {shown.length === 0 ? (
-          <p>No workflows match your filter.</p>
+          <p>No workflows on this page match “{filter.trim()}”</p>
         ) : (
           <ul className="not-prose flex flex-col gap-2">
             {shown.map((w) => (
@@ -120,14 +131,16 @@ export function WorkflowList() {
             className="not-prose mt-4 flex items-center justify-between text-sm"
           >
             <span>
-              Showing {first}–{last} of {data.total}
+              {needle
+                ? `${shown.length} matching on this page`
+                : `Showing ${first}–${last} of ${data.total}`}
             </span>
             <span className="flex gap-2">
               <Button
                 size="sm"
                 variant="outline"
                 disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                onClick={() => changePage(Math.max(0, offset - PAGE_SIZE))}
               >
                 Previous
               </Button>
@@ -135,7 +148,7 @@ export function WorkflowList() {
                 size="sm"
                 variant="outline"
                 disabled={offset + PAGE_SIZE >= data.total}
-                onClick={() => setOffset(offset + PAGE_SIZE)}
+                onClick={() => changePage(offset + PAGE_SIZE)}
               >
                 Next
               </Button>

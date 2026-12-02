@@ -84,7 +84,7 @@ export function WorkflowGraph({
   return (
     <div
       role="img"
-      aria-label={`Workflow diagram with ${nodes.length} ${nodes.length === 1 ? "step" : "steps"}`}
+      aria-label={`Workflow diagram with ${nodes.length} ${nodes.length === 1 ? "step" : "steps"}; the Steps section below lists every step`}
       className="not-prose bg-muted/30 h-80 w-full overflow-hidden rounded-lg border"
     >
       <ReactFlow

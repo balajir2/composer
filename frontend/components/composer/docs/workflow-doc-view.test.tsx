@@ -162,7 +162,7 @@ describe("WorkflowDocView", () => {
       "Send email",
     ]);
     const second = steps[1]!;
-    expect(within(second).getByRole("link", { name: "if-else" })).toHaveAttribute(
+    expect(within(second).getByRole("link", { name: "Step reference: If / Else" })).toHaveAttribute(
       "href",
       "/docs/flows/steps/if-else"
     );
@@ -209,5 +209,37 @@ describe("WorkflowDocView", () => {
       ).toBeInTheDocument()
     );
     expect(screen.getByText("Page not found")).toBeInTheDocument();
+  });
+
+  it("renders markup-like workflow content as literal text", async () => {
+    const IMG = "<img src=x onerror=alert(1)>";
+    const SCRIPT = "<script>alert(1)</script>";
+    api.getWorkflowDoc.mockResolvedValue({
+      ...DOC,
+      name: `Name ${IMG}`,
+      description: `Desc ${SCRIPT}`,
+      steps: [
+        {
+          id: "s",
+          type: "start",
+          label: `Label ${IMG}`,
+          settings: [["prompt", `Value ${SCRIPT}`]],
+          next: [{ source: "s", target: "e", branch: `br ${IMG}` }],
+        },
+        { id: "e", type: "end", label: "End", settings: [], next: [] },
+      ],
+      warnings: [{ code: "x", nodeId: "s", branch: null, message: `Warn ${SCRIPT}` }],
+    });
+    const { container } = renderView();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: `Name ${IMG}` })
+    ).toBeInTheDocument();
+    expect(screen.getByText(`Desc ${SCRIPT}`)).toBeInTheDocument();
+    expect(screen.getByText(`Label ${IMG}`)).toBeInTheDocument();
+    expect(screen.getByText(`Value ${SCRIPT}`)).toBeInTheDocument();
+    expect(screen.getByText(`Warn ${SCRIPT}`)).toBeInTheDocument();
+    expect(screen.getByText(`br ${IMG} → End`)).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("script")).toBeNull();
   });
 });

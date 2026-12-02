@@ -63,14 +63,14 @@ describe("WorkflowList", () => {
     expect(screen.queryByRole("link", { name: /Onboarding/ })).not.toBeInTheDocument();
   });
 
-  it("says when the filter matches nothing", async () => {
+  it("says, with the filter text, when nothing on the page matches", async () => {
     api.listWorkflowDocs.mockResolvedValue({ total: 3, items });
     renderList();
     await screen.findByRole("link", { name: /Onboarding/ });
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter workflows" }), {
       target: { value: "zzz" },
     });
-    expect(screen.getByText("No workflows match your filter.")).toBeInTheDocument();
+    expect(screen.getByText("No workflows on this page match “zzz”")).toBeInTheDocument();
   });
 
   it("tells a member with none to ask an admin, and still links to the Designer", async () => {
@@ -125,5 +125,42 @@ describe("WorkflowList", () => {
     renderList();
     await screen.findByRole("link", { name: /Onboarding/ });
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+  });
+
+  it("hints that the filter covers only the current page, when there are several pages", async () => {
+    api.listWorkflowDocs.mockResolvedValue({ total: 120, items });
+    renderList();
+    await screen.findByRole("link", { name: /Onboarding/ });
+    expect(screen.getByText("Filters the workflows on this page")).toBeInTheDocument();
+  });
+
+  it("gives no page-only hint when everything fits on one page", async () => {
+    api.listWorkflowDocs.mockResolvedValue({ total: 3, items });
+    renderList();
+    await screen.findByRole("link", { name: /Onboarding/ });
+    expect(screen.queryByText("Filters the workflows on this page")).not.toBeInTheDocument();
+  });
+
+  it("reports the matches on this page while a filter is active", async () => {
+    api.listWorkflowDocs.mockResolvedValue({ total: 120, items });
+    renderList();
+    await screen.findByRole("link", { name: /Onboarding/ });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter workflows" }), {
+      target: { value: "i" },
+    });
+    expect(screen.getByText("2 matching on this page")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing 1/)).not.toBeInTheDocument();
+  });
+
+  it("clears the filter when the page changes", async () => {
+    api.listWorkflowDocs.mockResolvedValue({ total: 120, items });
+    renderList();
+    await screen.findByRole("link", { name: /Onboarding/ });
+    const box = screen.getByRole("searchbox", { name: "Filter workflows" });
+    fireEvent.change(box, { target: { value: "invo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(screen.getByRole("searchbox", { name: "Filter workflows" })).toHaveValue("")
+    );
   });
 });

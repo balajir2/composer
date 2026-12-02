@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { NODE_VISUALS } from "@/components/composer/canvas/node-visuals";
 import { cn } from "@/lib/utils";
 import { DocsNotFound } from "./docs-not-found";
 import { DocsShell } from "./docs-shell";
@@ -153,7 +154,10 @@ export function WorkflowDocView({ id }: { id: string }) {
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground">{n + 1}.</span>
                   <h3 className="font-semibold">{st.label}</h3>
-                  <Link href={`/docs/flows/steps/${st.type}`} aria-label={st.type}>
+                  <Link
+                    href={`/docs/flows/steps/${st.type}`}
+                    aria-label={`Step reference: ${NODE_VISUALS[st.type]?.label ?? st.type}`}
+                  >
                     <Badge variant="secondary">{st.type}</Badge>
                   </Link>
                 </div>

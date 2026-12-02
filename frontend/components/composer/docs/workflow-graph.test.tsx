@@ -63,7 +63,9 @@ const edges = [
 describe("WorkflowGraph", () => {
   it("is a read-only, fit-to-view diagram labelled for screen readers", () => {
     render(<WorkflowGraph nodes={nodes} edges={edges} />);
-    const img = screen.getByRole("img", { name: "Workflow diagram with 3 steps" });
+    const img = screen.getByRole("img", {
+      name: "Workflow diagram with 3 steps; the Steps section below lists every step",
+    });
     expect(img).toHaveClass("h-80", "border");
     expect(rf.props).toMatchObject({
       nodesDraggable: false,
@@ -78,7 +80,25 @@ describe("WorkflowGraph", () => {
 
   it("uses the singular for one step", () => {
     render(<WorkflowGraph nodes={nodes.slice(0, 1)} edges={[]} />);
-    expect(screen.getByRole("img", { name: "Workflow diagram with 1 step" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", {
+        name: "Workflow diagram with 1 step; the Steps section below lists every step",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("passes markup-like labels through as plain strings", () => {
+    const evil = "<img src=x onerror=alert(1)><script>alert(1)</script>";
+    const { container } = render(
+      <WorkflowGraph
+        nodes={[{ ...nodes[0]!, label: evil }]}
+        edges={[{ source: "a", target: "a", branch: evil }]}
+      />
+    );
+    expect(screen.getByTestId("node-a")).toHaveTextContent(evil);
+    expect((rf.props?.edges as { label?: string }[])[0]?.label).toBe(evil);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("script")).toBeNull();
   });
 
   it("converts nodes and labels edges with their branch", () => {
@@ -96,6 +116,12 @@ describe("DocNodeCard", () => {
   const card = (over: Partial<(typeof nodes)[number]>) =>
     render(<DocNodeCard data={{ ...nodes[0]!, ...over }} />);
 
+  it("renders a markup-like label as literal text", () => {
+    const evil = "<img src=x onerror=alert(1)>";
+    const { container } = card({ label: evil });
+    expect(screen.getByText(evil)).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+  });
   it("flags a step that waits for all paths", () => {
     card({ waits: true });
     expect(screen.getByLabelText("Waits for all paths")).toBeInTheDocument();
