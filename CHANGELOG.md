@@ -8,6 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Fixed — the AI Builder's default model had been retired (2026-12-02)
+
+- **Why:** Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and it was the code default for "Build with AI" (`DEFAULT_BUILDER_MODEL`). Where no admin had chosen a builder model, every builder request failed with a 404 from Anthropic. The live provider smoke run after PR #70 found it.
+- **What:** the default is now `anthropic/claude-sonnet-5-5`. An admin-chosen default (Admin → LLM models → "Build with AI" models) still takes precedence. The three new Decision live tests also wired their decision exits properly (one labelled edge per outcome); the API had refused the unlabelled edge with 422.
+
 ### Changed — Documents inline code and current test counts (2026-12-02)
 
 - **Why:** inline code in Documents showed the typography plugin's literal backticks, and the README, `CLAUDE.md` and overview still quoted the 2026-11-28 test counts.

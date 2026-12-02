@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.repos import deployment_settings as settings_repo
 from src.db.repos import llm_models as models_repo
 
-DEFAULT_BUILDER_MODEL = "anthropic/claude-sonnet-4-5"
+DEFAULT_BUILDER_MODEL = "anthropic/claude-sonnet-5-5"
 SETTING_DEFAULT = "builder_model"
 SETTING_ALLOWED = "builder_allowed_models"
 
