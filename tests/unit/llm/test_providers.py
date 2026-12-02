@@ -126,3 +126,47 @@ def test_token_limit_passed_through(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
     model = build_chat_model("anthropic/claude-3-5-haiku-latest", token_limit=500)
     assert model.max_tokens == 500  # type: ignore[attr-defined]
+
+
+def _key(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setenv(name, "test-key")
+    from src.config import get_settings
+
+    get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "model_string",
+    [
+        "anthropic/claude-3-5-haiku-latest",
+        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-opus-4-5",
+    ],
+)
+def test_anthropic_never_sends_sampling_params(
+    monkeypatch: pytest.MonkeyPatch, model_string: str
+) -> None:
+    """API 2026-10-21 rejects temperature/top_p/top_k (ADR-0042)."""
+    from langchain_core.messages import HumanMessage
+
+    _key(monkeypatch, "ANTHROPIC_API_KEY")
+    model = build_chat_model(
+        model_string,
+        temperature=0.0,
+        extra={"top_p": 0.5, "top_k": 3, "temperature": 0.2, "model_kwargs": {"top_k": 1}},
+    )
+    payload = model._get_request_payload([HumanMessage("hi")])  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    for name in ("temperature", "top_p", "top_k"):
+        assert payload.get(name) is None, name
+
+
+def test_openai_still_gets_temperature(monkeypatch: pytest.MonkeyPatch) -> None:
+    _key(monkeypatch, "OPENAI_API_KEY")
+    model = build_chat_model("openai/gpt-4o-mini", temperature=0.3)
+    assert model.temperature == 0.3  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_google_still_gets_temperature(monkeypatch: pytest.MonkeyPatch) -> None:
+    _key(monkeypatch, "GOOGLE_API_KEY")
+    model = build_chat_model("google/gemini-2.5-flash", temperature=0.3)
+    assert model.temperature == 0.3  # pyright: ignore[reportAttributeAccessIssue]
