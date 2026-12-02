@@ -30,6 +30,7 @@ Token bucket per route key + client, stored in Postgres (`rate_limit_buckets`, `
 | `POST /api/run/{slug}` | 60 / min (`rate_limit_api_run_per_minute`) | API key |
 | `POST /builder/{workflow_id}/message` | 20 / min (`rate_limit_builder_per_minute`) | user_id |
 | `GET /insights` | 30 / min (`rate_limit_insights_per_minute`) | user_id |
+| `GET /documents/*` | 120 / min (`rate_limit_documents_per_minute`) | user_id |
 | `POST /expressions/evaluate-transform`, `POST /expressions/evaluate-data-transform` | 30 / min, shared (`rate_limit_expression_test_per_minute`) | user_id |
 | `POST /mcp-servers/{id}/test-connection` | 10 / min (`rate_limit_mcp_test_per_minute`) | user_id |
 | `GET /users/search` | 30 / min (`rate_limit_users_search_per_minute`) | user_id |

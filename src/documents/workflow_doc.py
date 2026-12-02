@@ -379,7 +379,7 @@ def _iso(value: Any) -> str | None:
     return str(isoformat()) if callable(isoformat) else str(value)
 
 
-def _status(read: WorkflowRead) -> str:
+def workflow_status(read: WorkflowRead) -> str:
     if read.is_production:
         return "production"
     if read.is_template:
@@ -440,7 +440,7 @@ def build_workflow_doc(read: WorkflowRead) -> WorkflowDoc:
         name=read.name,
         description=read.description,
         owner_id=read.user_id,
-        status=_status(read),
+        status=workflow_status(read),
         is_public=read.is_public,
         updated_at=_iso(read.updated_at),
         nodes=doc_nodes,
