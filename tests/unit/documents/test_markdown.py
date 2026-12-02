@@ -114,3 +114,7 @@ def test_every_real_heading_id_is_slug_of_rendered_text() -> None:
                 assert "_" in h.id, (page.slug, h.text)
         underscore_seen += sum("_" in h.id for h in page.headings)
     assert underscore_seen > 0
+
+
+def test_empty_headings_are_skipped() -> None:
+    assert _ids("#\n\n## \n\n# Real") == ["real"]

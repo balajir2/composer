@@ -116,3 +116,18 @@ def test_real_store_has_no_relative_md_links_left() -> None:
             line = re.sub(r"(?<!\[)`[^`]*`(?!\])", "", line)
             bad.extend(f"{page.slug}: {m}" for m in rx.findall(line))
     assert bad == []
+
+
+def test_prose_and_footnotes_that_look_like_definitions_are_untouched() -> None:
+    for line in ("[Note]: this is important", "[^1]: footnote text", "[Note]: important"):
+        assert rewrite_links(line, "README.md", MAP) == line
+
+
+def test_real_definitions_still_rewritten_or_dropped() -> None:
+    assert rewrite_links("[x]: architecture.md#a", "README.md", MAP) == (
+        "[x]: /docs/architecture/architecture#a"
+    )
+    assert rewrite_links('[x]: <architecture.md> "Title"', "README.md", MAP) == (
+        '[x]: /docs/architecture/architecture "Title"'
+    )
+    assert rewrite_links("[x]: superpowers/x.md", "README.md", MAP) == ""

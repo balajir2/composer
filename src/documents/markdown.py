@@ -133,6 +133,8 @@ def extract_headings(markdown: str) -> list[Heading]:
         m = _ATX.match(line)
         if m:
             text = rendered_text(m.group(2) or "")
+            if not text:
+                continue
             headings.append(Heading(len(m.group(1)), text, slugger.slug(text)))
     return headings
 

@@ -23,7 +23,11 @@ _TOKEN = re.compile(
     r"(?P<code>(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`))"
     r"|(?P<link>(?P<bang>!?)\[(?P<text>" + _TEXT + r")\]\((?P<target>[^)\s]+)(?:\s+\"[^\"]*\")?\))"
 )
-_DEFINITION = re.compile(r"^( {0,3}\[[^\]]+\]:[ \t]*)(\S+)(.*)$")
+# A reference definition: label (not a footnote), one destination token, optional title.
+_DEFINITION = re.compile(
+    r"^( {0,3}\[(?!\^)[^\]]+\]:[ \t]*)(<[^>\s]*>|\S+)"
+    r"((?:[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?[ \t]*)$"
+)
 
 
 def _resolve(source_file: str, path: str) -> str:
@@ -88,9 +92,10 @@ def rewrite_links_collect(
             out.append(line)
             continue
         d = _DEFINITION.match(line)
-        if d:
-            is_image = d.group(2).lower().split("#")[0].endswith(_IMAGE_EXTS)
-            new = _map_target(d.group(2), source_file, file_to_slug, is_image, images)
+        dest = d.group(2).strip("<>") if d else ""
+        if d and ("/" in dest or "." in dest or dest.startswith("#")):
+            is_image = dest.lower().split("#")[0].endswith(_IMAGE_EXTS)
+            new = _map_target(dest, source_file, file_to_slug, is_image, images)
             if new is not None:
                 out.append(f"{d.group(1)}{new}{d.group(3)}")
             continue
