@@ -662,7 +662,7 @@ Production deployments set `ENVIRONMENT=production` (unset or typo → not `"dev
 
 **Decision.**
 
-1. **Fresh UX, not OAB visual port.** OAB is behavioral reference; frontend was built fresh with the App Router + Tailwind + shadcn/ui. **Current-state update (2026-11-20):** the frontend now runs Next.js 15.5.28; Next.js 14 was the original implementation baseline.
+1. **Fresh UX, not OAB visual port.** OAB is behavioral reference; frontend was built fresh with the App Router + Tailwind + shadcn/ui. **Current-state update (2026-11-20):** the frontend now runs Next.js 15.5.28; Next.js 14 was the original implementation baseline. **Update (2026-12-02):** the frontend is now on Next.js 16.4.6, Node 24 and Tailwind CSS 4.
 2. **Monorepo under `composer/frontend/`.** Not a separate repo. OpenAPI TS types generated in-place from Composer's FastAPI schema.
 3. **Single Next.js app, role-aware routes.** `/designer/*`, `/runs/*`, `/admin/*` guarded at layout level. One build, one deploy.
 4. **Tailwind + shadcn/ui over Ant/Mantine.** Installed `base-nova` style (on `@base-ui/react`, not Radix — the default shipped by `shadcn init` as of v4); CSS variables hook for future re-theming. `Button asChild` is unsupported in this style; use `<Link>` + `buttonVariants()`.
