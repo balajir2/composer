@@ -37,6 +37,8 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src/ ./src/
+# The in-app Documents area serves docs/ (listed in docs/manifest.json) from the image.
+COPY docs/ ./docs/
 
 # Install the project itself (fast — deps are cached).
 RUN uv sync --frozen --no-dev

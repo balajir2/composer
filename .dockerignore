@@ -31,8 +31,11 @@ dist/
 # Frontend lives in its own image
 frontend/
 
-# Docs + non-runtime files
-docs/
+# Docs + non-runtime files. docs/ ships in the image (the app serves it); only the
+# trees the manifest never lists are kept out.
+docs/archive/
+docs/design/
+docs/superpowers/
 *.md
 !README.md
 CHANGELOG.md
