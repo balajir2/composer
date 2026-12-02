@@ -68,7 +68,11 @@ async function signOutAndThrow(status: number, detail: unknown): Promise<never> 
   throw new ComposerApiError(status, detail, "Session expired — please sign in again.");
 }
 
-export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
+/**
+ * Fetch with the session's bearer token. Signs out on a revoked session or a 401, and throws
+ * `ComposerApiError` for any other non-2xx, so callers only ever see a successful `Response`.
+ */
+async function authedFetch(path: string, opts: RequestInit = {}): Promise<Response> {
   const session = await currentSession();
 
   // If the JWT callback couldn't refresh (revoked / expired), short-circuit.
@@ -109,6 +113,16 @@ export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise
     throw new ComposerApiError(res.status, detail);
   }
 
+  return res;
+}
+
+export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  const res = await authedFetch(path, opts);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/** Authenticated GET of a binary resource (an image, say) as a `Blob`. */
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  return (await authedFetch(path)).blob();
 }
