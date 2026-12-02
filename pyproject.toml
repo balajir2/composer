@@ -30,11 +30,9 @@ dependencies = [
     "langgraph>=1.2.24",
     "langchain>=1.5.2",
     "langchain-core>=1.8.5",
-    # Capped below 1.7: 1.7+ pulls the anthropic SDK 2.x, which switches every
-    # Claude call to API version 2026-10-21, where temperature/top_p/top_k
-    # return 400. Lifting this cap is the deliberate API-version migration
-    # (guardrails, decision and agent nodes send temperature today).
-    "langchain-anthropic>=1.6.1,<1.7",
+    # 1.7+ uses the anthropic SDK 2.x (API version 2026-10-21), which rejects
+    # temperature/top_p/top_k; build_chat_model never sends them (ADR-0042).
+    "langchain-anthropic>=1.7.13,<1.8",
     "langchain-openai>=1.8.5",
     "langchain-google-genai>=4.5.3",
     "langchain-groq>=1.2.1",
