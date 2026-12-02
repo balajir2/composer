@@ -8,6 +8,12 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — Anthropic API 2026-10-21; Claude uses default sampling (2026-12-02)
+
+- **Why:** `langchain-anthropic` was capped below 1.7 because SDK 2.x rejects `temperature`, `top_p` and `top_k`. The owner approved the upgrade.
+- **What:** `langchain-anthropic` 1.6.1 to 1.7.13 and `anthropic` 0.125.0 to 2.16.0 (only these two changed in `uv.lock`). `build_chat_model` no longer sends sampling parameters to Anthropic models (debug log only); other providers keep `temperature`. Claude answers for Decision and Guardrails may now vary slightly between runs.
+- **Docs:** ADR-0042.
+
 ### Added — in-app Documents (2026-12-02)
 
 - **Why:** the guides, runbooks and API reference were only readable in the repository, and nothing in the app explained what a step does or what a workflow is made of.

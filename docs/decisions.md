@@ -1174,3 +1174,23 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 - Workflow pages make the visibility rule a shared dependency: a change to who may see a workflow now changes the Documents section too, and its tests cover both.
 
 **Related.** `docs/superpowers/specs/2026-12-02-in-app-documents-design.md` and `docs/superpowers/plans/2026-12-02-in-app-documents.md`; ADR-0038 (the Insights routes follow the same per-user rate-limit pattern).
+
+
+## ADR-0042: Anthropic API 2026-10-21; Claude runs with its default sampling
+
+**Date.** 2026-12-02. **Status.** Accepted.
+
+**Context.** `langchain-anthropic` was capped below 1.7 because 1.7 uses the Anthropic SDK 2.x, which sends API version 2026-10-21. That version rejects `temperature`, `top_p` and `top_k` with a 400, and Composer sent `temperature=0.0` from the Guardrails executor and the Decision judgment provider. The owner decided to move to the new API version rather than stay pinned.
+
+**Decision.**
+- Upgrade to `langchain-anthropic>=1.7.13,<1.8` (SDK `anthropic` 2.16).
+- `build_chat_model` never sends `temperature`, `top_p` or `top_k` to the `anthropic` provider, even when a caller passes them directly, in `extra` or in `extra["model_kwargs"]`; it logs at debug level and carries on. Callers keep passing `temperature=0.0`, which OpenAI, Google, Groq, DeepSeek and Qwen still honour.
+- No node setting exposes temperature (neither the workflow node models nor the frontend panels), so there is no UI change and no save-time warning.
+- The raw-HTTP key test and model verification calls do not use the SDK and are unchanged.
+
+**Consequences.**
+- Decision and Guardrails answers from Claude can vary slightly between runs for the same input; the earlier near-determinism of `temperature=0.0` is gone for Anthropic models. Workflows that need stable verdicts should use stricter prompts or another provider.
+- Future code must not add sampling parameters for Claude; `tests/unit/llm/test_providers.py` fails if the request payload carries them.
+- Token usage capture (Insights) is unchanged: it reads `usage_metadata`, which langchain-anthropic 1.7 still fills from the SDK 2.x `Usage` model (covered by a test).
+
+**Related.** ADR-0006 (provider dispatch), ADR-0038 (Insights).
