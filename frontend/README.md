@@ -1,12 +1,12 @@
 # Composer frontend
 
-The Composer web application is a Next.js 15 App Router project (React 19, TypeScript 5.9, Tailwind 3.4, Vitest 5, ESLint 9 flat config). It provides the workflow Designer, end-user Runs experience, and administrator console.
+The Composer web application is a Next.js 16 App Router project (React 19, TypeScript 5.9, Tailwind 3.4, Vitest 5, ESLint 9 flat config). It provides the workflow Designer, end-user Runs experience, and administrator console.
 
 The repository-level [README](../README.md) and [documentation index](../docs/README.md) are the primary product documentation. This file covers frontend development only.
 
 ## Prerequisites
 
-- Node.js 22 (the version the frontend Dockerfile and CI use)
+- Node.js 24 (the version the frontend Dockerfile and CI use)
 - npm (the committed `package-lock.json` is authoritative)
 - A running Composer backend. `frontend/.env.example` points `NEXT_PUBLIC_COMPOSER_API_URL` at `http://localhost:8000`; `scripts/dev.ps1` starts the backend on 8001, so set the variable to match
 

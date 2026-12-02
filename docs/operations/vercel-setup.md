@@ -33,7 +33,7 @@ Assumes a Vercel account exists and you have owner or admin access to the projec
    - **Root Directory:** `frontend`
    - **Build Command:** _(default — `next build`)_
    - **Output Directory:** _(default)_
-   - **Node.js Version:** 22.x (the frontend image and CI use Node 22)
+   - **Node.js Version:** 24.x (the frontend image and CI use Node 24)
 4. Click **Deploy**. The first deploy will likely fail because env vars are not set yet — that is
    expected. Continue to §2.
 

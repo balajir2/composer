@@ -58,7 +58,7 @@ A completed deployment passes all of these smoke tests:
 
 | Layer | What runs where |
 |---|---|
-| **Frontend** | Next.js 15 → GCP Cloud Run (recommended + actually deployed — [`gcp-cloud-run-setup.md`](operations/gcp-cloud-run-setup.md)); Vercel is an alternate path ([`vercel-setup.md`](operations/vercel-setup.md)) |
+| **Frontend** | Next.js 16 → GCP Cloud Run (recommended + actually deployed — [`gcp-cloud-run-setup.md`](operations/gcp-cloud-run-setup.md)); Vercel is an alternate path ([`vercel-setup.md`](operations/vercel-setup.md)) |
 | **Backend HTTP** | FastAPI → GCP Cloud Run (recommended + actually deployed) or any other long-lived container host (Fly / Render / App Runner). Not Vercel Serverless Functions — they can't keep WS connections open |
 | **Database** | Postgres 15+ → Neon (managed) or self-hosted |
 | **Durable execution queue** | Google Cloud Tasks (`POST /internal/claim-and-run` push target) + Cloud Scheduler (`POST /internal/sweep`, `POST /internal/poll-file-triggers`) — falls back to in-process `asyncio` dispatch when `CLOUD_TASKS_SERVICE_ACCOUNT` is unset (local/CI) |

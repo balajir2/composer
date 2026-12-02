@@ -143,7 +143,7 @@ The whole loop is what most agentic-AI teams build from scratch: prompt + tool d
 
 ## Quick start
 
-**Prerequisites:** Python 3.11 or 3.12, Node.js 22 (for the frontend only; the backend needs no Node.js), [`uv`](https://docs.astral.sh/uv/), a Postgres 15+ database, and an API key for at least one LLM provider (Anthropic, OpenAI, Google, or Groq).
+**Prerequisites:** Python 3.11 or 3.12, Node.js 24 (for the frontend only; the backend needs no Node.js), [`uv`](https://docs.astral.sh/uv/), a Postgres 15+ database, and an API key for at least one LLM provider (Anthropic, OpenAI, Google, or Groq).
 
 ```bash
 # 1. Clone + install
@@ -178,7 +178,7 @@ In **dev mode** (no `ENVIRONMENT=production` env var set) Composer accepts an un
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│                  Browser (Next.js 15 frontend)                     │
+│                  Browser (Next.js 16 frontend)                     │
 │   Designer canvas (React Flow)  •  Runs page  •  Admin console     │
 └────────┬─────────────────────────┬─────────────────────────┬───────┘
          │ JWT (NextAuth)          │ WebSocket               │ JWT
@@ -221,7 +221,7 @@ Deeper architecture: [`docs/architecture.md`](docs/architecture.md).
 | **LLM providers** | Anthropic Claude · OpenAI · Google Gemini · Groq |
 | **Vector DBs** | Pinecone · Qdrant · Chroma · Weaviate · Milvus (query + upsert) |
 | **Tool providers** | Tavily · Firecrawl · Serper · Browserless · Gamma · Arcade · MCP (static + OAuth) |
-| **Frontend** | Next.js 15 App Router, React 19, TypeScript 5.9, Tailwind 3.4, shadcn/ui, React Flow (Node 22) |
+| **Frontend** | Next.js 16 App Router, React 19, TypeScript 5.9, Tailwind 3.4, shadcn/ui, React Flow (Node 24) |
 | **Auth** | NextAuth v5 (Azure AD / Credentials) · Composer JWT (HS256) · per-user API keys |
 | **Real-time** | WebSocket — node-by-node execution events |
 | **Encryption at rest** | `cryptography` AES-256-GCM |
@@ -300,7 +300,7 @@ composer/
 │   ├── checkpoints/                  #   LangGraph checkpointer (official Postgres saver)
 │   ├── maintenance/                  #   Attempt/approval/event-retention sweepers
 │   └── telemetry/                    #   Structured logging (safe exception fields) + correlation IDs + redaction
-├── frontend/                         # Next.js 15 app
+├── frontend/                         # Next.js 16 app
 │   ├── app/                          #   App Router pages: designer/, runs/, admin/, (auth)/
 │   ├── components/composer/          #   Canvas, panels, role-aware nav
 │   ├── lib/api/                      #   Typed REST clients (OpenAPI-generated schema)
@@ -321,7 +321,7 @@ A deeper map is in [`docs/architecture.md#repository-layout`](docs/architecture.
 Composer is **operational end-to-end** and in early commercial hardening:
 
 - **Backend**: FastAPI + Postgres + LangGraph, all node types implemented + tested
-- **Frontend**: Next.js 15 canvas + runs page + admin console, all role-aware audiences shipped
+- **Frontend**: Next.js 16 canvas + runs page + admin console, all role-aware audiences shipped
 - **Auth**: standalone username/password, Azure AD SSO, embedded JWT (for hosting Composer as a module inside a larger platform), per-user API keys
 - **Reference content**: 21 templates seed into every fresh deployment
 - **Operations**: full runbook collection + DR procedures + incident-response playbook

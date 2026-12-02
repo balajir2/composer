@@ -5,7 +5,7 @@ This is the path from a fresh checkout to running your first workflow on the can
 ## Prerequisites
 
 - **Python 3.11 or 3.12** (Composer pins `>=3.11,<3.13`)
-- **Node 22** (for the frontend; `node --version`)
+- **Node 24** (for the frontend; `node --version`)
 - **[uv](https://docs.astral.sh/uv/getting-started/installation/)** as the Python package manager
 - **A Postgres database** — easiest is a free [Neon](https://neon.tech) branch; Docker Postgres works too
 - **At least one LLM API key** — Anthropic / OpenAI / Google / Groq

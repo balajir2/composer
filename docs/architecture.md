@@ -6,7 +6,7 @@ How Composer is built today. This is the document to read before adding a node t
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                       Browser (Next.js 15 frontend)                    │
+│                       Browser (Next.js 16 frontend)                    │
 │  Designer canvas (React Flow)  •  Runs page  •  Admin console          │
 └──────────┬───────────────────────┬───────────────────────┬─────────────┘
            │ JWT (NextAuth)        │ WebSocket             │ JWT
@@ -317,7 +317,7 @@ Admin role is set on the `User.role` column; admin-only routes use `Depends(ensu
 
 ## Frontend
 
-Next.js 15 App Router, three role-aware audiences:
+Next.js 16 App Router, three role-aware audiences:
 
 - **`/designer/*`** — workflow authors. Canvas, templates gallery, settings, publish dialog.
 - **`/runs/*`** — end users. Run list, run details (execution status summary and per-attempt timeline with failure guidance; admins also see thread ID, failure code and lease diagnostics), approval dialog, API key management.

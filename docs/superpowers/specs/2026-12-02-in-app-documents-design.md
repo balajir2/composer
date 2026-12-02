@@ -112,7 +112,7 @@ All routes require an authenticated user of any role and are rate limited per us
 
 On narrow screens the tree and table of contents move into sheets (the existing shadcn `Sheet`).
 
-`/docs` is covered by the existing sign-in middleware (`frontend/middleware.ts`); a test asserts an anonymous visitor is redirected to sign-in.
+`/docs` is covered by the existing sign-in proxy (`frontend/proxy.ts`, called `middleware.ts` before Next.js 16); a test asserts an anonymous visitor is redirected to sign-in.
 
 Pages: `app/docs/page.tsx` (landing), `app/docs/[...slug]/page.tsx` (documents), `app/docs/flows/steps/page.tsx`, `app/docs/flows/steps/[type]/page.tsx`, `app/docs/flows/workflows/page.tsx`, `app/docs/flows/workflows/[id]/page.tsx`.
 
