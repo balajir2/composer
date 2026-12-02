@@ -5,7 +5,8 @@ import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  // No ThemeProvider yet (the app is light-only): default to light, not the OS setting.
+  const { theme = "light" } = useTheme()
 
   return (
     <Sonner

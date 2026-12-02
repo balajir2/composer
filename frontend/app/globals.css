@@ -2,6 +2,12 @@
 @plugin "@tailwindcss/typography";
 @import "tw-animate-css";
 
+/* The app is light-only: there is no ThemeProvider, so nothing ever sets a `.dark`
+   class. Binding `dark:` to that class (instead of the OS `prefers-color-scheme`)
+   keeps `dark:` utilities from applying on the always-light surfaces. A real dark
+   mode needs a ThemeProvider and an audit of every `dark:` class (deferred-backlog). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* next/font defines --font-jakarta on <body>, not :root, so this token must be
    inlined into the utility rather than resolved at :root. */
 @theme inline {
@@ -65,6 +71,18 @@
   ::backdrop,
   ::file-selector-button {
     border-color: var(--color-gray-200, currentcolor);
+  }
+
+  /* Tailwind 4 preflight no longer sets a pointer cursor on buttons. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* v3 default was a muted grey; v4's is currentcolor at 50%, which is darker here. */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted-foreground);
   }
 }
 
