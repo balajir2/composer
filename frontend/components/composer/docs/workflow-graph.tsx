@@ -22,7 +22,7 @@ export function DocNodeCard({ data }: { data: DocNodeData }) {
   const visual = visualFor(data.type);
   const Icon = visual.icon;
   return (
-    <div className="flex min-w-36 items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-sm">
+    <div className="flex min-w-36 items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-xs">
       <span
         className={`flex size-6 shrink-0 items-center justify-center rounded ${visual.iconWrapClass}`}
       >
@@ -85,7 +85,7 @@ export function WorkflowGraph({
     <div
       role="img"
       aria-label={`Workflow diagram with ${nodes.length} ${nodes.length === 1 ? "step" : "steps"}; the Steps section below lists every step`}
-      className="not-prose bg-muted/30 h-80 w-full overflow-hidden rounded-lg border"
+      className="not-prose h-80 w-full overflow-hidden rounded-lg border bg-muted/30"
     >
       <ReactFlow
         nodes={rfNodes}

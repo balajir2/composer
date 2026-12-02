@@ -96,7 +96,7 @@ deployment model.
 | Backend | Python 3.11/3.12 (3.12 in the container image), FastAPI, Pydantic |
 | Workflow runtime | LangGraph and LangChain |
 | Persistence | PostgreSQL through SQLAlchemy 2 (async, psycopg 3) with Alembic migrations, and the official LangGraph Postgres checkpointer |
-| Frontend | Next.js 16 App Router, React 19, Tailwind, shadcn/ui, React Flow |
+| Frontend | Next.js 16 App Router, React 19, Tailwind 4, shadcn/ui, React Flow |
 | Authentication | NextAuth, Composer JWTs, Azure AD/standalone modes, per-user API keys |
 | Real-time | WebSocket execution events |
 | Security primitives | AES-256-GCM, bcrypt, sandboxed `simpleeval` expressions (no arbitrary code execution) |

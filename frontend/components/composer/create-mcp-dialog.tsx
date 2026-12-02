@@ -192,8 +192,8 @@ export function CreateMcpDialog() {
             </div>
           )}
           {isOauth && (
-            <div className="bg-muted/30 space-y-3 rounded-md border p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className="space-y-3 rounded-md border bg-muted/30 p-3">
+              <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 OAuth 2.1 config
               </p>
               <p className="text-xs text-muted-foreground">

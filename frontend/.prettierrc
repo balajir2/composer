@@ -4,5 +4,6 @@
   "tabWidth": 2,
   "trailingComma": "es5",
   "printWidth": 100,
+  "tailwindStylesheet": "./app/globals.css",
   "plugins": ["prettier-plugin-tailwindcss"]
 }

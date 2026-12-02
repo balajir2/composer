@@ -72,7 +72,7 @@ export function StepIndex() {
         <Loading />
       ) : (
         <>
-          <h1 className="outline-none">Step reference</h1>
+          <h1 className="outline-hidden">Step reference</h1>
           <p>Every step type you can place on the Designer canvas, and the settings each takes.</p>
           {groupByCategory(steps.data).map(([category, items]) => (
             <section key={category} aria-labelledby={`cat-${category}`} className="not-prose mb-8">
@@ -153,7 +153,7 @@ export function StepPage({ type }: { type: string }) {
         { label: s.label },
       ]}
     >
-      <h1 className="flex items-center gap-2 outline-none">
+      <h1 className="flex items-center gap-2 outline-hidden">
         <Icon aria-hidden className="size-6" />
         {s.label}
       </h1>

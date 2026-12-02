@@ -8,13 +8,15 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-### Changed — frontend on Node 24 LTS and Next.js 16 (2026-12-02)
+### Changed — frontend on Node 24 LTS, Next.js 16 and Tailwind CSS 4 (2026-12-02)
 
 - **Why:** Node 22 is leaving active LTS, and the PostCSS advisories in the audit allowlist could only be fixed by Next 16 (Next 15 bundles its own old PostCSS).
 - **What:** the frontend image is `node:24-alpine` (re-pinned by digest, OpenSSL floor unchanged at 3.5.10-r0), CI uses Node 24, `@types/node` is `^24`, and Next.js is 16.4.6. `middleware.ts` is now `proxy.ts` (Next 16 renamed the convention); the NextAuth `auth()` wrapper and matcher are unchanged. `next build` now uses Turbopack and needed no config change. `tsconfig.json` got the two edits Next 16 makes itself (`jsx: react-jsx`, `.next/dev/types`).
 - **Audit:** the two PostCSS allowlist entries (GHSA-6G55-P6WH-862Q, GHSA-R28C-9Q8G-F849) are removed; `npm audit --omit=dev` now reports only the zod advisory, which stays allowlisted.
-- **Not changed:** ESLint stays on 9 (the plugins bundled with eslint-config-next 16.4.6 do not yet declare ESLint 10 support); Tailwind 3 stays until its own migration. Supersedes Dependabot PRs for Node 25 and `@types/node` 26.
-- **Docs:** Next.js 16 and Node 24 in the READMEs, getting-started, architecture, operations and Vercel setup pages.
+- **Not changed:** ESLint stays on 9 (the plugins bundled with eslint-config-next 16.4.6 do not yet declare ESLint 10 support). Supersedes Dependabot PRs for Node 25 and `@types/node` 26.
+- **Tailwind CSS 4:** `tailwind.config.ts` is gone; the theme is CSS-first in `app/globals.css` (`@import "tailwindcss"`, `@plugin "@tailwindcss/typography"`, `@import "tw-animate-css"`, an `@theme` block for the shadcn tokens and radii), and PostCSS uses `@tailwindcss/postcss`. A base-layer rule keeps the v3 default border colour (gray-200). The brand font variable is now `--font-jakarta` (inlined into `font-sans` with `@theme inline`; a self-referencing `--font-sans` would not resolve). The upgrade tool renamed utilities (`outline-none` to `outline-hidden`, `shadow-sm` to `shadow-xs`, `break-words` to `wrap-break-word`, `bg-gradient-*` to `bg-linear-*`, `[@media(pointer:coarse)]:` to `pointer-coarse:`, variant order); it also wrongly rewrote `variant="outline"` props and the `start-1` / `end-1` node ids, which were restored by hand. `prettier-plugin-tailwindcss` now reads `app/globals.css` (`tailwindStylesheet`), so class lists were re-sorted once. `components.json` no longer points at a Tailwind config. `tw-animate-css` was installed but never imported; it is now, so the shadcn open/close animations actually run. Dark mode is unchanged: `dark:` still follows the OS setting, as the app has no theme provider that sets a `.dark` class.
+- **Also:** minor and patch updates (lucide-react 1.86, @axe-core/playwright 4.14.1, postcss 8.5.34, shadcn 4.23.1).
+- **Docs:** Next.js 16, Node 24 and Tailwind 4 in the READMEs, getting-started, architecture, operations and Vercel setup pages.
 
 ### Added â€” in-app Documents (2026-12-02)
 

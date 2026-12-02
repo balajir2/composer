@@ -1,6 +1,6 @@
 # Composer frontend
 
-The Composer web application is a Next.js 16 App Router project (React 19, TypeScript 5.9, Tailwind 3.4, Vitest 5, ESLint 9 flat config). It provides the workflow Designer, end-user Runs experience, and administrator console.
+The Composer web application is a Next.js 16 App Router project (React 19, TypeScript 5.9, Tailwind 4, Vitest 5, ESLint 9 flat config). It provides the workflow Designer, end-user Runs experience, and administrator console.
 
 The repository-level [README](../README.md) and [documentation index](../docs/README.md) are the primary product documentation. This file covers frontend development only.
 

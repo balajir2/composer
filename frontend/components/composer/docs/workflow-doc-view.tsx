@@ -128,7 +128,7 @@ export function WorkflowDocView({ id }: { id: string }) {
 
   return (
     <DocsShell toc={toc} breadcrumbs={[...CRUMBS, { label: w.name }]}>
-      <h1 className="outline-none">{w.name}</h1>
+      <h1 className="outline-hidden">{w.name}</h1>
       <div className="not-prose mb-6 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <WorkflowStatusBadge status={w.status} />
         {updated && <span>Updated {formatDateDisplay(updated)}</span>}
@@ -211,7 +211,7 @@ export function WorkflowDocView({ id }: { id: string }) {
                     {st.settings.map(([name, value]) => (
                       <div key={name} className="contents">
                         <dt className="font-mono text-xs text-muted-foreground">{name}</dt>
-                        <dd className="break-words font-mono text-xs">{value}</dd>
+                        <dd className="font-mono text-xs wrap-break-word">{value}</dd>
                       </div>
                     ))}
                   </dl>

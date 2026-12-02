@@ -209,11 +209,11 @@ export default function ExecutionPage() {
       />
 
       {status === "failed" && execution.error && (
-        <div className="border-destructive/40 bg-destructive/10 flex items-start gap-2 rounded-md border px-3 py-2 text-sm text-destructive">
+        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="font-semibold">Execution failed</div>
-            <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-xs">
+            <pre className="mt-1 font-mono text-xs wrap-break-word whitespace-pre-wrap">
               {execution.error}
             </pre>
           </div>
@@ -256,11 +256,11 @@ export default function ExecutionPage() {
           prominent. */}
       {execution.input !== null && execution.input !== undefined && (
         <details className="rounded-md border bg-card">
-          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-muted-foreground select-none hover:text-foreground">
             Show input
           </summary>
           <div className="border-t px-4 py-3">
-            <pre className="bg-muted/30 max-h-48 overflow-auto rounded-md p-3 text-xs">
+            <pre className="max-h-48 overflow-auto rounded-md bg-muted/30 p-3 text-xs">
               {renderValue(execution.input)}
             </pre>
           </div>
@@ -273,7 +273,7 @@ export default function ExecutionPage() {
           something looks off and you need to drill in. */}
       {orderedNodes.length > 0 && (
         <details className="rounded-md border bg-card">
-          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-muted-foreground select-none hover:text-foreground">
             Show node-by-node trace ({orderedNodes.length})
           </summary>
           <div className="space-y-3 border-t px-4 py-3">
@@ -297,7 +297,7 @@ export default function ExecutionPage() {
                     </Badge>
                   </div>
                   {nr.error && (
-                    <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] text-destructive">
+                    <pre className="mt-1 font-mono text-[11px] wrap-break-word whitespace-pre-wrap text-destructive">
                       {nr.error}
                     </pre>
                   )}
@@ -306,7 +306,7 @@ export default function ExecutionPage() {
                       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
                         input
                       </summary>
-                      <pre className="bg-muted/40 mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded px-2 py-1 font-mono text-muted-foreground">
+                      <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/40 px-2 py-1 font-mono wrap-break-word whitespace-pre-wrap text-muted-foreground">
                         {renderValue(nr.input)}
                       </pre>
                     </details>
@@ -316,7 +316,7 @@ export default function ExecutionPage() {
                       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
                         output
                       </summary>
-                      <pre className="bg-muted/60 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded px-2 py-1 font-mono text-muted-foreground">
+                      <pre className="mt-1 max-h-60 overflow-auto rounded bg-muted/60 px-2 py-1 font-mono wrap-break-word whitespace-pre-wrap text-muted-foreground">
                         {renderValue(nr.output)}
                       </pre>
                     </details>

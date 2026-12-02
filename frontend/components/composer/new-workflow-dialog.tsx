@@ -134,7 +134,7 @@ export function NewWorkflowDialog({
             className={
               "flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors " +
               (mode === "blank"
-                ? "bg-background text-foreground shadow-sm"
+                ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground")
             }
             disabled={importInFlight || blankInFlight}
@@ -147,7 +147,7 @@ export function NewWorkflowDialog({
             className={
               "flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors " +
               (mode === "import"
-                ? "bg-background text-foreground shadow-sm"
+                ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground")
             }
             disabled={importInFlight || blankInFlight}
@@ -196,7 +196,7 @@ export function NewWorkflowDialog({
           </form>
         ) : (
           <div className="space-y-4">
-            <div className="bg-muted/30 rounded-md border border-dashed p-4 text-center">
+            <div className="rounded-md border border-dashed bg-muted/30 p-4 text-center">
               <FileUp className="mx-auto mb-2 size-8 text-muted-foreground" />
               <p className="text-sm font-medium">
                 Import a workflow from <code>.json</code> or <code>.md</code>

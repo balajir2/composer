@@ -41,7 +41,7 @@ describe("MarkdownView headings", () => {
     const link = screen.getByRole("link", { name: "Link to section: Approvals" });
     expect(link).toHaveAttribute("href", "#approvals");
     expect(link.className).toContain("focus-visible:opacity-100");
-    expect(link.className).toContain("pointer:coarse");
+    expect(link.className).toContain("pointer-coarse:opacity-60");
   });
 
   it("copies the full heading URL and announces it, while still setting the hash", async () => {

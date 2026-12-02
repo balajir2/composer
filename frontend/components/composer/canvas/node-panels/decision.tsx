@@ -131,7 +131,7 @@ export default function DecisionPanel({
       </div>
 
       <div className="space-y-2">
-        <Label className="text-xs font-semibold uppercase text-muted-foreground">Examples</Label>
+        <Label className="text-xs font-semibold text-muted-foreground uppercase">Examples</Label>
         {provider === "typesafe" && (
           <p className="text-xs text-muted-foreground">
             TypeSafe has no native few-shot mechanism — examples are folded into criteria text as
@@ -186,7 +186,7 @@ export default function DecisionPanel({
 
       {mode === "choice" && (
         <div className="space-y-2">
-          <Label className="text-xs font-semibold uppercase text-muted-foreground">Options</Label>
+          <Label className="text-xs font-semibold text-muted-foreground uppercase">Options</Label>
           {options.map((opt, i) => (
             <div key={i} className="flex items-center gap-2">
               <Input

@@ -221,7 +221,7 @@ Deeper architecture: [`docs/architecture.md`](docs/architecture.md).
 | **LLM providers** | Anthropic Claude · OpenAI · Google Gemini · Groq |
 | **Vector DBs** | Pinecone · Qdrant · Chroma · Weaviate · Milvus (query + upsert) |
 | **Tool providers** | Tavily · Firecrawl · Serper · Browserless · Gamma · Arcade · MCP (static + OAuth) |
-| **Frontend** | Next.js 16 App Router, React 19, TypeScript 5.9, Tailwind 3.4, shadcn/ui, React Flow (Node 24) |
+| **Frontend** | Next.js 16 App Router, React 19, TypeScript 5.9, Tailwind 4, shadcn/ui, React Flow (Node 24) |
 | **Auth** | NextAuth v5 (Azure AD / Credentials) · Composer JWT (HS256) · per-user API keys |
 | **Real-time** | WebSocket — node-by-node execution events |
 | **Encryption at rest** | `cryptography` AES-256-GCM |
