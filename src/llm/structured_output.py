@@ -10,6 +10,42 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
 
 
+def anthropic_model_name(chat_model: Any) -> str | None:
+    """Model name when `chat_model` is (or wraps) a ChatAnthropic, else None."""
+    from langchain_anthropic import ChatAnthropic
+
+    candidate = chat_model
+    for _ in range(5):  # unwrap RunnableBinding layers (with_config etc.)
+        if isinstance(candidate, ChatAnthropic):
+            return candidate.model
+        candidate = getattr(candidate, "bound", None)
+        if candidate is None:
+            return None
+    return None
+
+
+def build_structured_model(chat_model: BaseChatModel, schema: Any) -> Any:
+    """Build the schema-bound runnable, choosing the method per model.
+
+    Claude models that reject forced `tool_choice` (Sonnet 5.5, Opus 5.5,
+    Fable 5.x in langchain-anthropic 1.7) would get an unforced tool call and
+    can intermittently answer in prose, so they use Anthropic's native
+    structured outputs (`json_schema`). Everything else keeps the default
+    method (forced tool call for Claude 4.x, the provider default elsewhere).
+    See ADR-0042.
+    """
+    name = anthropic_model_name(chat_model)
+    if name is not None:
+        # Private, but it is the library's own source of truth for this list.
+        from langchain_anthropic.chat_models import (
+            _supports_forced_tool_choice,  # pyright: ignore[reportPrivateUsage]
+        )
+
+        if not _supports_forced_tool_choice(name):
+            return chat_model.with_structured_output(schema, method="json_schema")
+    return chat_model.with_structured_output(schema)
+
+
 async def structured_invoke(
     chat_model: BaseChatModel,
     messages: list[BaseMessage],
@@ -24,10 +60,12 @@ async def structured_invoke(
       - schema=None, json_mode=True   → with_structured_output(method="json_mode")
                                          then json.loads; fallback to raw text
                                          on parse failure (matches OAB).
-      - schema=<pydantic|dict>        → with_structured_output(schema).
+      - schema=<pydantic|dict>        → with_structured_output(schema); Claude
+                                         models without forced tool_choice use
+                                         method="json_schema" (ADR-0042).
     """
     if schema is not None:
-        structured = chat_model.with_structured_output(schema)
+        structured = build_structured_model(chat_model, schema)
         return await structured.ainvoke(messages)  # pyright: ignore[reportAttributeAccessIssue]
 
     if json_mode:
@@ -63,4 +101,4 @@ async def structured_invoke(
     return content if isinstance(content, str) else str(content)
 
 
-__all__ = ["structured_invoke"]
+__all__ = ["anthropic_model_name", "build_structured_model", "structured_invoke"]

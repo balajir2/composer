@@ -80,7 +80,7 @@ by a model's judgment instead of a formula.
   are unambiguous enough not to need it — but the Designer panel shows a non-blocking hint
   ("Zero-shot decisions can be inconsistent on edge cases. Consider adding 1-2 examples.") when
   `mode` is set and `examples` is empty. This doesn't gate saving the node.
-- **`temperature=0.0` by default**, matching guardrails' existing default. This mitigates sampling
+- **`temperature=0.0` by default** (no longer sent to Claude since ADR-0042; other providers still get it), matching guardrails' existing default. This mitigates sampling
   randomness; it does not fix judgment inconsistency on ambiguous inputs — examples are the actual
   lever for that, which is why they exist as a first-class field rather than a settings toggle.
 

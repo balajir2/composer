@@ -8,6 +8,15 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — Anthropic API 2026-10-21; Claude uses default sampling (2026-12-02)
+
+- **Why:** `langchain-anthropic` was capped below 1.7 because SDK 2.x rejects `temperature`, `top_p` and `top_k`. The owner approved the upgrade.
+- **What:** `langchain-anthropic` 1.6.1 to 1.7.13 and `anthropic` 0.125.0 to 2.16.0 (only these two changed in `uv.lock`). `build_chat_model` no longer sends sampling parameters to Anthropic models (debug log only); other providers keep `temperature`. Claude answers for Decision and Guardrails may now vary slightly between runs.
+- **Structured output:** Claude models that reject forced `tool_choice` (Sonnet 5.5, Opus 5.5, Fable 5.x) now use Anthropic's native `json_schema` structured outputs, so Decision, Extract and Agent output schemas no longer depend on an unforced tool call; Claude 4.x and other providers are unchanged.
+- **Fixed — Guardrails:** a check whose reply has no YES/NO verdict (empty, thinking blocks only, prose) used to count as a pass. It now fails the node with `Guardrail check returned no verdict` in both `warn` and `block` modes; text is read from content blocks (thinking ignored) and the token limit is 64.
+- **Tests:** the no-sampling payload test covers every default model with and without the guardrails call shape; a test fails if any `src/` call passes `temperature`, `top_p` or `top_k` at call time; new `live` tests (`tests/integration/test_anthropic_live.py`) run Decision on Haiku 4.5 and Sonnet 5.5 and a guardrails PII check.
+- **Docs:** ADR-0042, designer guide (guardrails).
+
 ### Added — in-app Documents (2026-12-02)
 
 - **Why:** the guides, runbooks and API reference were only readable in the repository, and nothing in the app explained what a step does or what a workflow is made of.

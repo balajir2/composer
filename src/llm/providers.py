@@ -4,6 +4,7 @@ Maps `"provider/modelname"` strings to LangChain chat-model instances.
 See ADR-0006; spec §5.
 """
 
+import logging
 from typing import Any, cast
 
 from langchain_anthropic import ChatAnthropic  # pyright: ignore[reportMissingImports]
@@ -15,6 +16,24 @@ from langchain_openai import ChatOpenAI  # pyright: ignore[reportMissingImports]
 from src.config import get_settings
 from src.engine.context import LangSmithConfig
 from src.insights.usage_callback import UsageRecorder
+
+logger = logging.getLogger(__name__)
+
+# Anthropic API 2026-10-21 (anthropic SDK 2.x) rejects these (ADR-0042).
+_ANTHROPIC_SAMPLING_PARAMS = ("temperature", "top_p", "top_k")
+
+
+def _strip_anthropic_sampling(extra: dict[str, Any]) -> dict[str, Any]:
+    """Drop sampling params from `extra` (and its model_kwargs) for Claude."""
+    cleaned = {k: v for k, v in extra.items() if k not in _ANTHROPIC_SAMPLING_PARAMS}
+    model_kwargs = cleaned.get("model_kwargs")
+    if isinstance(model_kwargs, dict):
+        cleaned["model_kwargs"] = {
+            k: v
+            for k, v in cast("dict[str, Any]", model_kwargs).items()
+            if k not in _ANTHROPIC_SAMPLING_PARAMS
+        }
+    return cleaned
 
 
 class UnsupportedProviderError(ValueError):
@@ -77,11 +96,15 @@ def _build_raw_chat_model(
     extra_kwargs = extra or {}
 
     if provider == "anthropic":
-        kwargs: dict[str, Any] = {"model": model_name, "api_key": api_key, **extra_kwargs}
+        if temperature is not None or any(k in extra_kwargs for k in _ANTHROPIC_SAMPLING_PARAMS):
+            logger.debug("Ignoring sampling parameters for Anthropic model %s", model_name)
+        kwargs: dict[str, Any] = {
+            "model": model_name,
+            "api_key": api_key,
+            **_strip_anthropic_sampling(extra_kwargs),
+        }
         if token_limit is not None:
             kwargs["max_tokens"] = token_limit
-        if temperature is not None:
-            kwargs["temperature"] = temperature
         return ChatAnthropic(**kwargs)  # pyright: ignore[reportCallIssue]
 
     if provider == "openai" or provider in _OPENAI_COMPAT_BASE_URLS:
