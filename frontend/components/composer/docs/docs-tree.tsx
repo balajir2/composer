@@ -69,7 +69,7 @@ export function DocsTree({
             <button
               type="button"
               aria-expanded={open}
-              aria-controls={listId}
+              aria-controls={open ? listId : undefined}
               onClick={() => setToggled((t) => ({ ...t, [section.id]: !open }))}
               className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left font-semibold hover:bg-muted"
             >

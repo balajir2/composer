@@ -6,7 +6,13 @@ import { ListIcon, MenuIcon } from "lucide-react";
 import { getDocumentsNav, type DocHeading } from "@/lib/api/documents";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Breadcrumbs } from "./breadcrumbs";
 import { DocsToc } from "./docs-toc";
@@ -52,17 +58,17 @@ export function DocsShell({
   );
 
   return (
-    <div className="mx-auto flex max-w-[88rem] gap-8">
-      <aside className="sticky top-6 hidden max-h-[calc(100vh-3rem)] w-64 shrink-0 self-start overflow-y-auto lg:block print:hidden">
+    <div className="mx-auto flex max-w-[88rem] gap-6">
+      <aside className="sticky top-6 hidden max-h-[calc(100vh-3rem)] w-56 shrink-0 self-start overflow-y-auto xl:block print:hidden">
         {tree}
       </aside>
 
       <div className="min-w-0 flex-1">
-        <div className="mb-4 flex gap-2 xl:hidden print:hidden">
+        <div className="mb-4 flex gap-2 2xl:hidden print:hidden">
           <Button
             variant="outline"
             size="sm"
-            className="lg:hidden"
+            className="xl:hidden"
             onClick={() => setTreeOpen(true)}
           >
             <MenuIcon aria-hidden className="size-4" />
@@ -80,7 +86,7 @@ export function DocsShell({
       </div>
 
       {hasToc && (
-        <aside className="sticky top-6 hidden max-h-[calc(100vh-3rem)] w-56 shrink-0 self-start overflow-y-auto xl:block print:hidden">
+        <aside className="sticky top-6 hidden max-h-[calc(100vh-3rem)] w-56 shrink-0 self-start overflow-y-auto 2xl:block print:hidden">
           <DocsToc headings={toc ?? []} />
         </aside>
       )}
@@ -89,6 +95,7 @@ export function DocsShell({
         <SheetContent side="left" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Documents</SheetTitle>
+            <SheetDescription>Browse the documentation sections.</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-4">{tree}</div>
         </SheetContent>
@@ -97,6 +104,7 @@ export function DocsShell({
         <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>On this page</SheetTitle>
+            <SheetDescription>Jump to a heading on this page.</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-4">
             <DocsToc headings={toc ?? []} onNavigate={() => setTocOpen(false)} />

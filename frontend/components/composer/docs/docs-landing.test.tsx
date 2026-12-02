@@ -6,7 +6,11 @@ const api = vi.hoisted(() => ({ getDocumentsNav: vi.fn(), getDocumentPage: vi.fn
 vi.mock("@/lib/api/documents", () => api);
 vi.mock("next/navigation", () => ({ usePathname: () => "/docs" }));
 vi.mock("./markdown-view", () => ({
-  MarkdownView: ({ markdown }: { markdown: string }) => <div data-testid="md">{markdown}</div>,
+  MarkdownView: ({ markdown, demoteTitle }: { markdown: string; demoteTitle?: boolean }) => (
+    <div data-testid="md" data-demote={String(!!demoteTitle)}>
+      {markdown}
+    </div>
+  ),
 }));
 
 import { DocsLanding } from "./docs-landing";
@@ -50,14 +54,17 @@ describe("DocsLanding", () => {
       expect(screen.getByRole("link", { name: new RegExp(name) })).toHaveAttribute("href", href);
     }
     expect(await screen.findByTestId("md")).toHaveTextContent("Welcome text.");
-    expect(screen.getByTestId("md").textContent).not.toContain("# Composer");
+    // The README keeps its own H1 (so heading ids match the server) but shows it as an H2.
+    expect(screen.getByTestId("md")).toHaveAttribute("data-demote", "true");
   });
 });
 
 describe("DocsNotFound", () => {
   it("explains, offers search, and links to every section", () => {
     wrap(<DocsNotFound />);
-    expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    const h = screen.getByRole("heading", { name: "Page not found" });
+    expect(h).toBeVisible();
+    expect(h).toHaveFocus();
     expect(screen.getByRole("button", { name: /Search documentation/ })).toBeInTheDocument();
     for (const name of [
       "User manuals",

@@ -57,6 +57,14 @@ describe("DocsTree", () => {
     expect(screen.queryByRole("link", { name: "Composer" })).toBeNull();
   });
 
+  it("sets aria-controls only while the controlled list exists", () => {
+    renderAt("/docs/manuals/designer-guide");
+    const open = screen.getByRole("button", { name: "User manuals" });
+    const closed = screen.getByRole("button", { name: "Architecture" });
+    expect(document.getElementById(open.getAttribute("aria-controls") ?? "")).not.toBeNull();
+    expect(closed).not.toHaveAttribute("aria-controls");
+  });
+
   it("toggles a section open and closed", () => {
     renderAt("/docs/manuals/designer-guide");
     fireEvent.click(screen.getByRole("button", { name: "Architecture" }));

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FocusHeading } from "./focus-heading";
 import { DocsSearchButton } from "./docs-search-button";
 import { DocsShell } from "./docs-shell";
 
@@ -15,7 +16,7 @@ export const DOC_SECTIONS = [
 export function DocsNotFound() {
   return (
     <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }, { label: "Not found" }]}>
-      <h1>Page not found</h1>
+      <FocusHeading>Page not found</FocusHeading>
       <p>
         That documentation page does not exist, or it has moved. Try searching, or browse by
         section.

@@ -7,10 +7,17 @@ const api = vi.hoisted(() => ({ getDocumentsNav: vi.fn(), getDocumentPage: vi.fn
 vi.mock("@/lib/api/documents", () => api);
 vi.mock("next/navigation", () => ({ usePathname: () => "/docs/manuals/designer-guide" }));
 vi.mock("./markdown-view", () => ({
-  MarkdownView: ({ markdown }: { markdown: string }) => <div data-testid="md">{markdown}</div>,
+  // Mirrors the real renderer: the Markdown's own leading "# Title" becomes the page H1.
+  MarkdownView: ({ markdown }: { markdown: string }) => (
+    <div data-testid="md">
+      {markdown.startsWith("# ") && <h1>{markdown.split("\n")[0]?.slice(2)}</h1>}
+      <p>{markdown}</p>
+      <h2 id="nodes">Nodes</h2>
+    </div>
+  ),
 }));
 
-import { DocPageView, stripLeadingTitle } from "./doc-page-view";
+import { DocPageView, hasLeadingTitle } from "./doc-page-view";
 
 const PAGE = {
   slug: "manuals/designer-guide",
@@ -36,7 +43,11 @@ function renderView(slug = "manuals/designer-guide") {
   );
 }
 
+const scrollIntoView = vi.fn();
 beforeEach(() => {
+  window.location.hash = "";
+  scrollIntoView.mockReset();
+  Element.prototype.scrollIntoView = scrollIntoView;
   api.getDocumentsNav.mockReset();
   api.getDocumentsNav.mockResolvedValue({ sections: [] });
   api.getDocumentPage.mockReset();
@@ -44,22 +55,22 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("stripLeadingTitle", () => {
-  it("removes a leading H1 only", () => {
-    expect(stripLeadingTitle("# Title\n\nBody\n\n# Other")).toBe("Body\n\n# Other");
-    expect(stripLeadingTitle("Intro\n\n# Later")).toBe("Intro\n\n# Later");
-    expect(stripLeadingTitle("## Sub first")).toBe("## Sub first");
+describe("hasLeadingTitle", () => {
+  it("is true only when the Markdown opens with an H1", () => {
+    expect(hasLeadingTitle("# Title\n\nBody")).toBe(true);
+    expect(hasLeadingTitle("\n# Title")).toBe(true);
+    expect(hasLeadingTitle("Intro\n\n# Later")).toBe(false);
+    expect(hasLeadingTitle("## Sub first")).toBe(false);
   });
 });
 
 describe("DocPageView", () => {
-  it("renders title, updated date, markdown without its own H1, and the pager", async () => {
+  it("renders the Markdown's own H1 as the one title, with the date and the pager", async () => {
     renderView();
     const h1 = await screen.findByRole("heading", { level: 1, name: "Designer guide" });
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByText(/Updated Nov 30, 2026/)).toBeInTheDocument();
-    expect(screen.getByTestId("md").textContent).not.toContain("# Designer guide");
-    expect(screen.getByTestId("md").textContent).toContain("Build flows.");
+    expect(screen.getByTestId("md").textContent).toContain("# Designer guide");
     expect(screen.getByRole("link", { name: /Next.*Admin guide/ })).toHaveAttribute(
       "href",
       "/docs/manuals/admin-guide"
@@ -68,6 +79,30 @@ describe("DocPageView", () => {
       "DocumentsUser manualsDesigner guide"
     );
     expect(api.getDocumentPage).toHaveBeenCalledWith("manuals/designer-guide");
+    await waitFor(() => expect(h1).toHaveFocus());
+  });
+
+  it("falls back to the manifest title as the H1 when the Markdown has none", async () => {
+    api.getDocumentPage.mockResolvedValue({ ...PAGE, markdown: "Just text." });
+    renderView();
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Designer guide" });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    await waitFor(() => expect(h1).toHaveFocus());
+  });
+
+  it("scrolls to and focuses the heading named in the URL, not the H1", async () => {
+    window.location.hash = "#nodes";
+    renderView();
+    const target = await screen.findByRole("heading", { level: 2, name: "Nodes" });
+    await waitFor(() => expect(target).toHaveFocus());
+    expect(scrollIntoView.mock.instances).toContain(target);
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
+  });
+
+  it("falls back to the H1 when the hash names nothing on the page", async () => {
+    window.location.hash = "#missing";
+    renderView();
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Designer guide" });
     await waitFor(() => expect(h1).toHaveFocus());
   });
 
@@ -81,13 +116,16 @@ describe("DocPageView", () => {
   it("shows the not-found view for an unknown page", async () => {
     api.getDocumentPage.mockRejectedValue(new ComposerApiError(404, { detail: "nope" }));
     renderView("nope/missing");
-    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    const h = await screen.findByRole("heading", { name: "Page not found" });
+    await waitFor(() => expect(h).toHaveFocus());
   });
 
   it("shows a retry card when the server fails", async () => {
     api.getDocumentPage.mockRejectedValueOnce(new ComposerApiError(500, null));
     renderView();
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    const failed = await screen.findByRole("heading", { name: "This page could not be loaded" });
+    await waitFor(() => expect(failed).toHaveFocus());
+    const retry = screen.getByRole("button", { name: "Retry" });
     retry.click();
     expect(await screen.findByRole("heading", { level: 1, name: "Designer guide" })).toBeVisible();
     expect(api.getDocumentPage).toHaveBeenCalledTimes(2);

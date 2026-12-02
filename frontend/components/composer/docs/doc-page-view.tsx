@@ -11,11 +11,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DocPager } from "./doc-pager";
 import { DocsNotFound } from "./docs-not-found";
 import { DocsShell } from "./docs-shell";
+import { FocusHeading } from "./focus-heading";
 import { MarkdownView } from "./markdown-view";
 
-/** The page shows its title as the H1, so a leading `# Title` in the Markdown would repeat it. */
-export function stripLeadingTitle(markdown: string): string {
-  return markdown.replace(/^\s*#[ \t]+[^\n]*\n+/, "");
+/** True when the Markdown opens with its own `# Title`, which then serves as the page's H1. */
+export function hasLeadingTitle(markdown: string): boolean {
+  return /^\s*#[ \t]+\S/.test(markdown);
 }
 
 export function DocPageView({ slug }: { slug: string }) {
@@ -24,12 +25,27 @@ export function DocPageView({ slug }: { slug: string }) {
     queryFn: () => getDocumentPage(slug),
     staleTime: 60_000,
   });
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const loadedSlug = page.data?.slug;
 
-  // Move focus to the page heading after navigation, so screen readers announce the new page.
+  // The content arrives after the fetch, so the browser's own scroll to `#fragment` has already
+  // missed. Once it is on screen, go to the named heading; otherwise focus the page title so
+  // screen readers announce the new page.
   useEffect(() => {
-    if (loadedSlug) titleRef.current?.focus();
+    if (!loadedSlug) return;
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    const target = id ? document.getElementById(id) : null;
+    const focus = (el: HTMLElement, options?: FocusOptions) => {
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+      el.focus(options);
+    };
+    if (target && contentRef.current?.contains(target)) {
+      target.scrollIntoView();
+      focus(target, { preventScroll: true });
+      return;
+    }
+    const title = contentRef.current?.querySelector<HTMLElement>("h1");
+    if (title) focus(title);
   }, [loadedSlug]);
 
   if (page.error instanceof ComposerApiError && page.error.status === 404) {
@@ -39,9 +55,10 @@ export function DocPageView({ slug }: { slug: string }) {
   if (page.isError) {
     return (
       <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }]}>
+        <FocusHeading>This page could not be loaded</FocusHeading>
         <Card className="not-prose">
           <CardContent className="flex flex-col items-start gap-2 p-4 text-sm">
-            <p>This page could not be loaded.</p>
+            <p>Check your connection and try again.</p>
             <Button size="sm" variant="outline" onClick={() => page.refetch()}>
               Retry
             </Button>
@@ -66,6 +83,7 @@ export function DocPageView({ slug }: { slug: string }) {
 
   const doc = page.data;
   const updated = doc.updated ? parseISODate(doc.updated) : undefined;
+  const titled = hasLeadingTitle(doc.markdown);
 
   return (
     <DocsShell
@@ -76,16 +94,18 @@ export function DocPageView({ slug }: { slug: string }) {
         { label: doc.title },
       ]}
     >
-      <h1 ref={titleRef} tabIndex={-1} className="outline-none">
-        {doc.title}
-      </h1>
-      {updated && (
-        <p className="not-prose -mt-2 mb-6 text-sm text-muted-foreground">
-          Updated {formatDateDisplay(updated)}
-        </p>
-      )}
-      <MarkdownView markdown={stripLeadingTitle(doc.markdown)} />
-      <DocPager prev={doc.prev} next={doc.next} />
+      <div ref={contentRef}>
+        {/* The Markdown is rendered whole so heading ids match the server's. A page whose
+            Markdown has no leading H1 gets the manifest title as its H1 instead. */}
+        {!titled && <h1 className="outline-none">{doc.title}</h1>}
+        {updated && (
+          <p className="not-prose mb-6 text-sm text-muted-foreground">
+            Updated {formatDateDisplay(updated)}
+          </p>
+        )}
+        <MarkdownView markdown={doc.markdown} />
+        <DocPager prev={doc.prev} next={doc.next} />
+      </div>
     </DocsShell>
   );
 }

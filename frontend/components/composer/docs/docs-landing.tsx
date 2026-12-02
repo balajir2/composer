@@ -8,7 +8,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DocsSearchButton } from "./docs-search-button";
 import { DocsShell } from "./docs-shell";
 import { MarkdownView } from "./markdown-view";
-import { stripLeadingTitle } from "./doc-page-view";
 
 const START_HERE = [
   {
@@ -69,7 +68,7 @@ export function DocsLanding() {
       </section>
 
       {overview.data ? (
-        <MarkdownView markdown={stripLeadingTitle(overview.data.markdown)} />
+        <MarkdownView markdown={overview.data.markdown} demoteTitle />
       ) : overview.isLoading ? (
         <Skeleton className="not-prose h-32 w-full" />
       ) : null}

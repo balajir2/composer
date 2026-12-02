@@ -47,6 +47,21 @@ describe("DocsShell", () => {
     expect(aside?.className).toContain("print:hidden");
   });
 
+  it("shows the tree column from xl and the table of contents only from 2xl", () => {
+    renderShell(
+      <DocsShell breadcrumbs={[]} toc={[{ level: 2, text: "Intro", id: "intro" }]}>
+        <p>x</p>
+      </DocsShell>
+    );
+    const [tree, toc] = Array.from(document.querySelectorAll("aside"));
+    expect(tree?.className).toContain("xl:block");
+    expect(tree?.className).not.toContain("lg:block");
+    expect(toc?.className).toContain("2xl:block");
+    expect(screen.getByRole("button", { name: "On this page" }).parentElement?.className).toContain(
+      "2xl:hidden"
+    );
+  });
+
   it("opens the section tree in a sheet from the mobile button", async () => {
     renderShell(
       <DocsShell breadcrumbs={[]}>

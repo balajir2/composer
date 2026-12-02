@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import GithubSlugger from "github-slugger";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarkdownView } from "./markdown-view";
@@ -38,8 +38,33 @@ describe("MarkdownView headings", () => {
 
   it("adds a hover anchor link to each heading", () => {
     render(<MarkdownView markdown={"## Approvals"} />);
-    const link = screen.getByRole("link", { name: "Link to section" });
+    const link = screen.getByRole("link", { name: "Link to section: Approvals" });
     expect(link).toHaveAttribute("href", "#approvals");
+    expect(link.className).toContain("focus-visible:opacity-100");
+    expect(link.className).toContain("pointer:coarse");
+  });
+
+  it("copies the full heading URL and announces it, while still setting the hash", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<MarkdownView markdown={"## Approvals"} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("link", { name: "Link to section: Approvals" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(new URL("#approvals", window.location.href).href);
+    expect(screen.getByRole("status")).toHaveTextContent("Link copied");
+  });
+
+  it("keeps duplicate-heading ids aligned with the backend when the page starts with an H1", () => {
+    render(<MarkdownView markdown={"# Setup\n\nintro\n\n## Setup"} />);
+    const ids = screen.getAllByRole("heading").map((h) => h.id);
+    expect(ids).toEqual(["setup", "setup-1"]);
+  });
+
+  it("can demote the H1 to an H2 without changing its id", () => {
+    render(<MarkdownView markdown={"# Composer"} demoteTitle />);
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).id).toBe("composer");
   });
 });
 
@@ -75,7 +100,7 @@ describe("MarkdownView content", () => {
     expect(blocks).toHaveLength(2);
     expect(blocks[0]).toHaveAttribute("data-language", "python");
     expect(blocks[0]).toHaveTextContent("print('x')");
-    expect(blocks[1]).toHaveAttribute("data-language", "text");
+    expect(blocks[1]).toHaveAttribute("data-language", "");
   });
 
   it("leaves inline code inline", () => {
@@ -98,6 +123,13 @@ describe("MarkdownView content", () => {
     expect(a).toHaveAttribute("rel", "noopener noreferrer");
   });
 
+  it("treats protocol-relative links as external, not internal", () => {
+    render(<MarkdownView markdown={"[evil](//evil.test/x)"} />);
+    const a = screen.getByRole("link", { name: "evil" });
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(a).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
   it("drops javascript: link targets", () => {
     render(<MarkdownView markdown={"[x](javascript:alert(1))"} />);
     const a = screen.queryByRole("link", { name: "x" });
@@ -109,6 +141,13 @@ describe("MarkdownView content", () => {
     const img = screen.getByTestId("doc-image");
     expect(img).toHaveAttribute("data-src", "/documents/assets/img/a.png");
     expect(img).toHaveAttribute("data-alt", "Diagram");
+  });
+
+  it("rejects image paths that climb out of the assets folder", () => {
+    render(<MarkdownView markdown={"![Up](/documents/assets/../../admin/users)"} />);
+    expect(screen.queryByTestId("doc-image")).toBeNull();
+    render(<MarkdownView markdown={"![Enc](/documents/assets/%2e%2e/steps)"} />);
+    expect(screen.queryByTestId("doc-image")).toBeNull();
   });
 
   it("does not load images from other origins", () => {
