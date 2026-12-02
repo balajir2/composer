@@ -13,13 +13,13 @@ export const DOC_SECTIONS = [
   { label: "API reference", href: "/docs/api/reference" },
 ];
 
-export function DocsNotFound() {
+export function DocsNotFound({ message }: { message?: string } = {}) {
   return (
     <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }, { label: "Not found" }]}>
       <FocusHeading>Page not found</FocusHeading>
       <p>
-        That documentation page does not exist, or it has moved. Try searching, or browse by
-        section.
+        {message ??
+          "That documentation page does not exist, or it has moved. Try searching, or browse by section."}
       </p>
       <div className="not-prose my-6">
         <DocsSearchButton className="w-full max-w-md justify-start" />
