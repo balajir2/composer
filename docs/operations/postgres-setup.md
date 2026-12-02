@@ -34,10 +34,10 @@ Format:
 postgresql://<user>:<password>@<host>.neon.tech/<dbname>?sslmode=require
 ```
 
-Example (not a real credential):
+Example (the host is made up and the password is a placeholder):
 
 ```
-postgresql://composer_owner:abc123XYZ@ep-cool-meadow-12345.us-east-2.aws.neon.tech/neondb?sslmode=require
+postgresql://composer_owner:<password>@ep-cool-meadow-12345.us-east-2.aws.neon.tech/neondb?sslmode=require
 ```
 
 **Always include `?sslmode=require`.** Neon requires TLS and will reject plain TCP connections.
