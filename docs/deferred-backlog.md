@@ -328,3 +328,12 @@ durations in a slim column or table (or pre-aggregate daily). The approval-wait 
 `/runs` or `/admin`, and is used by both `admin.spec.ts` and `insights.spec.ts`. These two specs still need
 seeded data and stay out of the CI smoke set (`auth`, `security-headers`, `builder-race`). The fix was
 type-checked but not run against a live backend.
+
+## 🟡 Workflow API returns non-standard secret headers and URL query secrets unmasked
+
+`GET /workflows/{id}` (and the other workflow responses) redact only the known credential fields: the Jira and
+Confluence `apiToken`, the vector-db keys, and the HTTP headers named in `SENSITIVE_HEADER_NAMES`. A custom secret
+header (`X-Custom-Token`, `X-Secret`), a header given as a list of `{key, value}` pairs, a secret in a URL query string
+(`?api_key=...`), credentials in a URL (`user:pass@host`) and secrets nested inside other node settings come back as
+stored. Widen the redaction (and the matching encrypt-on-save) to cover them. The in-app Documents pages
+(`src/documents/workflow_doc.py`) already mask all of these themselves, so they do not add to the exposure.

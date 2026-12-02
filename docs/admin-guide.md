@@ -128,6 +128,12 @@ A read-only health view of the whole platform: runs, success rate, median run ti
 - **LLM tokens** are counts only (no prompt or response text), recorded for every model call inside a workflow run. AI Builder chats are not counted. Counts start when Insights shipped; earlier runs show none.
 - The page loads live from the database, is limited to 30 requests per minute per user, and shows "Insights could not be loaded" if the database does not answer within 10 seconds.
 
+### Documents
+
+Path: `/docs`, available to every signed-in user, not only admins.
+
+Admins see everything others see, and the **Workflows** page under Flow definitions lists every workflow on the platform (other users see only the ones they own or are assigned), each with its steps, inputs, warnings and diagram. A page opened by id also shows public workflows. Secrets are masked on these pages, and **Open in Designer** is offered to the owner and to admins. The guides themselves come from the repository's `docs/` folder, limited to the pages in `docs/manifest.json`; changing them is a pull request (see [README.md](README.md#in-app-documents)), not an admin screen. Press **Ctrl+K** on any documentation page to search.
+
 ## Common admin tasks
 
 ### Onboarding a new designer

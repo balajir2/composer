@@ -361,6 +361,7 @@ class Settings(BaseSettings):
     rate_limit_approval_email_per_minute: int = 20
     rate_limit_builder_per_minute: int = 20
     rate_limit_insights_per_minute: int = 30
+    rate_limit_documents_per_minute: int = 120
 
     # ─── Reverse proxy ──────────────────────────────────────────────
     # Number of proxy-appended X-Forwarded-For entries (counted from the

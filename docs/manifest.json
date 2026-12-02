@@ -1,0 +1,174 @@
+{
+  "sections": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "pages": [
+        {
+          "slug": "overview/readme",
+          "title": "Composer",
+          "file": "README.md"
+        },
+        {
+          "slug": "overview/overview",
+          "title": "Product overview",
+          "file": "overview.md"
+        },
+        {
+          "slug": "overview/capabilities",
+          "title": "Product capabilities",
+          "file": "product-capabilities.md"
+        }
+      ]
+    },
+    {
+      "id": "manuals",
+      "title": "User manuals",
+      "pages": [
+        {
+          "slug": "manuals/getting-started",
+          "title": "Getting started",
+          "file": "getting-started.md"
+        },
+        {
+          "slug": "manuals/designer-guide",
+          "title": "Designer guide",
+          "file": "designer-guide.md"
+        },
+        {
+          "slug": "manuals/admin-guide",
+          "title": "Admin guide",
+          "file": "admin-guide.md"
+        },
+        {
+          "slug": "manuals/user-training-flow",
+          "title": "Setting up a user training flow",
+          "file": "user-training-flow-setup.md"
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": "Architecture",
+      "pages": [
+        {
+          "slug": "architecture/architecture",
+          "title": "Architecture",
+          "file": "architecture.md"
+        },
+        {
+          "slug": "architecture/decisions",
+          "title": "Decision records",
+          "file": "decisions.md"
+        },
+        {
+          "slug": "architecture/signal-catalog",
+          "title": "Log signals",
+          "file": "telemetry/signal-catalog.md"
+        },
+        {
+          "slug": "architecture/privacy",
+          "title": "Privacy and cardinality",
+          "file": "telemetry/privacy-and-cardinality.md"
+        }
+      ]
+    },
+    {
+      "id": "operations",
+      "title": "Operations",
+      "pages": [
+        {
+          "slug": "operations/overview",
+          "title": "Operations overview",
+          "file": "operations.md"
+        },
+        {
+          "slug": "operations/admin-operations",
+          "title": "Admin Operations",
+          "file": "operations/admin-operations.md"
+        },
+        {
+          "slug": "operations/azure-sso",
+          "title": "Azure SSO setup",
+          "file": "operations/azure-sso.md"
+        },
+        {
+          "slug": "operations/configuration-reference",
+          "title": "Configuration reference",
+          "file": "operations/configuration-reference.md"
+        },
+        {
+          "slug": "operations/disaster-recovery",
+          "title": "Disaster Recovery Runbook",
+          "file": "operations/disaster-recovery.md"
+        },
+        {
+          "slug": "operations/gcp-cloud-run-setup",
+          "title": "GCP Cloud Run — Deployment Runbook",
+          "file": "operations/gcp-cloud-run-setup.md"
+        },
+        {
+          "slug": "operations/incident-response",
+          "title": "Incident Response Runbook",
+          "file": "operations/incident-response.md"
+        },
+        {
+          "slug": "operations/llm-keys",
+          "title": "LLM Keys Management",
+          "file": "operations/llm-keys.md"
+        },
+        {
+          "slug": "operations/monitoring",
+          "title": "Monitoring",
+          "file": "operations/monitoring.md"
+        },
+        {
+          "slug": "operations/observability",
+          "title": "Observability Runbook",
+          "file": "operations/observability.md"
+        },
+        {
+          "slug": "operations/postgres-setup",
+          "title": "Postgres Setup",
+          "file": "operations/postgres-setup.md"
+        },
+        {
+          "slug": "operations/production-deployment",
+          "title": "Production Deployment Runbook",
+          "file": "operations/production-deployment.md"
+        },
+        {
+          "slug": "operations/scaling",
+          "title": "Scaling Runbook",
+          "file": "operations/scaling.md"
+        },
+        {
+          "slug": "operations/telemetry-monthly-maintenance",
+          "title": "Monthly telemetry maintenance",
+          "file": "operations/telemetry-monthly-maintenance.md"
+        },
+        {
+          "slug": "operations/telemetry-slos",
+          "title": "SLIs and SLOs",
+          "file": "operations/telemetry-slos.md"
+        },
+        {
+          "slug": "operations/vercel-setup",
+          "title": "Vercel Setup (frontend only — alternate path)",
+          "file": "operations/vercel-setup.md"
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "title": "API reference",
+      "pages": [
+        {
+          "slug": "api/reference",
+          "title": "API reference",
+          "file": "api-reference.md"
+        }
+      ]
+    }
+  ]
+}

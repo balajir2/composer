@@ -502,6 +502,15 @@ Shows how the workflows you own are doing over the last 24 hours, 7, 30 or 90 da
 - **Approval wait** only covers approvals decided since 2026-11-27.
 - **LLM tokens** are counts only, for model calls made inside workflow runs (AI Builder chats are not counted), and start when Insights shipped.
 
+## Documents
+
+Path: `/docs` (**Documents** in the navigation, for every signed-in user).
+
+- **Guides.** This guide, the getting-started and admin guides, the API reference and the operations runbooks, each with a "last updated" date.
+- **Search.** Press **Ctrl+K** (or `/`) on any documentation page to search every page and every step, and Enter to open the top result.
+- **Flow definitions.** One page per step type (**Steps**), generated from the same catalog the AI Builder uses: what the step does, each setting with its type, default and description, and which credentials it needs. It is the quickest way to check a setting you are unsure of.
+- **Workflow pages (Workflows under Flow definitions).** A page for each workflow you own or are assigned, listing its steps in order with links to their reference, its inputs, any save warnings and a read-only diagram. The page shows **Open in Designer** only to the owner (and admins), and secrets in step settings are masked.
+
 ## Templates
 
 The 21 templates seeded by `scripts/seed_templates.py`. Open the gallery at [/designer/templates](http://localhost:3000/designer/templates). For a walkthrough of exactly which parameters to set on each one, see [user-training-flow-setup.md](user-training-flow-setup.md).

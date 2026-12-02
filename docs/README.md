@@ -38,6 +38,39 @@ Current guides and runbooks describe the present product. Files under `archive/`
 - **Customer procurement / legal** — [saas/sla.md](saas/sla.md), [saas/pricing.md](saas/pricing.md), [saas/legal/](saas/legal/).
 - **Customer admin onboarding** — [saas/customer-onboarding.md](saas/customer-onboarding.md).
 
+## In-app Documents
+
+Signed-in users read these docs inside Composer (**Documents** in the navigation, `/docs`). The backend serves them from this folder, so a page appears in the app only when it is listed in [`manifest.json`](manifest.json); anything not listed (audits, backlogs, `saas/`, `archive/`, `superpowers/`) is never served. Decision and rationale: ADR-0041 in [decisions.md](decisions.md).
+
+`manifest.json` holds an ordered list of sections, each with its pages:
+
+```json
+{
+  "sections": [
+    {
+      "id": "manuals",
+      "title": "User manuals",
+      "pages": [
+        { "slug": "manuals/designer-guide", "title": "Designer guide", "file": "designer-guide.md" }
+      ]
+    }
+  ]
+}
+```
+
+- `slug` is the URL (`/docs/<slug>`): lowercase letters, digits and hyphens, with `/` between parts, and unique across the manifest.
+- `title` is what the app shows in the navigation, search and page header. It comes from the manifest, not from the file's first heading.
+- `file` is a path under `docs/`. Page order follows the manifest.
+
+**To add a page:**
+
+1. Write the Markdown file under `docs/` (relative links to other listed pages are rewritten to in-app links; images referenced from a page are served too).
+2. Add a page entry to `manifest.json`.
+3. Re-include the file in the `docs/*` allow-list in the repository's `.dockerignore` (`!docs/<file>`), and any image it references. The backend image copies only what the manifest lists.
+4. Run `uv run pytest tests/unit/documents` and `python scripts/check_doc_links.py`. The link check is a script you run yourself; no CI workflow runs it, while the unit tests do run in CI.
+
+The tests enforce both halves: `tests/unit/documents/test_manifest.py` (valid slugs, no duplicates, every file exists and stays under `docs/`), `test_dockerignore.py` (every listed page and referenced asset ships in the image and unlisted docs do not), `test_docs_secret_scan.py` (no secret-shaped strings in any listed page) and `test_links.py`. The "last updated" date on each page is written at build time by `scripts/record_doc_dates.py` into `docs/.dates.json`.
+
 ## SaaS hosting documentation
 
 If you're considering Composer for an enterprise deployment, or operating Composer as a SaaS yourself, the [saas/](saas/) folder is the customer-facing layer:

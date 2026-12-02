@@ -1148,3 +1148,29 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 - A Join is optional: it makes a merge visible but any step reached by parallel paths waits. The AI Builder catalog and prompts were updated to say so and no longer require a Join before an End. Lane-escape warnings reach the builder as advice (listed apart from what it must fix, and shown to the user as a "Note") rather than as a forced repair. The frontend treats `missing_branch` and `join_mixed_inputs` as blocking and shows `join_lane_escapes` as a warning; the file-trigger poller skips only canvases with blocking warnings.
 
 **Related.** ADR-0038 and the Join barrier in PR #57; `docs/deferred-backlog.md` (resolved entry "Non-Join steps reached by two parallel paths still run twice").
+
+---
+
+## ADR-0041: In-app Documents, served by the backend from `docs/` behind sign-in
+
+**Date.** 2026-12-02. **Status.** Accepted.
+
+**Context.** The product guides, runbooks and API reference lived only in the repository, so a designer or end user had to leave the app (and often have repository access) to read how a step behaves. People also had no readable view of what a workflow does apart from opening its canvas.
+
+**Decision.** Add a **Documents** section to the app, visible to every signed-in user (Designer, End User and Admin alike) and showing every page listed in the manifest.
+- **Content comes from `docs/` through `docs/manifest.json`.** The manifest lists sections and pages (`slug`, `title`, `file`); a Markdown file appears in the app only when it is listed, and unlisted docs (audits, backlogs, `saas/`, `archive/`, `superpowers/`) are never served. Loading is strict: a duplicate slug, a missing file or a file outside `docs/` stops startup.
+- **The backend serves the content behind sign-in; the frontend does not bundle it.** `GET /documents/*` (`src/api/documents.py`, `src/documents/`) answers any authenticated role and is rate limited per user. Bundling the Markdown into the Next.js build would put internal runbooks in the public JavaScript that signed-out visitors can download, would tie every doc edit to a frontend build, and would give the docs a second copy that can drift from the repository. Serving from the backend keeps one source, one access check and a single place to scan for secrets.
+- **The step reference is generated, not written.** `/documents/steps` and `/documents/steps/{type}` are built from the AI Builder's node catalog and the Pydantic node models (`src/documents/steps.py`), so the "Flow definitions" section lists every node type, its purpose, settings and credentials and cannot go stale when a node changes.
+- **Per-workflow pages reuse the workflow visibility rule.** `src/api/workflows.py` now exposes the rule once (`list_viewable_workflow_records`, `load_viewable_workflow`) and both `/workflows` and `/documents/workflows` use it. The list shows the workflows a user owns or is assigned (all of them for admins); a page by id follows `GET /workflows/{id}`, which also includes public workflows. Secrets are masked again in the docs layer (`src/documents/workflow_doc.py`), including nested values and header-style secrets, so a page never shows more than the workflow API would; the Designer link appears only for the owner or an admin.
+- **The image ships only manifest files.** The backend image copies `docs/`, but `.dockerignore` is an allow-list (`docs/*` ignored, each listed file re-included), so audits and SaaS drafts stay out of the container. `tests/unit/documents/test_dockerignore.py` reads the real manifest and fails if a listed page or a referenced asset would not ship, or an unlisted one would.
+- **"Last updated" dates are recorded at build.** The image has no git history, so `scripts/record_doc_dates.py` (run by CI and the deploy workflow) writes `docs/.dates.json` from `git log`. Without the file pages simply show no date.
+- **No in-app editing.** Pages are read-only. Docs change by pull request, with the review and history the repository already gives them. Broken links are caught by a script developers run (`python scripts/check_doc_links.py`; no CI workflow runs it) and by unit tests that enforce manifest links and heading ids.
+- **The code highlighter is CSP-compatible.** Highlighting uses Shiki's JavaScript regex engine, not the WebAssembly one, because the production Content-Security-Policy has no `'unsafe-eval'`, which WebAssembly compilation needs.
+
+**Consequences.**
+- Adding a page means a manifest entry **and** a `.dockerignore` re-include (plus, for a new image or SVG, its re-include). Forgetting the second one passes locally and breaks only in the container, so the `.dockerignore` test fails the build instead; `tests/unit/documents/test_manifest.py`, `test_docs_secret_scan.py` (listed docs must not contain secret-shaped strings) and `test_links.py` (manifest links and heading ids) cover the rest; running `scripts/check_doc_links.py` before a docs change is up to the author.
+- The search index (`GET /documents/search-index`) is built from the manifest pages plus the generated step reference and is served with a strong `ETag`, so browsers revalidate with a `304` instead of downloading it again.
+- Because the pages are served to every signed-in user, the secret scan is a hard gate on anything added to the manifest; internal-only material stays out of the manifest.
+- Workflow pages make the visibility rule a shared dependency: a change to who may see a workflow now changes the Documents section too, and its tests cover both.
+
+**Related.** `docs/superpowers/specs/2026-12-02-in-app-documents-design.md` and `docs/superpowers/plans/2026-12-02-in-app-documents.md`; ADR-0038 (the Insights routes follow the same per-user rate-limit pattern).

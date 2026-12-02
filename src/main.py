@@ -23,6 +23,7 @@ from src.api.auth_common import router as auth_common_router
 from src.api.auth_standalone import router as auth_standalone_router
 from src.api.builder import router as builder_router
 from src.api.cloud_storage_oauth import router as cloud_storage_oauth_router
+from src.api.documents import router as documents_router
 from src.api.events_ws import router as events_ws_router
 from src.api.execution_observability import router as execution_observability_router
 from src.api.executions import router as executions_router
@@ -43,6 +44,7 @@ from src.checkpoints.saver import checkpointer_lifespan
 from src.config import get_settings
 from src.config_validation import validate_execution_timing, validate_production_config
 from src.db.lifespan import sqlalchemy_lifespan
+from src.documents.content import get_store
 from src.engine.events_pg import PostgresEventStore
 from src.engine.notifications import notifications_lifespan
 from src.execution.cloud_tasks import close_cloud_tasks_client
@@ -108,6 +110,8 @@ async def _service_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Fail fast rather than silently serving broken behavior (P0-4) — see
     # src/config_validation.py for what this catches and why.
     validate_production_config(settings)
+    # Build the documentation store now so an invalid manifest fails startup, not a request.
+    get_store()
 
     async with AsyncExitStack() as stack:
         await _start_database_services(app, stack, settings.startup_timeout_seconds)
@@ -240,6 +244,7 @@ def create_app() -> FastAPI:
     app.include_router(execution_observability_router)
     app.include_router(expressions_router)
     app.include_router(insights_router)
+    app.include_router(documents_router)
     app.include_router(events_ws_router)
     app.include_router(internal_router)
     app.include_router(mcp_servers_router)
