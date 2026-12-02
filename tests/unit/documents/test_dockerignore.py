@@ -33,7 +33,8 @@ def _rules(text: str) -> list[tuple[bool, list[str]]]:
 def _matches(segments: list[str], path: list[str]) -> bool:
     """True when the pattern matches the path or any parent directory of it."""
     return any(
-        len(segments) == n and all(fnmatch.fnmatchcase(p, s) for p, s in zip(path[:n], segments))
+        len(segments) == n
+        and all(fnmatch.fnmatchcase(p, s) for p, s in zip(path[:n], segments, strict=True))
         for n in range(1, len(path) + 1)
     )
 

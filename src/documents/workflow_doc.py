@@ -21,6 +21,7 @@ from src.builder.node_catalog import (
     _GUIDE_SKIP,  # pyright: ignore[reportPrivateUsage]
     SECRET_FIELD,
 )
+from src.db.repos.workflows import WorkflowRecord
 from src.engine.graph_builder import analyze_barriers
 from src.engine.workflow import JIRA_TOKEN_REDACTED, Workflow
 from src.security.encryption import REDACTED_MARKER
@@ -379,7 +380,8 @@ def _iso(value: Any) -> str | None:
     return str(isoformat()) if callable(isoformat) else str(value)
 
 
-def workflow_status(read: WorkflowRead) -> str:
+def workflow_status(read: WorkflowRead | WorkflowRecord) -> str:
+    """draft / template / production, from either the API model or the repo record."""
     if read.is_production:
         return "production"
     if read.is_template:

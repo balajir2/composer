@@ -22,7 +22,7 @@ async def _doc(exec_api: ExecApi, who: Member, workflow_id: str) -> int:
 
 
 async def _listed_ids(exec_api: ExecApi, who: Member) -> set[str]:
-    resp = await exec_api.client.get("/documents/workflows?limit=200", headers=who.headers)
+    resp = await exec_api.client.get("/documents/workflows?limit=100", headers=who.headers)
     assert resp.status_code == 200, resp.text
     return {item["id"] for item in resp.json()["items"]}
 

@@ -126,3 +126,23 @@ def test_steps(client: TestClient) -> None:
     assert client.get("/documents/steps/nope", headers=headers).status_code == 404
     listing = client.get("/documents/steps", headers=headers)
     assert listing.status_code == 200 and listing.json()[0]["type"]
+
+
+def test_if_none_match_accepts_weak_list_and_star(client: TestClient) -> None:
+    etag = client.get("/documents/search-index", headers=_auth()).headers["etag"]
+    for value in (f"W/{etag}", f'"other", {etag}', f'W/"other" , W/{etag}', "*"):
+        resp = client.get("/documents/search-index", headers={**_auth(), "If-None-Match": value})
+        assert resp.status_code == 304, value
+        assert resp.headers["etag"] == etag
+
+
+def test_if_none_match_without_a_match_is_a_full_response(client: TestClient) -> None:
+    resp = client.get(
+        "/documents/search-index", headers={**_auth(), "If-None-Match": '"a", W/"b", "c"'}
+    )
+    assert resp.status_code == 200 and resp.json()
+
+
+def test_anonymous_cannot_get_a_304(client: TestClient) -> None:
+    etag = client.get("/documents/search-index", headers=_auth()).headers["etag"]
+    assert client.get("/documents/search-index", headers={"If-None-Match": etag}).status_code == 401

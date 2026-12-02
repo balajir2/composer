@@ -585,9 +585,9 @@ async def load_viewable_workflow(
     )
 
 
-async def list_viewable_workflows(
+async def list_viewable_workflow_records(
     session: AsyncSession, user_id: str, role: str, limit: int, offset: int
-) -> tuple[list[WorkflowRead], int]:
+) -> tuple[list[workflows_repo.WorkflowRecord], int]:
     """Workflows to list for this user: their own and assigned ones, everything for admins.
 
     This is narrower than what ``load_viewable_workflow`` (and so ``GET
@@ -604,7 +604,7 @@ async def list_viewable_workflows(
         limit=limit,
         offset=offset,
     )
-    return [_to_workflow_read(row) for row in rows], total
+    return rows, total
 
 
 @router.get("/workflows/{workflow_id}", response_model=WorkflowRead)

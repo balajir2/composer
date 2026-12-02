@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.workflows import list_viewable_workflows, load_viewable_workflow
+from src.api.workflows import list_viewable_workflow_records, load_viewable_workflow
 from src.config import get_settings
 from src.db.session import get_session
 from src.documents.content import DocumentStore, get_store
@@ -132,6 +132,20 @@ def _build_index(store: DocumentStore) -> list[SearchEntry]:
     return entries
 
 
+def _etag_matches(header: str | None, etag: str) -> bool:
+    """RFC 9110 weak comparison of an ``If-None-Match`` list (``*`` matches anything)."""
+    if not header:
+        return False
+    for candidate in (part.strip() for part in header.split(",")):
+        if candidate == "*":
+            return True
+        if candidate.startswith(("W/", "w/")):
+            candidate = candidate[2:]
+        if candidate == etag:
+            return True
+    return False
+
+
 @router.get("/search-index", response_model=list[SearchEntry], response_model_by_alias=True)
 async def get_search_index(request: Request, _role: tuple[str, str] = Depends(_guard)) -> Response:
     entries = _build_index(get_store())
@@ -140,7 +154,7 @@ async def get_search_index(request: Request, _role: tuple[str, str] = Depends(_g
     body = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     etag = f'"{hashlib.sha256(body.encode("utf-8")).hexdigest()}"'
     headers = {"ETag": etag, "Cache-Control": "private, max-age=300"}
-    if request.headers.get("if-none-match") == etag:
+    if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)
 
@@ -177,13 +191,13 @@ async def get_step_reference(
 
 @router.get("/workflows", response_model=WorkflowDocList, response_model_by_alias=True)
 async def list_workflow_docs(
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _role: tuple[str, str] = Depends(_guard),
 ) -> WorkflowDocList:
     user_id, role = _role
-    rows, total = await list_viewable_workflows(session, user_id, role, limit, offset)
+    rows, total = await list_viewable_workflow_records(session, user_id, role, limit, offset)
     return WorkflowDocList(
         total=total,
         items=[
@@ -192,7 +206,7 @@ async def list_workflow_docs(
                 name=r.name,
                 description=r.description,
                 status=workflow_status(r),
-                updated_at=r.updated_at.isoformat() if r.updated_at is not None else None,
+                updated_at=r.updated_at.isoformat(),
             )
             for r in rows
         ],
