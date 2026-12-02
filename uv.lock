@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <3.13"
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'emscripten'",
@@ -302,13 +302,13 @@ requires-dist = [
     { name = "bcrypt", specifier = ">=4.0.0" },
     { name = "cryptography", specifier = ">=44.0.0" },
     { name = "dnspython", specifier = ">=2.9.2" },
-    { name = "e2b-code-interpreter", specifier = ">=2.11.10" },
+    { name = "e2b-code-interpreter", specifier = ">=2.11.12" },
     { name = "email-validator", specifier = ">=2.4.0" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "google-cloud-tasks", specifier = ">=2.26.0" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "langchain", specifier = ">=1.5.2" },
-    { name = "langchain-anthropic", specifier = ">=1.6.1,<1.7" },
+    { name = "langchain-anthropic", specifier = ">=1.7.13,<1.8" },
     { name = "langchain-core", specifier = ">=1.8.5" },
     { name = "langchain-google-genai", specifier = ">=4.5.3" },
     { name = "langchain-groq", specifier = ">=1.2.1" },
@@ -336,7 +336,7 @@ requires-dist = [
     { name = "simpleeval", specifier = ">=1.0.8" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
-    { name = "xhtml2pdf", specifier = ">=0.2.28" },
+    { name = "xhtml2pdf", specifier = ">=0.2.29" },
 ]
 provides-extras = ["dev"]
 
@@ -518,16 +518,16 @@ wheels = [
 
 [[package]]
 name = "e2b-code-interpreter"
-version = "2.11.10"
+version = "2.11.12"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
     { name = "e2b" },
     { name = "httpx" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/b0/5c4792429f5d9782cbb77ec3ca3afa5371feb71fff2acee3ca38872668d1/e2b_code_interpreter-2.11.10.tar.gz", hash = "sha256:5f1d179e82be980c6459b9053e8d869a2c549aa9f303962b5b1e52e20847b65f", size = 12558, upload-time = "2026-11-13T19:10:39.446Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9e/c7/c833c65bd4eae16bdaea38ed67317a307d3bdcac4ea2d24b51769373512c/e2b_code_interpreter-2.11.12.tar.gz", hash = "sha256:c9394cb6d551c8b233b2329d192351623018ed517b217977846bb3bdae1589e4", size = 12557, upload-time = "2026-11-26T16:27:55.073Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/26/d6/0896a58f9a4077b397badebcdfc2b2cc48f4f1ebbf85b2ed4e1a476fc4ed/e2b_code_interpreter-2.11.10-py3-none-any.whl", hash = "sha256:b5bd03df58db497fe046528a66a885b6029c25c91fd217f55e6750a54d1d6023", size = 17370, upload-time = "2026-11-13T19:10:38.419Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/50/f0b4b081f088243fccea93542eaa566774304606c9dab5b949a0433d477a/e2b_code_interpreter-2.11.12-py3-none-any.whl", hash = "sha256:5b4d7144c1c462225e976e69d2f93bdab508053a767ecbf95579ec1d6ad9932c", size = 17370, upload-time = "2026-11-26T16:27:53.633Z" },
 ]
 
 [[package]]
@@ -852,8 +852,8 @@ name = "httpcore2"
 version = "2.16.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
-    { name = "truststore", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
+    { name = "h11" },
+    { name = "truststore" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/92/9d/df40b41f7db0370f82019820709244e7b660c52aa3da3c9e5c4e8141f6e6/httpcore2-2.16.2.tar.gz", hash = "sha256:6c519d0f7b44f7269fa9bbb4d2763db395a4a2370f046d8e8e0a4b38227815d2", size = 70064, upload-time = "2026-11-16T10:12:19.491Z" }
 wheels = [
@@ -1039,16 +1039,16 @@ wheels = [
 
 [[package]]
 name = "langchain-anthropic"
-version = "1.6.1"
+version = "1.7.13"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anthropic" },
     { name = "langchain-core" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/15/a5/207e2495533cbc4383c7b7e18636869765bb7a9308edc29cfe80b51339a8/langchain_anthropic-1.6.1.tar.gz", hash = "sha256:8325abbbb33acac9e401a4cfabeb2584e67d3f60ef739aea4e7ee80f317d6d64", size = 722964, upload-time = "2026-08-20T14:06:33.813Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/52/27/06778a10338d75053df77207e3e2a0d2e218c07b41a441d23f842ffac86e/langchain_anthropic-1.7.13.tar.gz", hash = "sha256:c0d243b46ba5ff1c8db5b013752aaf213d003322b7e0fd2d3db829f2da8dd802", size = 751002, upload-time = "2026-11-25T21:41:46.048Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/23/f2/9750b14b2a707e6c9b85cb62dc36e47c3f279dead3b14bc27515f5be9e65/langchain_anthropic-1.6.1-py3-none-any.whl", hash = "sha256:befb743448b3e4c2fa0d2406ea7d564be118f21464e7984ce7dc1f5b05bad82d", size = 57166, upload-time = "2026-08-20T14:06:32.807Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/61/8a01f356de6c5c6f650cf844f4d018e6c9661fb12712626ddc4c81f34fcc/langchain_anthropic-1.7.13-py3-none-any.whl", hash = "sha256:74d7821cecf9fb3c43221989a86931ad498ac988e6c2b797e6ec0607f73bee3c", size = 68434, upload-time = "2026-11-25T21:41:44.627Z" },
 ]
 
 [[package]]
@@ -2452,7 +2452,7 @@ wheels = [
 
 [[package]]
 name = "xhtml2pdf"
-version = "0.2.28"
+version = "0.2.29"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "arabic-reshaper" },
@@ -2462,9 +2462,9 @@ dependencies = [
     { name = "reportlab" },
     { name = "svglib" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/49/bd/b056ecdeca8be74e47ca7f187d35dba2901dddb81f301c014c0ee150b5a1/xhtml2pdf-0.2.28.tar.gz", hash = "sha256:c68c177dd10a59fb185c5ce163bb4ba6557f7c24bcd72b3e5e66aaf838411bef", size = 516835, upload-time = "2026-10-25T20:34:41.145Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/f6/b42e39dbc7d91953ae707d7992dc2c2e3f07fb6ab210198b1ac3ff544a22/xhtml2pdf-0.2.29.tar.gz", hash = "sha256:f8e280eb74c6f1625e200623db126fcf5fb9c6a40027b4d05e38f73e5175c48d", size = 541700, upload-time = "2026-11-23T05:54:06.465Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/90/c796f843a8a702cd3866b127ed64da6dff770031a629ea61098a662fc1e4/xhtml2pdf-0.2.28-py3-none-any.whl", hash = "sha256:67b9f3dcb5597322d984621343b96c7044c91e4ca70eebf090292d6bfc96d6a2", size = 333610, upload-time = "2026-10-25T20:34:39.312Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/44/294c7792fe7df43a025938bc8112d9b3fb0cedae245b828c13b3370db7f4/xhtml2pdf-0.2.29-py3-none-any.whl", hash = "sha256:396205c2dfced6810a075ce3d9f494341c585282c97db97b1ec18c5c3e3c0703", size = 348633, upload-time = "2026-11-23T05:54:04.46Z" },
 ]
 
 [[package]]
