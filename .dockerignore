@@ -31,11 +31,42 @@ dist/
 # Frontend lives in its own image
 frontend/
 
-# Docs + non-runtime files. docs/ ships in the image (the app serves it); only the
-# trees the manifest never lists are kept out.
-docs/archive/
-docs/design/
-docs/superpowers/
+# Docs: the app serves docs/ from the image, but only what docs/manifest.json lists.
+# Everything else under docs/ (audits, backlogs, saas/, archive/, design/, superpowers/) stays out.
+# tests/unit/documents/test_dockerignore.py fails when a manifest page is missing here.
+docs/*
+!docs/manifest.json
+!docs/.dates.json
+!docs/README.md
+!docs/admin-guide.md
+!docs/api-reference.md
+!docs/architecture.md
+!docs/decisions.md
+!docs/designer-guide.md
+!docs/getting-started.md
+!docs/operations.md
+!docs/overview.md
+!docs/product-capabilities.md
+!docs/user-training-flow-setup.md
+!docs/operations/admin-operations.md
+!docs/operations/azure-sso.md
+!docs/operations/configuration-reference.md
+!docs/operations/disaster-recovery.md
+!docs/operations/gcp-cloud-run-setup.md
+!docs/operations/incident-response.md
+!docs/operations/llm-keys.md
+!docs/operations/monitoring.md
+!docs/operations/observability.md
+!docs/operations/postgres-setup.md
+!docs/operations/production-deployment.md
+!docs/operations/scaling.md
+!docs/operations/telemetry-monthly-maintenance.md
+!docs/operations/telemetry-slos.md
+!docs/operations/vercel-setup.md
+!docs/telemetry/privacy-and-cardinality.md
+!docs/telemetry/signal-catalog.md
+
+# Non-runtime files
 *.md
 !README.md
 CHANGELOG.md
