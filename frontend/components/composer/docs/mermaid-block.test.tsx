@@ -22,6 +22,7 @@ describe("MermaidBlock", () => {
     expect(mm.initialize).toHaveBeenCalledWith({
       startOnLoad: false,
       securityLevel: "strict",
+      suppressErrorRendering: true,
       theme: "default",
     });
     expect(mm.render.mock.calls[0]?.[1]).toBe("graph TD; A-->B");

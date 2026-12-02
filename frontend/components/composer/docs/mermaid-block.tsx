@@ -20,7 +20,12 @@ export function MermaidBlock({ code }: { code: string }) {
     let cancelled = false;
     import("mermaid")
       .then(async ({ default: mermaid }) => {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme });
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          suppressErrorRendering: true,
+          theme,
+        });
         const { svg } = await mermaid.render(id, code);
         if (!cancelled) setDrawn({ key, svg });
       })

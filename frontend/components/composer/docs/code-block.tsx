@@ -6,26 +6,28 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 /**
- * A fenced code block. The plain `<pre><code>` shows at once; shiki is loaded on demand
- * and its output replaces it when ready, so the highlighter never weighs on the main bundle.
+ * A fenced code block. The plain `<pre><code>` shows at once; the highlighter (shiki on its
+ * JavaScript regex engine, see highlighter.ts) is loaded on demand and its output replaces
+ * it when ready, so it never weighs on the main bundle.
  */
 export function CodeBlock({ code, language }: { code: string; language: string }) {
   const { resolvedTheme } = useTheme();
   const shikiTheme = resolvedTheme === "dark" ? "github-dark" : "github-light";
   const key = `${shikiTheme}\u0000${language}\u0000${code}`;
   const [highlighted, setHighlighted] = useState<{ key: string; html: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState<"Copied" | "Copy failed" | null>(null);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (!language) return;
     let cancelled = false;
-    import("shiki")
-      .then(({ codeToHtml }) => codeToHtml(code, { lang: language, theme: shikiTheme }))
+    import("./highlighter")
+      .then(({ highlightCode }) => highlightCode(code, language, shikiTheme))
       .then((html) => {
-        if (!cancelled) setHighlighted({ key, html });
+        if (!cancelled && html) setHighlighted({ key, html });
       })
       .catch(() => {
-        /* unknown language or load failure: the plain block stays */
+        /* load failure: the plain block stays */
       });
     return () => {
       cancelled = true;
@@ -40,14 +42,15 @@ export function CodeBlock({ code, language }: { code: string; language: string }
   );
 
   async function copy() {
+    let result: "Copied" | "Copy failed" = "Copied";
     try {
       await navigator.clipboard.writeText(code);
     } catch {
-      return;
+      result = "Copy failed";
     }
-    setCopied(true);
+    setFeedback(result);
     if (resetTimer.current) clearTimeout(resetTimer.current);
-    resetTimer.current = setTimeout(() => setCopied(false), 2000);
+    resetTimer.current = setTimeout(() => setFeedback(null), 2000);
   }
 
   // Only html that shiki produced for exactly this code, language and theme is ever injected.
@@ -64,11 +67,15 @@ export function CodeBlock({ code, language }: { code: string; language: string }
           className="h-6 gap-1 px-2 text-xs print:hidden"
           onClick={copy}
         >
-          {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+          {feedback === "Copied" ? (
+            <CheckIcon className="size-3" />
+          ) : (
+            <CopyIcon className="size-3" />
+          )}
           Copy
         </Button>
         <span role="status" aria-live="polite" className="sr-only">
-          {copied ? "Copied" : ""}
+          {feedback ?? ""}
         </span>
       </div>
       {html ? (
