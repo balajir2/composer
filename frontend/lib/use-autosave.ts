@@ -14,7 +14,6 @@ export function useAutosave(save: () => Promise<void>, debounceMs = 3000) {
   const statusRef = useRef<SaveStatus>("idle");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveRef = useRef(save);
-  saveRef.current = save;
   const isMountedRef = useRef(true);
   // At most one save runs at a time, and at most one more waits behind it. Saves
   // carry a version stamp that the previous save's response advances, so a second
@@ -91,7 +90,11 @@ export function useAutosave(save: () => Promise<void>, debounceMs = 3000) {
     return queued;
   }
 
-  runSaveRef.current = runSave;
+  // Keep the refs pointing at the latest closures (written after commit, not during render).
+  useEffect(() => {
+    saveRef.current = save;
+    runSaveRef.current = runSave;
+  });
 
   function markDirty() {
     dirtyGenerationRef.current += 1;

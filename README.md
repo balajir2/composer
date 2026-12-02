@@ -35,13 +35,13 @@ service operation.
 Composer turns a visual node graph into a running, observable, resumable AI workflow:
 
 1. **Author**: a designer drags nodes onto a React Flow canvas — Start, agents, HTTP, vector DB, if-else, while, human-approval, MCP tool calls, and more — and connects them with edges that carry data and control flow.
-2. **Validate**: Composer compiles the graph into a Pydantic-validated workflow definition with size + safety guards (100 node cap, 200 edge cap, sandboxed expression evaluation, sandboxed code execution). A half-wired canvas still saves, with warnings (an unconnected `approved`/`rejected`/`true`/`false` exit, or a Join that cannot wait correctly for its parallel paths); the same problems are refused with a 422 on run, publish, admin promote, external invoke, and resume.
+2. **Validate**: Composer compiles the graph into a Pydantic-validated workflow definition with size + safety guards (100 node cap, 200 edge cap, sandboxed expression evaluation, sandboxed code execution). A half-wired canvas still saves, with warnings (an unconnected `approved`/`rejected`/`true`/`false` exit, or a step whose parallel and alternative inputs cannot be waited for); the same problems are refused with a 422 on run, publish, admin promote, external invoke, and resume.
 3. **Execute**: at run time, Composer translates the graph into a [LangGraph](https://github.com/langchain-ai/langgraph) state machine, drives it to completion (or to an interrupt for human approval), and persists checkpoints after every node.
 4. **Stream**: clients subscribe to the run via WebSocket (`/executions/{id}/ws`) and watch `node_started` → `node_completed` events flow in real time.
 5. **Resume**: paused workflows pick up exactly where they left off after a human approval — given in-app or via a one-click emailed link — even across process restarts.
 6. **Publish**: a workflow becomes an external API endpoint (`POST /api/run/{slug}`) that customers' systems can call with a per-user API key — sync (block until done) or async (fire-and-forget with a stream URL).
 
-The whole loop is what most agentic-AI teams build from scratch: prompt + tool definitions + retry logic + human approval + durable execution history + operational visibility. Composer ships it as a single product. A dedicated immutable administrator audit log and vendor-neutral application telemetry remain roadmap items; see [SaaS Security](docs/saas/security.md#logging--audit-trail).
+The whole loop is what most agentic-AI teams build from scratch: prompt + tool definitions + retry logic + human approval + durable execution history + operational visibility. Composer ships it as a single product. A dedicated immutable administrator audit log remains a roadmap item (there is no metrics or trace export; in-app Insights covers run health); see [SaaS Security](docs/saas/security.md#logging--audit-trail).
 
 ---
 
@@ -71,7 +71,7 @@ The whole loop is what most agentic-AI teams build from scratch: prompt + tool d
 | **Boundary** | `start` (workflow input), `end` (terminate), `note` (canvas annotation) |
 | **AI / LLM** | `agent` (multi-turn LLM with tool-calling, structured output, MCP support), `extract` (single-shot structured extraction) |
 | **Tools / Integration** | `mcp` (Model Context Protocol — static or OAuth-bound), `http` (any external HTTP API), `vector-db` (query + upsert across 5 providers), `gamma-ai` (slide generation), `email` (Resend delivery; a blank From uses the platform sender `RESEND_FROM_EMAIL`), `arcade` (Arcade tools), `jira` (Jira Cloud issue create/search/update/transition/comment, per-node encrypted credentials), `confluence` (Confluence Cloud page create/update/get + content properties, per-node encrypted credentials), `file-trigger` (visual-only folder-watch config for the `composer watch` CLI or the Google Drive OAuth poller), `file-write` (writes generated content to a file — md/docx/pdf/html), `download-pdf` (renders HTML or Markdown to a PDF and writes it via a storage provider) |
-| **Data flow** | `set-state` (write a variable), `transform` (sandboxed expression with optional named output), `data-transform` (collection mapping), `join-chunks` (concatenate text chunks with separator/prefix/suffix), `join` (converge multiple branches back into a single downstream path; alternatives such as if-else or approval outcomes merge, while a Join fed by parallel paths is a barrier that waits for every path and runs once) |
+| **Data flow** | `set-state` (write a variable), `transform` (sandboxed expression with optional named output), `data-transform` (collection mapping), `join-chunks` (concatenate text chunks with separator/prefix/suffix), `join` (an optional, explicit merge point; alternatives such as if-else or approval outcomes merge, while any step, a Join included, reached by parallel paths waits for every path and runs once) |
 | **Control flow** | `if-else` (boolean branch), `decision` (LLM- or TypeSafe-backed judgment call, binary or multi-option choice), `while` (bounded loop, max 100 iterations), `user-approval` (pause for human verdict; optionally emails the approver a one-click approve/reject link, no login required) |
 | **Safety** | `guardrails` (LLM-based PII / moderation / jailbreak / hallucination classifiers, runs concurrently) |
 
@@ -110,7 +110,7 @@ The whole loop is what most agentic-AI teams build from scratch: prompt + tool d
 ### Real-time & resilience
 
 - **WebSocket streaming** of `node_started` / `node_completed` / `node_failed` / `workflow_completed` / `approval_required` events
-- **Resumable execution** via LangGraph checkpoints stored in Postgres (the official `AsyncPostgresSaver` tables) — paused workflows survive process restarts. If a paused workflow is edited so a Join's inputs change, the resume fails closed with `checkpoint_incompatible` rather than completing without the Join
+- **Resumable execution** via LangGraph checkpoints stored in Postgres (the official `AsyncPostgresSaver` tables) — paused workflows survive process restarts. If a paused workflow is edited so the paths into a waiting step change, the resume fails closed with `checkpoint_incompatible` rather than completing without that step
 - **Attempt-health sweepers** — expired processing leases and lease-less orphaned attempts are conditionally failed without replaying workflow side effects; durable threads and checkpoints are retained
 - **Approval-timeout sweeper** — optionally auto-fails `waiting_approval` executions after an operator-configured threshold; disabled by default so durable threads may wait for months subject to retention
 - **Resilient detached-task wrapper** — async invocations stamp `failed` to the row even on uncaught crash or worker shutdown
@@ -270,8 +270,8 @@ uv run ruff format --check src tests && \
 uv run pyright src tests && \
 uv run pytest -m "not integration"
 
-# Frontend gates (CI runs format:check, type-check, test, build)
-cd frontend && npm run format:check && npm run type-check && npm test && npm run build
+# Frontend gates (CI runs format:check, lint, type-check, test, build)
+cd frontend && npm run format:check && npm run lint && npm run type-check && npm test && npm run build
 # Lint is a local check only (not in CI): npm run lint
 ```
 
@@ -299,7 +299,7 @@ composer/
 │   ├── db/                           #   SQLAlchemy models + repos + Alembic revisions (src/db/migrations)
 │   ├── checkpoints/                  #   LangGraph checkpointer (official Postgres saver)
 │   ├── maintenance/                  #   Attempt/approval/event-retention sweepers
-│   └── telemetry/                    #   Structured logging (safe exception fields) + OpenTelemetry providers
+│   └── telemetry/                    #   Structured logging (safe exception fields) + correlation IDs + redaction
 ├── frontend/                         # Next.js 15 app
 │   ├── app/                          #   App Router pages: designer/, runs/, admin/, (auth)/
 │   ├── components/composer/          #   Canvas, panels, role-aware nav

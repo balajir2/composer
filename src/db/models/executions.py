@@ -17,7 +17,6 @@ class WorkflowExecution(Base):
 
     __tablename__ = "workflow_executions"
     __table_args__ = (
-        Index("workflow_executions_workflow_id_idx", "workflow_id"),
         Index("workflow_executions_user_id_idx", "user_id"),
         Index("workflow_executions_started_at_idx", "started_at"),
         Index("workflow_executions_workflow_id_started_at_idx", "workflow_id", "started_at"),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import type { components } from "@/lib/api/generated/schema";
@@ -26,6 +26,7 @@ export function WorkflowInputForm({ workflow }: { workflow: Workflow }) {
   type FormValues = Record<string, unknown>;
 
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const watched = useWatch({ control: form.control });
 
   const mutation = useMutation({
     mutationFn: async (values: FormValues) => {
@@ -97,14 +98,14 @@ export function WorkflowInputForm({ workflow }: { workflow: Workflow }) {
               ) : f.type === "date" ? (
                 <DatePickerInput
                   name={f.name}
-                  value={(form.watch(f.name) as string) ?? ""}
+                  value={(watched[f.name] as string) ?? ""}
                   setValue={(v) => form.setValue(f.name, v, { shouldValidate: true })}
                   registered={form.register(f.name)}
                 />
               ) : f.type === "datetime" ? (
                 <DateTimePickerInput
                   name={f.name}
-                  value={(form.watch(f.name) as string) ?? ""}
+                  value={(watched[f.name] as string) ?? ""}
                   setValue={(v) => form.setValue(f.name, v, { shouldValidate: true })}
                   registered={form.register(f.name)}
                 />

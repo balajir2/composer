@@ -245,7 +245,9 @@ Dependencies between these argue for roughly this sequence, not strict P0→P3 p
 Small items found while finishing the SQLAlchemy migration and the Join work. Each is a defect or
 hygiene task, not a product decision; none blocks production.
 
-## 🔴 Non-Join steps reached by two parallel paths still run twice
+## 🟢 Non-Join steps reached by two parallel paths still run twice (RESOLVED)
+
+**Resolved 2026-12-01 — see ADR-0040 in `docs/decisions.md`.** The owner chose to make every multi-input step wait like a Join: a step reached by parallel paths waits for all of them and runs once, End steps included. `join_collision` and the End-specific refusal were removed; the original problem text below is kept as history.
 
 A Join fed by parallel paths is now a barrier: it waits for every path and runs once (and the
 three shapes that cannot wait correctly are refused at run). A plain step (not a Join) that two
@@ -264,12 +266,25 @@ run, or make every multi-input step wait like a Join?
 Cause not yet diagnosed; both are suspected timing sensitivity, so check for a deterministic hand-off
 (an event or barrier) before loosening any assertion.
 
-## 🔴 Re-enable three React Compiler lint rules
+Investigated 2026-12-01 against a throwaway Postgres 16: neither reproduced (resume race: 30 isolated runs
+of both parametrised cases, 3 rounds each, plus 3 runs of the whole `sqla_phase4b` directory with the
+rate-limit file; rate-limit lock test: 25 isolated runs). Reading the code found no race in the first: the
+guarded `UPDATE` serialises the winner and the loser sees the new status. Its only intermittent paths are
+the 2 s bucket `lock_timeout` in `enforce` (a request waiting that long is denied, giving a 429 and zero
+winners) and pool or CPU starvation on a slow CI runner. In the second, the only non-deterministic part is
+the `1.5 < waited < 4.0` window around a real 2 s lock timeout, which a loaded runner can overshoot. Neither
+was changed, because a fix without a reproduction would be a guess. Next step: capture the failing assertion
+and the response codes from a CI failure (or run the files under CPU load) before changing anything.
+Caveat: a `reset_rate_limit_buckets()` call (resume races) deletes every bucket, so running these two files in
+parallel against one database makes the rate-limit test fail with `lock_bucket` returning `None`; that is
+test interference, not the flake.
 
-`frontend/eslint.config.mjs` switches off `react-hooks/set-state-in-effect`, `react-hooks/refs`
-and `react-hooks/incompatible-library` (new in eslint-plugin-react-hooks 7, bundled by
-eslint-config-next 16) to keep the lint gate where it was. About 23 spots need fixing first;
-then turn the rules back on.
+## 🟢 Re-enable three React Compiler lint rules (RESOLVED)
+
+**Resolved 2026-12-01.** `react-hooks/set-state-in-effect`, `react-hooks/refs` and
+`react-hooks/incompatible-library` are on again in `frontend/eslint.config.mjs`, with no `eslint-disable`
+added. The 23 flagged spots now sync state during render, write refs from effects, or use `useWatch`
+instead of `watch()`. `npm run lint` also runs in CI (the frontend job's Lint step).
 
 ## 🔴 TypeScript 7 and ESLint 10
 
@@ -279,18 +294,25 @@ ESLint stays on 9.x: eslint-plugin-react, jsx-a11y and import (dependencies of
 eslint-config-next 16) peer `eslint <=9`. Revisit when Next.js supports TypeScript 7 and its lint
 config supports ESLint 10.
 
-## 🔴 Make the `test_legacy_tables_gone` allow-list per-line
+## 🟢 Make the `test_legacy_tables_gone` allow-list per-line (RESOLVED)
 
 `tests/unit/db/test_legacy_tables_gone.py` allows whole files (the `ALLOWED` set) to mention the
 dropped tables and the old saver. A new use in an allowed file goes unnoticed. Allow specific
 lines or patterns instead.
 
-## 🟡 Redundant `workflow_executions_workflow_id_idx`
+Resolved 2026-12-01: each allowed line is listed with a count, so a new mention in an allowed file fails
+(checked by temporarily adding one).
+
+## 🟢 Redundant `workflow_executions_workflow_id_idx` (RESOLVED, deploys with 0008)
 
 Revision `0007_llm_usage` added `(workflow_id, started_at)` on `workflow_executions` for Insights. Its leading
 column makes the older single-column `workflow_executions_workflow_id_idx` redundant. It is kept for now
 because dropping it is a separate lock window on a hot table; drop it in a later revision to save write
 amplification, after confirming no plan relies on it (`EXPLAIN` the workflow-scoped queries).
+
+Resolved 2026-12-01 by revision `0008_drop_workflow_id_idx`: `EXPLAIN` on 50,000 seeded rows with the old index
+dropped used `workflow_executions_workflow_id_started_at_idx` (run list) or the idempotency unique index (counts
+and deletes, which also lead with `workflow_id`). Production stays at 0007 until this deploys.
 
 ## 🟡 Insights: slim storage for step durations and approval-wait indexes
 
@@ -300,10 +322,18 @@ runs under a 10 s statement timeout, so cost is bounded. If the figure must cove
 durations in a slim column or table (or pre-aggregate daily). The approval-wait query has no index for its
 `approvals.created_at` filter; approval volume is low, so add one only if it shows up as slow.
 
-## 🔴 `frontend/e2e/admin.spec.ts` is stale (admins now land on `/admin`)
+## 🟢 `frontend/e2e/admin.spec.ts` was stale (admins now land on `/admin`) (RESOLVED)
 
-Its `loginAs` helper waits for `/runs` after sign-in, but admins are now redirected to `/admin`, so all four
-tests fail on that line before reaching their own checks (found 2026-11-29 while adding `e2e/insights.spec.ts`,
-whose copy waits for `/(runs|admin)/`). CI runs only the smoke specs (`auth`, `security-headers`,
-`builder-race`), so neither file runs in CI. Fix the helper (or move it into `e2e/fixtures/`) and consider
-adding the admin and insights specs to the CI smoke set.
+**Resolved 2026-12-01.** The shared `loginAs` helper now lives in `frontend/e2e/fixtures/login.ts`, accepts
+`/runs` or `/admin`, and is used by both `admin.spec.ts` and `insights.spec.ts`. These two specs still need
+seeded data and stay out of the CI smoke set (`auth`, `security-headers`, `builder-race`). The fix was
+type-checked but not run against a live backend.
+
+## 🟡 Workflow API returns non-standard secret headers and URL query secrets unmasked
+
+`GET /workflows/{id}` (and the other workflow responses) redact only the known credential fields: the Jira and
+Confluence `apiToken`, the vector-db keys, and the HTTP headers named in `SENSITIVE_HEADER_NAMES`. A custom secret
+header (`X-Custom-Token`, `X-Secret`), a header given as a list of `{key, value}` pairs, a secret in a URL query string
+(`?api_key=...`), credentials in a URL (`user:pass@host`) and secrets nested inside other node settings come back as
+stored. Widen the redaction (and the matching encrypt-on-save) to cover them. The in-app Documents pages
+(`src/documents/workflow_doc.py`) already mask all of these themselves, so they do not add to the exposure.

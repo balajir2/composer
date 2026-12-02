@@ -116,6 +116,9 @@ jobs:
       - name: Format check (Prettier)
         run: npm run format:check
 
+      - name: Lint (ESLint)
+        run: npm run lint
+
       - name: Type check (tsc)
         run: npm run type-check
 
@@ -217,9 +220,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Record document dates
+        run: python3 scripts/record_doc_dates.py
 
       - name: Build backend image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -385,7 +393,7 @@ jobs:
         env:
           CI: "true"
           PW_BASE_URL: http://localhost:3000
-        run: npx playwright test e2e/auth.spec.ts e2e/security-headers.spec.ts e2e/builder-race.spec.ts
+        run: npx playwright test e2e/auth.spec.ts e2e/security-headers.spec.ts e2e/builder-race.spec.ts e2e/docs.spec.ts
 
       - name: Upload Playwright artifacts and server logs
         if: failure()

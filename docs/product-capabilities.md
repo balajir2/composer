@@ -39,7 +39,7 @@ Composer currently exposes 26 node types in the Designer palette.
 | Data | Transform | Evaluates a sandboxed expression and optionally names the result. |
 | Data | Data Transform | Maps, filters, or reduces a collection with sandboxed expressions. |
 | Data | Join Chunks | Combines string/document chunks with configurable formatting. |
-| Control | Join | Converges several paths into one. Alternatives (if-else or approval outcomes) merge; a Join fed by parallel paths is a barrier that waits for every path and runs once. |
+| Control | Join | An explicit, optional merge point that does no work. Alternatives (if-else or approval outcomes) merge; parallel paths wait for every path and the Join runs once. Any other step reached by parallel paths also waits and runs once. |
 | Control | If / Else | Routes execution using a sandboxed condition. |
 | Control | Decision | Routes on a judgment call rather than a formula: binary (`true`/`false`) or choice mode with one exit per option, backed by an LLM or the TypeSafe provider, with optional few-shot examples. |
 | Control | While | Repeats a bounded body branch until its condition is false. |
@@ -80,9 +80,9 @@ Detailed configuration examples live in the [Designer Guide](designer-guide.md).
 ## Workflow control and human oversight
 
 - Explicit branching and bounded loops.
-- Join barriers: parallel paths converge once, after every path has arrived.
-- Warn on save, refuse to run: a half-wired canvas saves with warnings (missing required branches such as an approval without `rejected`, Join problems `join_mixed_inputs`, `join_lane_escapes`, `join_collision`); run, publish, admin promote, external invoke, and approval resume refuse it with a 422 before anything runs.
-- PostgreSQL-backed LangGraph checkpoints (official `AsyncPostgresSaver` tables). Resuming after an edit that changed a Join's inputs fails closed (`checkpoint_incompatible`) instead of finishing without the Join.
+- Barriers on every step: a step (End steps included) reached by parallel paths waits for all of them and runs once.
+- Warn on save, refuse to run: a half-wired canvas saves with warnings (missing required branches such as an approval without `rejected`, a step whose parallel and alternative inputs cannot be waited for, `join_mixed_inputs`; `join_lane_escapes` is advisory only); run, publish, admin promote, external invoke, and approval resume refuse it with a 422 before anything runs.
+- PostgreSQL-backed LangGraph checkpoints (official `AsyncPostgresSaver` tables). Resuming after an edit that changed which paths a waiting step waits for (or a run paused before ADR-0040 whose step now waits) fails closed (`checkpoint_incompatible`) instead of finishing without the step.
 - In-application and emailed approval paths, with optional file attachments on the approval email.
 - Durable approval decision records and an operator-configurable expiry sweeper (disabled by default).
 - Named variables, node aliases, and structured output references.

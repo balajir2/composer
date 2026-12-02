@@ -13,6 +13,7 @@ import asyncio
 import os
 import sys
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -31,7 +32,23 @@ if os.environ.get("COMPOSER_TEST_TRACING") != "1":
     for _tracing_var in ("LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING", "LANGSMITH_TRACING_V2"):
         os.environ[_tracing_var] = "false"
 
-load_dotenv()
+
+def _dotenv_path(conftest_file: Path | None = None) -> Path | None:
+    """The `.env` at THIS repository's root, or None when there is none.
+
+    A bare load_dotenv() walks up from the working directory. In a git worktree
+    under `.worktrees/` that finds the main checkout's `.env`, which can hold real
+    database credentials, so tests would run against them. Only this repo's own
+    root is read.
+    """
+    here = (conftest_file or Path(__file__)).resolve()
+    candidate = here.parents[1] / ".env"
+    return candidate if candidate.is_file() else None
+
+
+_dotenv = _dotenv_path()
+if _dotenv is not None:
+    load_dotenv(_dotenv)
 
 
 if sys.platform == "win32":

@@ -39,31 +39,28 @@ Detection happens via:
 
 When any channel fires, the on-call engineer is paged. Multiple firings on the same incident are collapsed by the alerting tool.
 
-Current Google Cloud policy alerts include provider failure bursts and WebSocket send failures. See
-[telemetry SLO triage](#telemetry-slo-triage) before treating them as execution availability or
-successful-execution SLO breaches.
+Composer has no Google Cloud metric alert policies of its own (the OpenTelemetry export and its alerts
+were removed 2026-11-30, ADR-0039). Page on the external uptime checks, Cloud Run's built-in 5xx and
+latency metrics, and log-based alerts. See [telemetry SLO triage](#telemetry-slo-triage) before
+treating a signal as an execution availability or successful-execution SLO breach.
 
 ### Telemetry SLO triage
 
-Open the [Composer dashboard](../../deploy/monitoring/composer-dashboard.json) and
-[telemetry SLO definition](telemetry-slos.md). Check the external `/health` uptime history for
-service availability. For successful execution, use the aggregate terminal-execution query in the
-[signal catalog](../telemetry/signal-catalog.md#baseline-query-definitions); the corresponding
-terminal metric is not yet emitted. Do not infer workflow success from HTTP availability or provider
-trace volume. For service impact and severity, use the regular [SLA triage](#3-triage).
+Open the [SLO definition](telemetry-slos.md) and the in-app Insights page (`/admin/insights`). Check
+the external `/health` uptime history for service availability. For successful execution, use
+Insights or the aggregate terminal-execution query in the
+[log and query contract](../telemetry/signal-catalog.md#baseline-query-definitions). Do not infer
+workflow success from HTTP availability. For service impact and severity, use the regular
+[SLA triage](#3-triage).
 
-### Provider alerts
+### Provider and WebSocket trouble
 
-The provider alert requires at least five bounded failure outcomes in a five-minute window or at
-least twenty in an hour. Review the provider outcome and latency panels, then check the affected
-provider's status page and credential health. The metrics contain bounded provider and outcome
-labels only; use authorized traces or provider consoles for request-level diagnosis.
-
-### WebSocket alerts
-
-The WebSocket policy requires at least five send failures in five minutes or twenty in an hour.
-Check WebSocket delivery logs and reconnect trends, then confirm whether durable event persistence
-and replay are working. A send failure alone does not establish that the workflow execution failed.
+There is no provider-failure or WebSocket-send-failure alert. A provider outage shows up as failed
+executions in Insights (failure codes) and as `exception.type` values in the backend logs; check the
+affected provider's status page and credential health, then follow
+[Specific LLM provider is failing](#specific-llm-provider-is-failing). For WebSocket delivery, filter
+the backend logs to the `execution_id`; a send failure alone does not establish that the execution
+failed, because events are persisted and replayed on reconnect.
 
 ## 2. Acknowledge
 
@@ -329,11 +326,11 @@ The execution history API maps `failure_code` to the guidance users see (`src/ap
 | `orphaned_running` | A running row with no lease and an old `running_since` | Same as `lease_expired` |
 | `checkpoint_missing` | A resume found no saved state | Check the saver tables for the run's `thread_id`; the run failed closed, so the user starts a new run |
 | `checkpoint_sync_failed` | Saved state could not be read at the start of a resume; the graph did not run and the state is intact | Fix database reachability, then the user starts a new run (a failed run cannot be resumed or re-queued) |
-| `checkpoint_incompatible` | The workflow was edited while paused and the edit changed which paths a Join waits for | None to recover; the user starts a new run (reordering edges alone does not cause this) |
+| `checkpoint_incompatible` | The workflow was edited while paused and the edit changed which paths a step waits for, or the run was paused before ADR-0040 while a step that now waits for all of its paths was mid-wait (some of its paths had reached it and others had not, or all had but it was still about to run again) | None to recover; the user starts a new run (reordering edges alone does not cause this) |
 
 Attempt rows can also carry `closed_by_reconciliation` (a sweep closed an attempt left open by a rolled-back image; informational).
 
-Separately, a run, publish, admin promote, external invoke or resume can be refused with HTTP 422 before anything runs: a workflow with a missing required branch (for example an approval without a `rejected` edge) or a Join problem (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`) is only a warning on save but a refusal there. The fix is in the workflow, not the platform. A scheduled `composer watch` backs off per workflow after a 422 (doubling, capped at 900 s), so a refused workflow does not hammer the API.
+Separately, a run, publish, admin promote, external invoke or resume can be refused with HTTP 422 before anything runs: a workflow with a missing required branch (for example an approval without a `rejected` edge) or a step whose parallel and alternative inputs cannot be waited for (`join_mixed_inputs`) is only a warning on save but a refusal there. (`join_lane_escapes` is a warning only and never refuses.) The fix is in the workflow, not the platform. A scheduled `composer watch` backs off per workflow after a 422 (doubling, capped at 900 s), so a refused workflow does not hammer the API.
 
 ### "Stuck running" execution rows
 

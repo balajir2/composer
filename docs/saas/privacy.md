@@ -42,8 +42,8 @@ The full schema is defined by the SQLAlchemy models in [`../../src/db/models/`](
 
 | Source | What's captured | Where it lives |
 |---|---|---|
-| Backend logs | Structured JSON logs: log levels, logger names, request/trace/execution correlation IDs, approved operational events with bounded counts, and, on errors, only exception class names and code locations (never exception messages, argument values or file paths; see the [telemetry catalog](../telemetry/signal-catalog.md)). Other third-party log lines depend on the host configuration | Container host; retention per host configuration |
-| OpenTelemetry metrics + traces (optional) | Bounded-vocabulary metrics (provider request counts/durations, WebSocket counters) and one span per HTTP request; no prompts, payloads or identifiers as metric attributes | Operator-chosen OTLP collector; off by default (`TELEMETRY_ENABLED=false`) |
+| Backend logs | Structured JSON logs: log levels, logger names, request/execution correlation IDs, approved operational events with bounded counts, and, on errors, only exception class names and code locations (never exception messages, argument values or file paths; see the [log field contract](../telemetry/signal-catalog.md)). Other third-party log lines depend on the host configuration | Container host; retention per host configuration |
+| In-app Insights | Run counts, outcomes, durations and LLM token counts (no prompt or response text), computed from Postgres | The application's own database; no export |
 | LangSmith (optional) | Full prompt + tool-call trace per execution run | LangSmith SaaS; opt-in via `LANGCHAIN_TRACING_V2=true` |
 | Frontend host analytics (optional) | Host-provided page or runtime metrics only when the operator enables them | Deployment provider; opt-in and retention are provider-specific |
 

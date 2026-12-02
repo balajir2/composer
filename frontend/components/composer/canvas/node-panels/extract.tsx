@@ -61,11 +61,12 @@ export default function ExtractPanel({
   const [schemaText, setSchemaText] = useState(() => stringifySchema(data.jsonSchema));
   const [schemaError, setSchemaError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [syncedNodeId, setSyncedNodeId] = useState(currentNodeId);
+  if (syncedNodeId !== currentNodeId) {
+    setSyncedNodeId(currentNodeId);
     setSchemaText(stringifySchema(data.jsonSchema));
     setSchemaError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentNodeId]);
+  }
 
   function handleSchemaChange(text: string) {
     setSchemaText(text);

@@ -131,3 +131,11 @@ def test_join_purpose_says_it_waits_for_parallel_paths() -> None:
     assert "wait" in purpose
     assert "parallel" in purpose
     assert "once" in purpose
+
+
+def test_join_purpose_says_any_step_waits_for_parallel_paths() -> None:
+    """ADR-0040: every step reached by parallel paths waits for them, so the builder must not
+    think a Join is required to stop a step running twice."""
+    purpose = NODE_PURPOSES["join"].lower()
+    assert "any other step reached by parallel paths also waits" in purpose
+    assert "optional" in purpose

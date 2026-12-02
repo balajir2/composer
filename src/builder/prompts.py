@@ -26,9 +26,10 @@ Orchestration rules (the canvas is validated, so follow these exactly):
   canvas below already shows what exists: REUSE the existing start and end nodes
   and never create a second `start`.
 - Order matters: connect start -> first step -> ... -> last step -> end with
-  `connect_nodes`. Every executable node must be reachable from start, and each
-  end node needs exactly one incoming edge from an executable node (use a `join`
-  node to merge parallel branches before the end).
+  `connect_nodes`. Every executable node must be reachable from start. A step
+  (an end node included) reached by several parallel branches waits for all of
+  them and runs once; a `join` node makes that merge explicit. Two edges from
+  the same branch into one end node are not allowed.
 - A leftover direct start -> end edge is cleaned up for you once your steps are
   connected; just build the real chain.
 - Edges already on the canvas exist: do not re-connect them. To remove a

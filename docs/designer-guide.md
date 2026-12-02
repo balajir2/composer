@@ -49,27 +49,33 @@ When you connect from an `if-else`/`while`/`user-approval` node, the edge label 
 
 Two exits may lead to the same End node (for example `approved` → a step → End and `rejected` → End): they can never both fire in one run, so the End needs no Join.
 
-### Parallel paths and the Join
+### Parallel paths and steps with several inputs
 
-A step with two or more outgoing edges starts those paths in parallel. A **Join** brings parallel paths back together: it waits until *every* path has arrived, then runs once, so the steps after it run once too, even when the paths have different lengths. Give each parallel path its own End, or merge them with a Join first; a Join followed by an If / Else whose two exits share one End is fine.
+A step with two or more outgoing edges starts those paths in parallel. When two or more paths lead into the same step, that step waits until it has received an input from every path that runs in parallel, then runs exactly once, so the steps after it run once too, even when the paths have different lengths. This holds for every kind of step, End steps included. A **Join** is simply an explicit merge point that does no work; it is optional, and it makes the merge visible on the canvas.
 
-A Join whose inputs are *alternatives* (the two exits of an If / Else meeting again, or a loop coming back) is not a wait: it simply runs when whichever path was taken arrives.
+Inputs that are *alternatives* are not waited for: the two exits of an If / Else meeting again, the outcomes of an approval, or a loop coming back. Only one of them fires in a run, so the step runs when whichever path was taken arrives. A step can have both kinds of input (for example `true` leads to a step that fans out into two paths that meet at step N, while `false` leads to a step that also feeds N): N waits for the two parallel paths and takes the alternative directly, and runs once either way.
 
-The save controls warn, and **Run draft**, **Publish**, the external API and resume refuse, when a Join cannot wait correctly:
+Two problems are reported on the canvas:
 
-- **Mixed inputs**: some of its inputs are parallel paths and another is an alternative to one of them (`Join step "j" mixes parallel paths with an alternative path ...`). Merge the parallel paths with their own Join first, then connect that Join and the alternative path to this one.
-- **A path escapes**: a parallel path can finish at an End without reaching the Join, so the Join would wait forever (for example an approval whose `rejected` exit goes to its own End). Connect that path to the Join, or end it after the Join.
-- **Two paths collide**: two parallel paths meet at an ordinary step before the Join, so that step would run twice. Connect those paths to a Join first. The badge is on the colliding step; the other two are on the Join.
+- **A path may not arrive** (warning only). A parallel path can finish before it reaches the waiting step, so when that happens the step does not run. For example: `Step "Send summary email" (email) waits for every parallel path, but the path through "Is it urgent?" (urgent) can finish at "End" (end) without reaching it; when that happens "Send summary email" (email) will not run.` Only a conditional step (If / Else, approval, decision, while) inside a parallel path can take that path away. This is a warning, not a refusal: the workflow still runs, and a run that ends this way completes with the output of the End that did run. If the escaping path ends at a step that is not an End (a step with nothing after it), no End finishes: the run still completes, and its output is the last step's result (`lastOutput`); the warning says so. Connect that path to the waiting step, or end it after the step, if you want the step to always run.
+- **Mixed inputs that cannot be waited for** (refused). In rare shapes the parallel and alternative inputs interleave so that no single wait can express them (for example a fan-out to two If / Else steps whose branches meet). The message reads `Step "N" mixes parallel paths with alternative paths in a way it cannot wait for: the steps "A1" and "A2" run in parallel, but "A3" runs instead of one of them. Merge the parallel paths with their own Join first, then connect that Join and the alternative path to this step.` The save controls warn, and **Run draft**, **Publish**, the external API and resume refuse until it is fixed.
 
-A separate parallel path that never reaches the Join (it goes to its own End) is fine.
+**Loops.** Going round a loop starts its next iteration; it is not a parallel path, so it is never waited for. Exactly two loop shapes repeat, and both are allowed with a save-time warning (`loop_repeats`, advisory, never refuses a run):
 
-If an End is refused only because a Join upstream of it has one of these problems, the End message also quotes the Join's message, so fix the Join first.
+- A step fed both from a path that a step inside the loop sends out on every iteration and from another input (for example the loop's exit) runs once per iteration plus once after the loop: `Step "M" runs once per loop iteration of "Loop", plus once after the loop ends.` It never waits for a body that may run zero times. The steps after it repeat too.
+- An End with a single input that a step inside the loop reaches on every iteration finishes once per iteration, as it did before this rule: `End "end2" finishes once per loop iteration of "Loop": ...`; the run's output for it is the last iteration's.
 
-Editing a workflow while a run is paused at an approval is supported. Reordering or re-dragging edges is harmless. Changing which paths feed a Join (adding or removing a path into it) is not: the run's saved wait cannot carry over, so the run fails with a message to start a new run instead of finishing without the Join.
+An End with several inputs reached that way is refused, because it would finish more than once: `End node 'end' can be reached once per loop iteration: ...`. Let that path rejoin the loop, or end it at a step reached only after the loop. A step reached only from inside the loop is simply part of the loop and gets no warning; a normal loop exit (`while` → exit) does not repeat.
+
+The older refusals "Two paths collide" (two parallel paths meeting at an ordinary step before a Join) and "End reachable by parallel paths" no longer exist: such a step or End now simply waits.
+
+A separate parallel path that goes to its own End is fine; each End that finishes contributes its output (see [`end`](#end)).
+
+Editing a workflow while a run is paused at an approval is supported. Reordering or re-dragging edges is harmless. Changing which paths feed a waiting step (adding or removing a path into it) is not: the run's saved wait cannot carry over, so the run fails with a message to start a new run instead of finishing without it. A run paused before this rule shipped is checked on resume. It fails with a message to start a new run only if a step that now waits is mid-wait: some of its parallel paths had reached it and others had not (it already ran, or is about to run, early), or all had but it was still about to run again. Otherwise it resumes: if no path had reached the step yet, it waits for all of them and runs once; if the step had already run and the run moved on (for example parallel research, a summary, then an approval), the run simply continues.
 
 ## Build with AI
 
-The chat panel on the canvas builds and edits the workflow from a description. Beyond placing and wiring nodes, it fills them in: agent, MCP and Jira instructions, decision prompts, Gamma prompts, which guardrail checks are on, and the model. After each build it re-checks its own work and fixes empty or inconsistent nodes automatically (up to two short extra rounds, stopping early if a round fixes nothing).
+The chat panel on the canvas builds and edits the workflow from a description. Beyond placing and wiring nodes, it fills them in: agent, MCP and Jira instructions, decision prompts, Gamma prompts, which guardrail checks are on, and the model. After each build it re-checks its own work and fixes empty or inconsistent nodes automatically (up to two short extra rounds, stopping early if a round fixes nothing). Use the arrow in the panel header to collapse it to a slim rail on the right edge when you need more room for the canvas, and click the rail to bring it back. Your conversation and any unsent message are kept, and Composer remembers the choice in your browser.
 
 Build with AI reads the workflow stored in the database and saves its changes back to that workflow. Before Composer sends any builder request—including plan approvals and other builder-card actions—it first saves canvas edits that are still unsaved, currently saving, or in an error state. This prevents a builder turn from using an older stored graph and restoring an edge or node you just changed on the canvas.
 
@@ -79,6 +85,7 @@ If that save fails, Composer does not run the builder request. The chat shows: �
 - **Credentials:** it does not invent API tokens or keys. It asks you for them, and an MCP node with no server selected is flagged unless it has asked you for credentials.
 - **Edits stay scoped:** it only checks and fixes nodes it created or changed in that turn. A node you left unfinished on purpose, or didn't mention, is not touched. A label-only edit to a node also counts as changing it, so the builder then checks that node.
 - **"Remaining issues: ..." notice:** the builder could not fix everything within its rounds. The notice lists up to 5 problems, such as a node with no instructions or a `{{name}}` that matches nothing. Fix those nodes yourself in their panels, or ask the builder to fix them. These are warnings only: they never stop you saving or running.
+- **"Note: ..." notice:** advice the builder passes on without changing anything, such as a parallel path that can finish without reaching a step that waits for it. The workflow runs as it is; change it only if that is not what you want.
 - **Duplicate connections:** if two identical connections (same source, target and branch) exist, only the first is kept on save.
 
 ## Variables and references
@@ -140,16 +147,16 @@ When the user submits a JSON object as input, the Start executor **spreads its k
 
 Terminates the workflow. The current `lastOutput` becomes `WorkflowExecution.output`. Multiple ends are allowed (e.g. one per branch).
 
-An End must have exactly one incoming connection from a runnable step, with one exception: several exits of if/else, approval, while or decision steps that can never fire together may share one End. If an End can be reached by parallel paths (an earlier step fans out to several steps), it would run more than once, so it is refused: give each parallel path its own End, or merge the paths with a [`join`](#join) first.
+An End must have at least one incoming connection from a runnable step. Several exits of if/else, approval, while or decision steps that can never fire together may share one End. An End reached by parallel paths waits for all of them and finishes once, like any other step. An End with two inputs that are neither parallel nor alternatives (both could arrive one after the other, for example two edges leaving the same approval branch, one straight to the End and one through a step) is refused, naming the two steps: `End node 'e' has incoming edges from "ua" and "w" that are neither parallel paths nor alternatives: ...`. So is an End with several inputs reached once per loop iteration (see [Parallel paths and steps with several inputs](#parallel-paths-and-steps-with-several-inputs)). If no End finishes in a run (a waiting step in front of the only End never ran), the output is the last step's result. When several different Ends finish in one run, the run output is a dict keyed by End id; when exactly one finishes, the output is its value.
 
 #### `join`
 
-Brings parallel paths back together. Any number of incoming connections, exactly one outgoing connection. It has no settings and does no work of its own; what matters is when it runs.
+An explicit merge point for parallel paths. Any number of incoming connections, exactly one outgoing connection. It has no settings and does no work of its own; what matters is when it runs. It is optional: any other step reached by parallel paths also waits for all of them and runs once, so a Join mainly makes the merge visible.
 
 - **Fed by parallel paths:** it waits for every path and then runs once, so the steps after it run once too, even when the paths have different lengths.
 - **Merging alternatives** (the exits of an if/else meeting again, or a loop coming back): it does not wait. It just passes through whichever path was taken.
 
-If a Join cannot wait correctly, the canvas still saves but shows a warning, and the workflow will not run, publish or resume until it is fixed. See [Parallel paths and the Join](#parallel-paths-and-the-join) for the three Join warnings (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`) and how to fix each.
+If a step cannot be made to wait correctly, the canvas still saves but shows a warning (`join_mixed_inputs`), and the workflow will not run, publish or resume until it is fixed. A path that may not arrive (`join_lane_escapes`) is a warning only. See [Parallel paths and steps with several inputs](#parallel-paths-and-steps-with-several-inputs).
 
 #### `if-else`
 
@@ -494,6 +501,15 @@ Shows how the workflows you own are doing over the last 24 hours, 7, 30 or 90 da
 - **Slowest steps** are sampled over your 2,000 most recent runs in the range.
 - **Approval wait** only covers approvals decided since 2026-11-27.
 - **LLM tokens** are counts only, for model calls made inside workflow runs (AI Builder chats are not counted), and start when Insights shipped.
+
+## Documents
+
+Path: `/docs` (**Documents** in the navigation, for every signed-in user).
+
+- **Guides.** This guide, the getting-started and admin guides, the API reference and the operations runbooks, each with a "last updated" date.
+- **Search.** Press **Ctrl+K** (or `/`) on any documentation page to search every page and every step, and Enter to open the top result.
+- **Flow definitions.** One page per step type (**Steps**), generated from the same catalog the AI Builder uses: what the step does, each setting with its type, default and description, and which credentials it needs. It is the quickest way to check a setting you are unsure of.
+- **Workflow pages (Workflows under Flow definitions).** A page for each workflow you own or are assigned, listing its steps in order with links to their reference, its inputs, any save warnings and a read-only diagram. The page shows **Open in Designer** only to the owner (and admins), and secrets in step settings are masked.
 
 ## Templates
 

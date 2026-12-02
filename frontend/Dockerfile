@@ -61,7 +61,11 @@ WORKDIR /app
 # The base image is pinned by digest (reproducible), which also freezes its OS
 # packages; patch them at build time so known-fixed CVEs (e.g. OpenSSL) don't ride
 # along until the next deliberate digest bump. CI's Trivy scan enforces this.
-RUN apk upgrade --no-cache
+# The build cache can replay an old `apk upgrade` layer after a fix is published,
+# so the OpenSSL floor is stated explicitly: raising it changes this step and forces
+# a fresh upgrade (CVE-2026-107494, CVE-2026-124709 are fixed in 3.5.10-r0).
+RUN apk upgrade --no-cache \
+    && apk add --no-cache 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 
 # The runtime only runs `node server.js`. npm/npx/corepack/yarn are not needed and
 # ship their own vendored dependencies (tar, glob, minimatch, ...) that scanners

@@ -94,6 +94,16 @@ const FOLDER_KEY: Record<FolderKind, string> = {
  *      leaving them unset keeps the original appProperties-marker-only
  *      behavior (see src/storage_providers/google_drive.py's move_file).
  */
+// Fetches the account's Google Drive connections; null (after a toast) on failure.
+async function loadConnections(): Promise<CloudStorageConnection[] | null> {
+  try {
+    return await listCloudStorageConnections("google-drive");
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : "Failed to load Google Drive connections.");
+    return null;
+  }
+}
+
 export default function GoogleDriveConnect({
   connectionId,
   driveFolderId,
@@ -121,19 +131,20 @@ export default function GoogleDriveConnect({
   // immediately instead of waiting on a re-render to see the new
   // connection show up in `connections`.
   async function refreshConnections(): Promise<CloudStorageConnection[]> {
-    try {
-      const list = await listCloudStorageConnections("google-drive");
-      setConnections(list);
-      return list;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load Google Drive connections.");
-      return connections;
-    }
+    const list = await loadConnections();
+    if (!list) return connections;
+    setConnections(list);
+    return list;
   }
 
   useEffect(() => {
-    refreshConnections();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let cancelled = false;
+    void loadConnections().then((list) => {
+      if (!cancelled && list) setConnections(list);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

@@ -29,7 +29,7 @@ from src.db.runtime import require_sessionmaker
 from src.db.session import get_session
 from src.db.types import ensure_utc, truncate_to_millis
 from src.engine.graph_builder import (
-    collect_join_problems,
+    collect_barrier_refusals,
     collect_missing_branches,
     collect_workflow_violations,
 )
@@ -285,7 +285,7 @@ async def builder_message(  # pyright: ignore[reportUnusedFunction]
     validation_errors = [
         *collect_workflow_violations(updated),
         *collect_missing_branches(updated),
-        *collect_join_problems(updated),
+        *collect_barrier_refusals(updated),
     ]
     return BuilderMessageResponse(
         sessionId=sid,

@@ -896,6 +896,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Nav */
+        get: operations["get_nav_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/page/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Page */
+        get: operations["get_page_documents_page__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/search-index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Search Index */
+        get: operations["get_search_index_documents_search_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/assets/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset */
+        get: operations["get_asset_documents_assets__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Steps */
+        get: operations["get_steps_documents_steps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/steps/{node_type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Step Reference */
+        get: operations["get_step_reference_documents_steps__node_type__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workflow Docs */
+        get: operations["list_workflow_docs_documents_workflows_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/workflows/{workflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflow Doc */
+        get: operations["get_workflow_doc_documents_workflows__workflow_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/claim-and-run": {
         parameters: {
             query?: never;
@@ -1925,6 +2061,98 @@ export interface components {
             /** Description */
             description?: string | null;
         };
+        /** DocEdge */
+        DocEdge: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Branch */
+            branch?: string | null;
+        };
+        /** DocInput */
+        DocInput: {
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Required */
+            required: boolean;
+            /** Description */
+            description: string;
+            /** Defaultvalue */
+            defaultValue?: string | null;
+        };
+        /** DocNode */
+        DocNode: {
+            /** Id */
+            id: string;
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /** Position */
+            position: {
+                [key: string]: number;
+            };
+            /** Waits */
+            waits: boolean;
+            /** Branch */
+            branch: boolean;
+            /** Loop */
+            loop: boolean;
+        };
+        /** DocStep */
+        DocStep: {
+            /** Id */
+            id: string;
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /** Settings */
+            settings: [
+                string,
+                string
+            ][];
+            /** Next */
+            next: components["schemas"]["DocEdge"][];
+        };
+        /** DocWarning */
+        DocWarning: {
+            /** Code */
+            code: string;
+            /** Nodeid */
+            nodeId: string;
+            /** Branch */
+            branch?: string | null;
+            /** Message */
+            message: string;
+        };
+        /** DocumentPageResponse */
+        DocumentPageResponse: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Sectionid */
+            sectionId: string;
+            /** Sectiontitle */
+            sectionTitle: string;
+            /** Markdown */
+            markdown: string;
+            /** Headings */
+            headings: components["schemas"]["HeadingOut"][];
+            prev?: components["schemas"]["PageLink"] | null;
+            next?: components["schemas"]["PageLink"] | null;
+            /** Updated */
+            updated?: string | null;
+        };
+        /** DocumentsNav */
+        DocumentsNav: {
+            /** Sections */
+            sections: components["schemas"]["NavSection"][];
+        };
         /** DownloadPdfNode */
         DownloadPdfNode: {
             /** Id */
@@ -2510,6 +2738,15 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HeadingOut */
+        HeadingOut: {
+            /** Level */
+            level: number;
+            /** Text */
+            text: string;
+            /** Id */
+            id: string;
+        };
         /** Headline */
         Headline: {
             /** Runs */
@@ -3012,6 +3249,24 @@ export interface components {
             /** Passwordchangetoken */
             passwordChangeToken: string;
         };
+        /** NavPage */
+        NavPage: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Updated */
+            updated?: string | null;
+        };
+        /** NavSection */
+        NavSection: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Pages */
+            pages: components["schemas"]["NavPage"][];
+        };
         /** NoteNode */
         NoteNode: {
             /** Id */
@@ -3078,6 +3333,13 @@ export interface components {
             userId?: string | null;
             /** Email */
             email?: string | null;
+        };
+        /** PageLink */
+        PageLink: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
         };
         /** PickerTokenResponse */
         PickerTokenResponse: {
@@ -3177,6 +3439,19 @@ export interface components {
             timeoutSeconds: number;
             /** Idempotencykey */
             idempotencyKey?: string | null;
+        };
+        /** SearchEntry */
+        SearchEntry: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Section */
+            section: string;
+            /** Headings */
+            headings: string[];
+            /** Text */
+            text: string;
         };
         /** SetStateNode */
         SetStateNode: {
@@ -3290,6 +3565,38 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** StepField */
+        StepField: {
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Required */
+            required: boolean;
+            /** Default */
+            default: string | null;
+            /** Description */
+            description: string | null;
+            /** Secret */
+            secret: boolean;
+        };
+        /** StepReference */
+        StepReference: {
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /** Category */
+            category: string;
+            /** Purpose */
+            purpose: string;
+            /** Credentials */
+            credentials: string[];
+            /** Fields */
+            fields: components["schemas"]["StepField"][];
+            /** Notes */
+            notes: string[];
+        };
         /** StepSpeed */
         StepSpeed: {
             workflow: components["schemas"]["WorkflowRef"];
@@ -3303,6 +3610,17 @@ export interface components {
             medianMs: number;
             /** Maxms */
             maxMs: number;
+        };
+        /** StepSummary */
+        StepSummary: {
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /** Category */
+            category: string;
+            /** Purpose */
+            purpose: string;
         };
         /** TestConnectionResponse */
         TestConnectionResponse: {
@@ -3681,6 +3999,55 @@ export interface components {
             /** Externalslug */
             externalSlug?: string | null;
         };
+        /** WorkflowDoc */
+        WorkflowDoc: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+            /** Ownerid */
+            ownerId?: string | null;
+            /** Status */
+            status: string;
+            /** Ispublic */
+            isPublic: boolean;
+            /** Updatedat */
+            updatedAt?: string | null;
+            /** Nodes */
+            nodes: components["schemas"]["DocNode"][];
+            /** Edges */
+            edges: components["schemas"]["DocEdge"][];
+            /** Inputs */
+            inputs: components["schemas"]["DocInput"][];
+            /** Steps */
+            steps: components["schemas"]["DocStep"][];
+            /** Warnings */
+            warnings: components["schemas"]["DocWarning"][];
+            /** Outputs */
+            outputs: string[];
+        };
+        /** WorkflowDocItem */
+        WorkflowDocItem: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+            /** Status */
+            status: string;
+            /** Updatedat */
+            updatedAt?: string | null;
+        };
+        /** WorkflowDocList */
+        WorkflowDocList: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["WorkflowDocItem"][];
+        };
         /** WorkflowEdge */
         WorkflowEdge: {
             /** Id */
@@ -3842,7 +4209,7 @@ export interface components {
              * @default missing_branch
              * @enum {string}
              */
-            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes" | "join_collision";
+            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes" | "loop_repeats";
             /** Nodeid */
             nodeId: string;
             /** Branch */
@@ -5634,6 +6001,222 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InsightsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_nav_documents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentsNav"];
+                };
+            };
+        };
+    };
+    get_page_documents_page__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_search_index_documents_search_index_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchEntry"][];
+                };
+            };
+        };
+    };
+    get_asset_documents_assets__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_steps_documents_steps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepSummary"][];
+                };
+            };
+        };
+    };
+    get_step_reference_documents_steps__node_type__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_type: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepReference"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workflow_docs_documents_workflows_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDocList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_doc_documents_workflows__workflow_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDoc"];
                 };
             };
             /** @description Validation Error */

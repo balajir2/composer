@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +23,7 @@ from src.api.auth_common import router as auth_common_router
 from src.api.auth_standalone import router as auth_standalone_router
 from src.api.builder import router as builder_router
 from src.api.cloud_storage_oauth import router as cloud_storage_oauth_router
+from src.api.documents import router as documents_router
 from src.api.events_ws import router as events_ws_router
 from src.api.execution_observability import router as execution_observability_router
 from src.api.executions import router as executions_router
@@ -43,6 +44,7 @@ from src.checkpoints.saver import checkpointer_lifespan
 from src.config import get_settings
 from src.config_validation import validate_execution_timing, validate_production_config
 from src.db.lifespan import sqlalchemy_lifespan
+from src.documents.content import get_store
 from src.engine.events_pg import PostgresEventStore
 from src.engine.notifications import notifications_lifespan
 from src.execution.cloud_tasks import close_cloud_tasks_client
@@ -52,7 +54,6 @@ from src.security.proxy_headers import TrustedProxyHeadersMiddleware
 from src.security.rate_limit_pg import PostgresRateLimiter
 from src.telemetry.context import CorrelationMiddleware
 from src.telemetry.logging import configure_logging
-from src.telemetry.runtime import TelemetryRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,8 @@ async def _service_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Fail fast rather than silently serving broken behavior (P0-4) — see
     # src/config_validation.py for what this catches and why.
     validate_production_config(settings)
+    # Build the documentation store now so an invalid manifest fails startup, not a request.
+    get_store()
 
     async with AsyncExitStack() as stack:
         await _start_database_services(app, stack, settings.startup_timeout_seconds)
@@ -141,16 +144,8 @@ async def _service_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    settings = get_settings()
-    runtime = app.state.telemetry_runtime
-    try:
-        with suppress(Exception):
-            runtime.start("composer", __version__, settings.environment)
-        async with _service_lifespan(app):
-            yield
-    finally:
-        with suppress(Exception):
-            runtime.shutdown()
+    async with _service_lifespan(app):
+        yield
 
 
 class CorrelatedFastAPI(FastAPI):
@@ -158,7 +153,7 @@ class CorrelatedFastAPI(FastAPI):
 
     def build_middleware_stack(self) -> ASGIApp:
         app = super().build_middleware_stack()
-        app = CorrelationMiddleware(app, runtime=self.state.telemetry_runtime)
+        app = CorrelationMiddleware(app)
         return TrustedProxyHeadersMiddleware(app, trusted_hops=self.state.telemetry_trusted_hops)
 
 
@@ -200,8 +195,6 @@ def create_app() -> FastAPI:
         headers = {"x-request-id": request_id} if request_id else None
         return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
 
-    runtime = TelemetryRuntime(settings)
-    app.state.telemetry_runtime = runtime
     app.state.telemetry_trusted_hops = settings.trusted_proxy_hops
     app.state.runtime_initialized = False
     app.state.draining = False
@@ -251,6 +244,7 @@ def create_app() -> FastAPI:
     app.include_router(execution_observability_router)
     app.include_router(expressions_router)
     app.include_router(insights_router)
+    app.include_router(documents_router)
     app.include_router(events_ws_router)
     app.include_router(internal_router)
     app.include_router(mcp_servers_router)

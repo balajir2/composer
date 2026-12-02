@@ -107,3 +107,6 @@ task-4.3-report.md
 
 # Superpowers brainstorming visual-companion scratch (mockups, session state).
 .superpowers/
+
+# Page dates recorded at image build time (see deploy-gcp.yml)
+docs/.dates.json

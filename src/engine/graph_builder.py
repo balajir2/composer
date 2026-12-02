@@ -7,7 +7,7 @@ Reference: OAB lib/workflow/langgraph.ts:169-427.
 
 import hashlib
 from collections import OrderedDict, deque
-from collections.abc import Callable, Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, cast
@@ -232,49 +232,6 @@ def _mutually_exclusive(
     return False
 
 
-def _fan_out_ancestors_of(
-    target_id: str,
-    nodes: dict[str, WorkflowNode],
-    edges: list[WorkflowEdge],
-    cleared: frozenset[str] = frozenset(),
-) -> bool:
-    """True if any ancestor of `target_id` (walking executable edges backwards)
-    is a fan-out node: not a conditional router, with two or more distinct
-    executable successors. `build_graph` compiles those into parallel
-    `add_edge`s, so tokens from different successors can reach one node in
-    the same run -- which branch markers alone cannot see. Visual-only nodes
-    and edges do not count. A `join` (one successor) is not itself a fan-out,
-    but the fan-out feeding it still is an ancestor -- unless a barrier Join
-    has `cleared` it: every parallel path of a cleared fan-out is merged
-    back into one before this point (see `analyze_joins`).
-    """
-    successors: dict[str, set[str]] = {}
-    predecessors: dict[str, set[str]] = {}
-    for edge in edges:
-        if nodes[edge.source].type in _VISUAL_ONLY_TYPES:
-            continue
-        if nodes[edge.target].type in _VISUAL_ONLY_TYPES:
-            continue
-        successors.setdefault(edge.source, set()).add(edge.target)
-        predecessors.setdefault(edge.target, set()).add(edge.source)
-
-    seen: set[str] = set()
-    stack = list(predecessors.get(target_id, ()))
-    while stack:
-        current = stack.pop()
-        if current in seen:
-            continue
-        seen.add(current)
-        if (
-            current not in cleared
-            and nodes[current].type not in CONDITIONAL_SOURCE_TYPES
-            and len(successors.get(current, ())) >= 2
-        ):
-            return True
-        stack.extend(predecessors.get(current, ()))
-    return False
-
-
 def dedupe_edges(edges: list[WorkflowEdge]) -> list[WorkflowEdge]:
     """Keep the first edge per (source, target, branch); drop later copies.
 
@@ -293,67 +250,215 @@ def dedupe_edges(edges: list[WorkflowEdge]) -> list[WorkflowEdge]:
     return kept
 
 
-# --- Join analysis: merge Joins vs barrier Joins ---------------------------
+# --- Barrier analysis: which steps wait for parallel paths (ADR-0040) -------
 #
 # LangGraph fires a node in every superstep in which any plain-edge
-# predecessor finishes, so a Join fed by parallel paths of different lengths
-# would run (and everything after it) once per arrival. `plan_join` decides,
-# per Join, whether its inputs are alternatives (a "merge": plain edges are
-# right) or parallel paths (a "barrier": `add_edge([lanes...], join)` waits
-# for all of them). `collect_workflow_violations` (End rule) and `build_graph`
-# (wiring) both read the same `JoinAnalysis`, so they cannot drift apart.
+# predecessor finishes, so a step fed by parallel paths of different lengths
+# would run (and everything after it) once per arrival. The product rule is
+# that a step reached by two or more parallel paths waits until every one of
+# them has arrived and then runs once, whatever its type (End included).
+#
+# `analyze_barriers` plans every executable step with two or more incoming
+# edges. Its inputs are split by how they relate pairwise:
+#
+#   * two inputs CO-FIRE when one run can put a token on both: some fan-out
+#     (a non-conditional step with two or more successors) sends tokens down
+#     different paths and those tokens reach the two edges without having
+#     been merged into one first;
+#   * otherwise they are alternatives (if/else branches meeting, a loop
+#     re-entering), which keep plain edges and fire once per arrival.
+#
+# The result is a tree of `Arrival` (one incoming edge), `AnyOf`
+# (alternatives: fire per arrival) and `AllOf` (parallel paths: one LangGraph
+# barrier that waits for one arrival per part). `collect_workflow_violations`
+# (End rule), the run gate and `build_graph` (wiring) all read the same
+# analysis, so they cannot drift apart.
 
 JOIN_RELAY_PREFIX = "__join_lane__"
 
-JoinProblemCode = Literal["join_mixed_inputs", "join_lane_escapes", "join_collision"]
+BarrierProblemCode = Literal["join_mixed_inputs", "join_lane_escapes", "loop_repeats"]
 
 
 # (source, target, branch): what identifies an edge once duplicates are dropped.
 _EdgeKey = tuple[str, str, str | None]
 
+# A set of a fan-out's successors: the parallel paths a token stands for. A
+# token leaving the fan-out towards successor `s` stands for `{s}`; a token
+# leaving a step that waited for several of the fan-out's paths stands for
+# all of them.
+_Group = frozenset[str]
 
-class JoinProblem(NamedTuple):
-    """A Join that cannot wait correctly for its parallel paths."""
 
-    node_id: str  # the Join, or (join_collision) the step two paths collide on
-    code: JoinProblemCode
+def _key(edge: WorkflowEdge) -> _EdgeKey:
+    return (edge.source, edge.target, edge.branch)
+
+
+class BarrierProblem(NamedTuple):
+    """A step whose waiting is impossible (blocking) or may leave it unrun (a warning)."""
+
+    node_id: str
+    code: BarrierProblemCode
     message: str
+    # True: run, publish, promote, invoke and resume refuse the canvas.
+    # False: shown as a warning on save only.
+    blocking: bool
 
 
 @dataclass(frozen=True)
-class JoinPlan:
-    """How one Join is wired.
+class Arrival:
+    """One incoming edge."""
 
-    `lanes` is empty for a merge Join. For a barrier Join each lane is a set
-    of incoming edges of which at most one carries a token per run; the
-    barrier waits for one arrival per lane. `separating_fan_outs` are the
-    fan-outs whose parallel paths the Join waits for. `violations` holds at
-    most one problem; a Join with a violation cannot be compiled.
+    edge: WorkflowEdge
+
+
+@dataclass(frozen=True)
+class AnyOf:
+    """Alternatives: at most one part carries a token at a time; fire per arrival."""
+
+    parts: "tuple[Wait, ...]"
+
+
+@dataclass(frozen=True)
+class AllOf:
+    """Parallel paths: wait for one arrival from every part, then fire once."""
+
+    parts: "tuple[Wait, ...]"
+
+
+Wait = Arrival | AnyOf | AllOf
+
+
+def _wait_edges(wait: Wait) -> list[WorkflowEdge]:
+    if isinstance(wait, Arrival):
+        return [wait.edge]
+    return [edge for part in wait.parts for edge in _wait_edges(part)]
+
+
+def _has_all_of(wait: Wait) -> bool:
+    if isinstance(wait, Arrival):
+        return False
+    return isinstance(wait, AllOf) or any(_has_all_of(p) for p in wait.parts)
+
+
+@dataclass(frozen=True)
+class StepPlan:
+    """How one step with two or more incoming edges is wired.
+
+    `wait` is None only when the inputs cannot be expressed (a blocking
+    `join_mixed_inputs` problem). `separating_fan_outs` are the fan-outs whose
+    parallel paths the step waits for. `unordered_pairs` are pairs of inputs
+    that neither co-fire nor exclude each other by branch: both can arrive,
+    one after the other (a loop re-entering), so the step fires for each.
     """
 
-    join_id: str
-    kind: Literal["merge", "barrier"]
-    lanes: tuple[tuple[WorkflowEdge, ...], ...] = ()
+    node_id: str
+    wait: Wait | None
     separating_fan_outs: frozenset[str] = frozenset()
-    violations: tuple[JoinProblem, ...] = ()
+    unordered_pairs: tuple[tuple[_EdgeKey, _EdgeKey], ...] = ()
+    problems: tuple[BarrierProblem, ...] = ()
+
+    @property
+    def waits(self) -> bool:
+        """True when the step (or an internal wait in front of it) waits for parallel paths."""
+        return self.wait is not None and _has_all_of(self.wait)
 
 
 @dataclass(frozen=True)
-class JoinAnalysis:
-    plans: dict[str, JoinPlan] = field(default_factory=lambda: {})
-    # Fan-outs whose every path is merged by a valid barrier Join: an End
-    # reached through such a Join no longer counts as reachable by parallel paths.
-    cleared: frozenset[str] = frozenset()
+class BarrierAnalysis:
+    plans: dict[str, StepPlan] = field(default_factory=lambda: {})
+    # Advisory `loop_repeats` warnings (steps a loop reaches once per iteration).
+    loop_warnings: tuple[BarrierProblem, ...] = ()
 
     @property
-    def problems(self) -> list[JoinProblem]:
-        return [v for plan in self.plans.values() for v in plan.violations]
+    def problems(self) -> list[BarrierProblem]:
+        return [*(p for plan in self.plans.values() for p in plan.problems), *self.loop_warnings]
+
+    @property
+    def refusals(self) -> list[BarrierProblem]:
+        return [p for p in self.problems if p.blocking]
+
+    @property
+    def waiting_steps(self) -> list[str]:
+        return [node_id for node_id, plan in self.plans.items() if plan.waits]
 
 
 def _quoted_label(node: WorkflowNode) -> str:
     """`"Label"` or, when the label differs from the id, `"Label" (id)`."""
     label = getattr(node.data, "label", None) or node.id
     return f'"{label}"' if label == node.id else f'"{label}" ({node.id})'
+
+
+def _step_label(node: WorkflowNode) -> str:
+    return (
+        f"Join step {_quoted_label(node)}" if node.type == "join" else f"Step {_quoted_label(node)}"
+    )
+
+
+def decompose_arrivals(
+    edges: Sequence[WorkflowEdge], co_fire: Callable[[int, int], bool]
+) -> Wait | None:
+    """Nest `edges` into AnyOf / AllOf parts, or None if impossible.
+
+    `co_fire(i, j)` says whether edges i and j can both carry a token in one
+    run. A set of inputs whose co-fire graph is disconnected splits into
+    alternatives (`AnyOf` of the components: no input of one component
+    co-fires with one of another). A set whose complement ("never both
+    fire") is disconnected splits into parallel parts (`AllOf`: every input of
+    one part co-fires with every input of every other). Recursing on the
+    parts gives the nesting; it exists exactly when the co-fire graph is a
+    cograph, and the decomposition (its cotree) is unique, so the same canvas
+    always gets the same wiring.
+    """
+
+    def components(members: list[int], linked: Callable[[int, int], bool]) -> list[list[int]]:
+        seen: set[int] = set()
+        out: list[list[int]] = []
+        for first in members:
+            if first in seen:
+                continue
+            seen.add(first)
+            component = [first]
+            stack = [first]
+            while stack:
+                current = stack.pop()
+                for other in members:
+                    if other not in seen and linked(current, other):
+                        seen.add(other)
+                        component.append(other)
+                        stack.append(other)
+            out.append(sorted(component))
+        return out
+
+    def apart(a: int, b: int) -> bool:
+        return not co_fire(a, b)
+
+    def build(members: list[int]) -> Wait | None:
+        if len(members) == 1:
+            return Arrival(edges[members[0]])
+        for linked, kind in ((co_fire, AnyOf), (apart, AllOf)):
+            split = components(members, linked)
+            if len(split) > 1:
+                parts = [build(c) for c in split]
+                if any(p is None for p in parts):
+                    return None
+                return kind(tuple(cast("list[Wait]", parts)))
+        return None
+
+    return build(list(range(len(edges))))
+
+
+def _wait_groups(wait: Wait, groups: dict[_EdgeKey, frozenset[_Group]]) -> frozenset[_Group]:
+    """The groups a step's output stands for, given the groups on each input edge.
+
+    Alternatives pass each arriving token through; a wait for parallel paths
+    turns everything it waited for into one token, standing for the union.
+    """
+    if isinstance(wait, Arrival):
+        return groups.get(_key(wait.edge), frozenset())
+    if isinstance(wait, AnyOf):
+        return frozenset[_Group]().union(*(_wait_groups(p, groups) for p in wait.parts))
+    merged = frozenset[str]().union(*(g for p in wait.parts for g in _wait_groups(p, groups)))
+    return frozenset({merged}) if merged else frozenset()
 
 
 class _ExecutableGraph:
@@ -376,19 +481,86 @@ class _ExecutableGraph:
         for edge in self.edges:
             self.successors[edge.source].add(edge.target)
             self.incoming[edge.target].append(edge)
+        for node_id in self.incoming:
+            self.incoming[node_id].sort(key=_edge_sort_key)
         self.fan_outs = {
             node_id
             for node_id, targets in self.successors.items()
             if nodes[node_id].type not in CONDITIONAL_SOURCE_TYPES and len(targets) >= 2
         }
         self._markers = _branch_markers(nodes, self.edges)
-        self._forward_cache: dict[tuple[str, frozenset[str], bool], frozenset[str]] = {}
-        self._lanes_cache: dict[tuple[str, _EdgeKey], frozenset[str]] = {}
-        self._edge_lanes_cache: dict[_EdgeKey, dict[str, frozenset[str]]] = {}
-        self._markers_cache: dict[_EdgeKey, frozenset[tuple[str, str]]] = {}
+        self._forward_cache: dict[tuple[str, frozenset[str]], frozenset[str]] = {}
+        self._backward_cache: dict[str, frozenset[str]] = {}
+        self.order = self._planning_order()
+        self.rank = {node_id: i for i, node_id in enumerate(self.order)}
 
-    def is_join(self, node_id: str) -> bool:
-        return self.nodes[node_id].type == "join"
+    def _planning_order(self) -> list[str]:
+        """Topological order of the graph with loop re-entry edges removed.
+
+        Depth-first from Start (then from any node Start cannot reach, so a
+        half-built canvas still gets an order), successors by id; an edge to a
+        node still on the depth-first stack closes a loop and is ignored. The
+        reverse postorder of what remains is a topological order of an
+        acyclic graph, and is deterministic for a given canvas.
+        """
+        start_ids = sorted(n for n, node in self.nodes.items() if node.type == "start")
+        roots = start_ids + sorted(self.nodes)
+        state: dict[str, int] = {}  # 1 = on the stack, 2 = finished
+        postorder: list[str] = []
+        for root in roots:
+            if root in state:
+                continue
+            state[root] = 1
+            stack: list[tuple[str, list[str]]] = [
+                (root, sorted(self.successors[root], reverse=True))
+            ]
+            while stack:
+                node_id, pending = stack[-1]
+                if pending:
+                    nxt = pending.pop()
+                    if nxt not in state:
+                        state[nxt] = 1
+                        stack.append((nxt, sorted(self.successors[nxt], reverse=True)))
+                    continue
+                state[node_id] = 2
+                postorder.append(node_id)
+                stack.pop()
+        return postorder[::-1]
+
+    def is_reentry(self, edge: WorkflowEdge) -> bool:
+        """A loop re-entry (back) edge: it leads to a step no later in the planning order."""
+        return self.rank[edge.target] <= self.rank[edge.source]
+
+    def cycle_of(self, node_id: str) -> set[str]:
+        """The steps on a loop with `node_id` (empty if it is on none)."""
+        loop = self.forward(node_id, frozenset())
+        if node_id not in loop:
+            return set()
+        return {n for n in loop if node_id in self.forward(n, frozenset())} | {node_id}
+
+    def per_iteration_sources(self) -> dict[str, tuple[str, str]]:
+        """Steps reached once per loop iteration from outside the loop.
+
+        Maps each such step to (the fan-out sending the path, the step that
+        names the loop: its first `while`, else the fan-out). A fan-out inside a
+        loop (a step on a cycle with two or more successors) that also sends a
+        path out of the loop sends a token down that path on every iteration.
+        A `while` exit is a branch, not a fan-out, so a normal loop exit is not
+        included.
+        """
+        out: dict[str, tuple[str, str]] = {}
+        for fan_out in sorted(self.fan_outs, key=self.rank.__getitem__):
+            cycle = self.cycle_of(fan_out)
+            if not cycle:
+                continue
+            whiles = sorted(
+                (n for n in cycle if self.nodes[n].type == "while"), key=self.rank.__getitem__
+            )
+            loop = whiles[0] if whiles else fan_out
+            for successor in sorted(self.successors[fan_out] - cycle):
+                for node_id in {successor} | self.forward(successor, frozenset()):
+                    out.setdefault(node_id, (fan_out, loop))
+        return out
 
     def is_sink(self, node_id: str) -> bool:
         return self.nodes[node_id].type == "end" or not self.successors[node_id]
@@ -396,20 +568,15 @@ class _ExecutableGraph:
     def edge_markers(self, edge: WorkflowEdge) -> frozenset[tuple[str, str]]:
         """Branch markers of one edge: how its source was reached, plus the
         branch it leaves a conditional source by."""
-        key = (edge.source, edge.target, edge.branch)
-        cached = self._markers_cache.get(key)
-        if cached is None:
-            marks = set(self._markers[edge.source])
-            if self.nodes[edge.source].type in CONDITIONAL_SOURCE_TYPES and edge.branch is not None:
-                marks.add((edge.source, edge.branch))
-            cached = self._markers_cache[key] = frozenset(marks)
-        return cached
+        marks = set(self._markers[edge.source])
+        if self.nodes[edge.source].type in CONDITIONAL_SOURCE_TYPES and edge.branch is not None:
+            marks.add((edge.source, edge.branch))
+        return frozenset(marks)
 
-    def forward(self, start: str, avoid: frozenset[str], *, through_joins: bool) -> frozenset[str]:
-        """Nodes reachable from `start` without entering `avoid`. Without
-        `through_joins` a Join can be reached but not walked through: a Join's
-        own output is a new token, not the lane's."""
-        key = (start, avoid, through_joins)
+    def forward(self, start: str, avoid: frozenset[str]) -> frozenset[str]:
+        """Nodes reachable from `start` (excluding `start` unless a loop returns to it)
+        without entering `avoid`."""
+        key = (start, avoid)
         cached = self._forward_cache.get(key)
         if cached is not None:
             return cached
@@ -420,193 +587,211 @@ class _ExecutableGraph:
             if current in seen:
                 continue
             seen.add(current)
-            if not through_joins and self.is_join(current):
-                continue
             stack.extend(t for t in self.successors[current] if t not in avoid)
         result = frozenset(seen)
         self._forward_cache[key] = result
         return result
 
-    def lanes_from(self, fan_out: str, edge: WorkflowEdge) -> frozenset[str]:
-        """The successors of `fan_out` whose token can arrive over `edge`.
-        Memoised: `co_fire` asks about every pair of a Join's incoming edges."""
-        key = (fan_out, (edge.source, edge.target, edge.branch))
-        cached = self._lanes_cache.get(key)
+    def backward(self, target: str) -> frozenset[str]:
+        """Steps from which `target` can be reached (excluding `target` unless on a loop)."""
+        cached = self._backward_cache.get(target)
         if cached is None:
-            cached = self._lanes_cache[key] = self._compute_lanes_from(fan_out, edge)
+            seen: set[str] = set()
+            stack = [e.source for e in self.incoming[target]]
+            while stack:
+                current = stack.pop()
+                if current not in seen:
+                    seen.add(current)
+                    stack.extend(e.source for e in self.incoming[current])
+            cached = self._backward_cache[target] = frozenset(seen)
         return cached
 
-    def _compute_lanes_from(self, fan_out: str, edge: WorkflowEdge) -> frozenset[str]:
-        lanes: set[str] = set()
-        avoid = frozenset({edge.target, fan_out})
-        for successor in self.successors[fan_out]:
-            if (edge.source == fan_out and successor == edge.target) or (
-                successor not in avoid
-                and (
-                    successor == edge.source
-                    or edge.source in self.forward(successor, avoid, through_joins=False)
-                )
-            ):
-                lanes.add(successor)
-        return frozenset(lanes)
+    def edge_groups(
+        self, fan_out: str, target: str, plans: dict[str, StepPlan]
+    ) -> dict[_EdgeKey, frozenset[_Group]]:
+        """Which of `fan_out`'s parallel paths a token on each incoming edge of `target`
+        can stand for (empty: no token from this fan-out reaches the edge).
 
-    def co_fire(self, first: WorkflowEdge, second: WorkflowEdge) -> set[str]:
-        """Fan-outs that can put a token on both edges in one run (empty =
-        the edges can never both carry a token)."""
-        if _mutually_exclusive(self.edge_markers(first), self.edge_markers(second)):
-            return set()
-        lanes_a = self.edge_lanes(first)
-        lanes_b = self.edge_lanes(second)
-        # Two tokens from one fan-out need two different lanes: both edges
-        # reachable from it, and not both only through the same single lane.
-        return {
-            fan_out
-            for fan_out in lanes_a.keys() & lanes_b.keys()
-            if not (len(lanes_a[fan_out]) == 1 and lanes_a[fan_out] == lanes_b[fan_out])
-        }
+        Tokens are followed from the fan-out without passing through `target`
+        (a token that has been through it is the step's own output, not an
+        input) or back into the fan-out (that is its next run). A step already
+        planned to wait (`plans`) merges what it waited for into one token;
+        any other step passes tokens through. Tokens are NOT carried over a
+        loop re-entry edge: going round the loop starts the next iteration,
+        which is not a parallel path of the iteration that sent it. A step fed
+        from inside a loop body and from after the loop's exit therefore takes
+        those inputs as alternatives (it runs once per arrival) and never
+        waits for a body that may run zero times. With re-entry edges cut, the
+        propagation only follows edges forward in `self.order`, so every step
+        it passes through is planned already.
 
-    def edge_lanes(self, edge: WorkflowEdge) -> dict[str, frozenset[str]]:
-        """`lanes_from` for every fan-out that reaches `edge` (non-empty only)."""
-        key = (edge.source, edge.target, edge.branch)
-        cached = self._edge_lanes_cache.get(key)
-        if cached is None:
-            cached = {}
-            for fan_out in self.fan_outs:
-                lanes = self.lanes_from(fan_out, edge)
-                if lanes:
-                    cached[fan_out] = lanes
-            self._edge_lanes_cache[key] = cached
-        return cached
-
-
-def plan_join(graph: _ExecutableGraph, join_id: str) -> JoinPlan:
-    """Decide how `join_id` is wired and whether it can wait correctly.
-
-    Merge: fewer than two incoming edges, or no pair of them can both carry a
-    token in one run (if/else branches meeting, a loop re-entering): plain
-    edges are right. Barrier: some pair co-fires, so the Join must wait for
-    one arrival per lane -- lanes being the classes of "never both fire".
-    """
-    incoming = graph.incoming[join_id]
-    if len(incoming) < 2:
-        return JoinPlan(join_id, "merge")
-    co_fire: dict[tuple[int, int], set[str]] = {}
-    for a in range(len(incoming)):
-        for b in range(a + 1, len(incoming)):
-            hits = graph.co_fire(incoming[a], incoming[b])
-            if hits:
-                co_fire[(a, b)] = hits
-    if not co_fire:
-        return JoinPlan(join_id, "merge")
-    separating = frozenset(f for hits in co_fire.values() for f in hits)
-    join_label = _quoted_label(graph.nodes[join_id])
-
-    def label(node_id: str) -> str:
-        return _quoted_label(graph.nodes[node_id])
-
-    def refuse(problem: JoinProblem) -> JoinPlan:
-        return JoinPlan(join_id, "barrier", (), separating, (problem,))
-
-    # Lanes: union-find over the pairs that never both fire.
-    parent = list(range(len(incoming)))
-
-    def find(x: int) -> int:
-        while parent[x] != x:
-            x = parent[x]
-        return x
-
-    for a in range(len(incoming)):
-        for b in range(a + 1, len(incoming)):
-            if (a, b) not in co_fire:
-                parent[find(a)] = find(b)
-    classes: dict[int, list[int]] = {}
-    for index in range(len(incoming)):
-        classes.setdefault(find(index), []).append(index)
-
-    # "Never both fire" must be an equivalence: no lane may contain a co-firing pair.
-    for members in classes.values():
-        for x in members:
-            for y in members:
-                if x < y and (x, y) in co_fire:
-                    others = [
-                        incoming[i].source
-                        for i in members
-                        if i != x and (min(i, x), max(i, x)) not in co_fire
-                    ]
-                    instead = label(others[0]) if others else "another incoming step"
-                    return refuse(
-                        JoinProblem(
-                            join_id,
-                            "join_mixed_inputs",
-                            f"Join step {join_label} mixes parallel paths with an alternative "
-                            f"path: the steps {label(incoming[x].source)} and "
-                            f"{label(incoming[y].source)} run in parallel, but {instead} runs "
-                            f"instead of one of them. Merge the parallel paths with their own "
-                            f"Join first, then connect that Join and the alternative path to "
-                            f"this one.",
-                        )
-                    )
-    lanes = tuple(tuple(incoming[i] for i in members) for members in classes.values())
-
-    # The region between each separating fan-out and the Join is what a
-    # parallel path passes through. A path that can finish before the Join
-    # leaves the barrier waiting forever; two paths meeting at a plain step
-    # run it twice.
-    for fan_out in sorted(separating):
+        One pass in planning order is therefore the whole computation: each
+        step's inputs come only from steps earlier in that order, already
+        settled, so it terminates and is exact. Only steps that can still
+        reach `target` matter, so the walk is limited to them.
+        """
+        avoid = frozenset({target, fan_out})
+        upstream = self.backward(target)
+        # `target` itself is left out, so nothing flows through it; a step reached only
+        # through it gets no input here (its edges from `target` carry nothing).
         region = sorted(
-            n
-            for n in graph.forward(fan_out, frozenset({join_id}), through_joins=True)
-            if n not in (fan_out, join_id)
-            and join_id in graph.forward(n, frozenset(), through_joins=True)
+            (self.forward(fan_out, frozenset({fan_out})) & upstream) - avoid,
+            key=self.rank.__getitem__,
         )
+        out: dict[str, frozenset[_Group]] = {}
+
+        def on_edge(edge: WorkflowEdge) -> frozenset[_Group]:
+            if self.is_reentry(edge):
+                return frozenset()  # the next iteration, not a parallel path of this one
+            if edge.source == fan_out:
+                return frozenset({frozenset({edge.target})})
+            return out.get(edge.source, frozenset())
+
         for node_id in region:
-            reachable = {node_id} | graph.forward(node_id, frozenset({join_id}), through_joins=True)
-            sinks = sorted(t for t in reachable if graph.is_sink(t))
-            if sinks:
-                return refuse(
-                    JoinProblem(
-                        join_id,
-                        "join_lane_escapes",
-                        f"Join step {join_label} waits for every parallel path, but the path "
-                        f"through {label(node_id)} can finish at {label(sinks[0])} without "
-                        f"reaching it, so the Join would wait forever. Connect that path to the "
-                        f"Join, or end it after the Join.",
-                    )
-                )
-            if graph.is_join(node_id):
+            arriving = {_key(e): on_edge(e) for e in self.incoming[node_id]}
+            plan = plans.get(node_id)
+            if plan is not None and plan.wait is not None:
+                out[node_id] = _wait_groups(plan.wait, arriving)
+            else:
+                out[node_id] = frozenset[_Group]().union(*arriving.values())
+        return {_key(e): on_edge(e) for e in self.incoming[target]}
+
+
+def _disjoint_pair(first: frozenset[_Group], second: frozenset[_Group]) -> bool:
+    """Two tokens standing for different parallel paths: they can both be alive."""
+    return any(a.isdisjoint(b) for a in first for b in second)
+
+
+def plan_step(graph: _ExecutableGraph, node_id: str, plans: dict[str, StepPlan]) -> StepPlan:
+    """Decide how `node_id` (two or more incoming edges) is wired.
+
+    `plans` holds the steps planned so far (earlier in `graph.order`).
+    """
+    incoming = graph.incoming[node_id]
+    markers = [graph.edge_markers(e) for e in incoming]
+    reaching = [f for f in sorted(graph.fan_outs) if node_id in graph.forward(f, frozenset({f}))]
+    groups = {f: graph.edge_groups(f, node_id, plans) for f in reaching}
+    pair_fan_outs: dict[tuple[int, int], set[str]] = {}
+    unordered: list[tuple[_EdgeKey, _EdgeKey]] = []
+    for a in range(len(incoming)):
+        for b in range(a + 1, len(incoming)):
+            if _mutually_exclusive(markers[a], markers[b]):
                 continue
-            arriving = graph.incoming[node_id]
-            for a in range(len(arriving)):
-                for b in range(a + 1, len(arriving)):
-                    if graph.co_fire(arriving[a], arriving[b]):
-                        return refuse(
-                            JoinProblem(
-                                node_id,
-                                "join_collision",
-                                f"Step {label(node_id)} is reached by more than one parallel "
-                                f"path before Join step {join_label}, so it would run more than "
-                                f"once. Connect those paths to a Join first.",
-                            )
-                        )
-    return JoinPlan(join_id, "barrier", lanes, separating)
+            ka, kb = _key(incoming[a]), _key(incoming[b])
+            hits = {f for f in reaching if _disjoint_pair(groups[f][ka], groups[f][kb])}
+            if hits:
+                pair_fan_outs[(a, b)] = hits
+            else:
+                unordered.append((ka, kb))
+    separating = frozenset(f for hits in pair_fan_outs.values() for f in hits)
+    node = graph.nodes[node_id]
+
+    def label(step: str) -> str:
+        return _quoted_label(graph.nodes[step])
+
+    wait = decompose_arrivals(incoming, lambda a, b: (min(a, b), max(a, b)) in pair_fan_outs)
+    if wait is None:
+        (x, y) = min(pair_fan_outs)
+        others = [
+            incoming[i].source
+            for i in range(len(incoming))
+            if i not in (x, y) and (min(i, x), max(i, x)) not in pair_fan_outs
+        ]
+        instead = label(others[0]) if others else "another incoming step"
+        problem = BarrierProblem(
+            node_id,
+            "join_mixed_inputs",
+            f"{_step_label(node)} mixes parallel paths with alternative paths in a way it cannot "
+            f"wait for: the steps {label(incoming[x].source)} and {label(incoming[y].source)} run "
+            f"in parallel, but {instead} runs instead of one of them. Merge the parallel paths "
+            f"with their own Join first, then connect that Join and the alternative path to this "
+            f"step.",
+            True,
+        )
+        return StepPlan(node_id, None, separating, tuple(unordered), (problem,))
+    problems: tuple[BarrierProblem, ...] = ()
+    if separating:
+        escape = _find_escape(graph, node_id, separating)
+        if escape is not None:
+            through, sink = escape
+            step = _step_label(node)
+            problems = (
+                BarrierProblem(
+                    node_id,
+                    "join_lane_escapes",
+                    f"{step} waits for every parallel path, but the path through {label(through)} "
+                    f"can finish at {label(sink)} without reaching it; when that happens "
+                    f"{_quoted_label(node)} will not run."
+                    + (
+                        ""
+                        if graph.nodes[sink].type == "end"
+                        else f" {label(sink)} is not an End step, so the run then finishes "
+                        f"without an End and its output is the last step's result."
+                    ),
+                    False,
+                ),
+            )
+    return StepPlan(node_id, wait, separating, tuple(unordered), problems)
 
 
-def analyze_joins(nodes: dict[str, WorkflowNode], edges: list[WorkflowEdge]) -> JoinAnalysis:
-    """Plan every Join, and find the fan-outs they fully merge.
+def _find_escape(
+    graph: _ExecutableGraph, node_id: str, separating: frozenset[str]
+) -> tuple[str, str] | None:
+    """A step on a parallel path into `node_id` that can leave that path and finish at a sink
+    without reaching `node_id`, and the sink; None when every such path reaches it.
 
-    A fan-out is cleared by a Join when the Join is a valid barrier Join
-    separating it and no path from the fan-out can reach a sink without
-    entering the Join: every parallel path of that fan-out is folded back
-    into one token there.
+    The region of a separating fan-out is what lies between it and the step.
+    Only a conditional step (if/else, approval, decision, while) can take a
+    path out of the region: any other step sends a token to every successor,
+    so one still heads for the waiting step. The step named is the earliest
+    (in planning order) such branching step, so the message points at it.
+    """
+    avoid = frozenset({node_id})
+    for fan_out in sorted(separating, key=graph.rank.__getitem__):
+        region = {
+            n
+            for n in graph.forward(fan_out, avoid)
+            if n not in (node_id, fan_out) and node_id in graph.forward(n, frozenset())
+        }
+        for step in sorted(region, key=graph.rank.__getitem__):
+            if graph.nodes[step].type not in CONDITIONAL_SOURCE_TYPES:
+                continue
+            leaving = [
+                t
+                for t in graph.successors[step] - region
+                if t != node_id and node_id not in graph.forward(t, frozenset())
+            ]
+            for successor in sorted(leaving, key=graph.rank.__getitem__):
+                reachable = {successor} | graph.forward(successor, avoid)
+                sinks = sorted(
+                    (t for t in reachable if graph.is_sink(t)), key=graph.rank.__getitem__
+                )
+                if sinks:
+                    return (step, sinks[0])
+    return None
+
+
+def analyze_barriers(nodes: dict[str, WorkflowNode], edges: list[WorkflowEdge]) -> BarrierAnalysis:
+    """Plan every executable step with two or more incoming edges.
+
+    Planning order matters: whether a step waits depends on which parallel
+    paths its inputs stand for, and a step that waits merges the paths it
+    waited for into one token for everything after it. Steps are planned in
+    `_ExecutableGraph.order` (topological once loop re-entry edges are
+    removed), so every step upstream of a step is planned before it. Tokens
+    are never carried over a loop re-entry edge (that is the next iteration,
+    not a parallel path), so the token walk only moves forward in that order
+    and only ever meets planned steps: the plan is exact for the model, with
+    or without loops. Loop re-entry stays an alternative (a merge), and a step
+    fed from a loop body and from after the loop runs once per arrival
+    instead of waiting for a body that may not run.
 
     One request analyses the same canvas several times (the shape check, the
-    run-gate warnings, the compile), and the analysis is quadratic in a Join's
-    inputs, so results are kept in a small LRU keyed by everything the analysis
-    reads: node ids, types and labels, and the de-duplicated edges. The
-    returned object is shared and must be treated as read-only.
+    run-gate warnings, the compile), so results are kept in a small LRU keyed
+    by everything the analysis reads: node ids, types and labels, and the
+    de-duplicated edges. The returned object is shared and must be treated as
+    read-only.
     """
-    if not any(node.type == "join" for node in nodes.values()):
-        return JoinAnalysis()
     key = (
         tuple((n.id, n.type, getattr(n.data, "label", None)) for n in nodes.values()),
         tuple((e.source, e.target, e.branch) for e in dedupe_edges(edges)),
@@ -615,7 +800,7 @@ def analyze_joins(nodes: dict[str, WorkflowNode], edges: list[WorkflowEdge]) -> 
     if cached is not None:
         _ANALYSIS_CACHE.move_to_end(key)
         return cached
-    result = _analyze_joins_uncached(nodes, edges)
+    result = _analyze_barriers_uncached(nodes, edges)
     _ANALYSIS_CACHE[key] = result
     while len(_ANALYSIS_CACHE) > _ANALYSIS_CACHE_SIZE:
         _ANALYSIS_CACHE.popitem(last=False)
@@ -623,88 +808,90 @@ def analyze_joins(nodes: dict[str, WorkflowNode], edges: list[WorkflowEdge]) -> 
 
 
 _ANALYSIS_CACHE_SIZE = 32
-_ANALYSIS_CACHE: OrderedDict[Any, JoinAnalysis] = OrderedDict()
+_ANALYSIS_CACHE: OrderedDict[Any, BarrierAnalysis] = OrderedDict()
 
 
-def _analyze_joins_uncached(
+def _analyze_barriers_uncached(
     nodes: dict[str, WorkflowNode], edges: list[WorkflowEdge]
-) -> JoinAnalysis:
+) -> BarrierAnalysis:
     graph = _ExecutableGraph(nodes, edges)
-    plans = {
-        node_id: plan_join(graph, node_id) for node_id, node in nodes.items() if node.type == "join"
-    }
-    cleared: set[str] = set()
-    for plan in plans.values():
-        if plan.kind != "barrier" or plan.violations:
+    plans: dict[str, StepPlan] = {}
+    for node_id in graph.order:
+        if len(graph.incoming[node_id]) >= 2:
+            plans[node_id] = plan_step(graph, node_id, plans)
+    return BarrierAnalysis(plans, _loop_warnings(graph))
+
+
+def _loop_warnings(graph: _ExecutableGraph) -> tuple[BarrierProblem, ...]:
+    """Advisory warnings for steps a loop reaches once per iteration (ADR-0040).
+
+    Going round a loop is not a parallel path, so such a step does not wait:
+    it runs once per arrival. That is allowed but said on save for a step fed
+    both by that per-iteration path and by another input (for example from
+    after the loop), and for an End with a single input that finishes once
+    per iteration. An End with several such inputs is refused instead (the
+    End rule), and a step fed only from the loop is simply part of it.
+    """
+    out: list[BarrierProblem] = []
+    per_iteration = graph.per_iteration_sources()
+    for node_id in sorted(per_iteration, key=graph.rank.__getitem__):
+        fan_out, loop = per_iteration[node_id]
+        node = graph.nodes[node_id]
+        loop_label = _quoted_label(graph.nodes[loop])
+        incoming = graph.incoming[node_id]
+        if node.type == "end":
+            if len(incoming) != 1:
+                continue  # refused by the End rule
+            out.append(
+                BarrierProblem(
+                    node_id,
+                    "loop_repeats",
+                    f"End {_quoted_label(node)} finishes once per loop iteration of "
+                    f"{loop_label}: {_quoted_label(graph.nodes[fan_out])} inside the loop also "
+                    f"sends a path to it on every iteration, so the run's output for it is "
+                    f"the last iteration's.",
+                    False,
+                )
+            )
             continue
-        for fan_out in plan.separating_fan_outs:
-            reachable = graph.forward(fan_out, frozenset({plan.join_id}), through_joins=True)
-            if not any(graph.is_sink(t) for t in reachable):
-                cleared.add(fan_out)
-    return JoinAnalysis(plans, frozenset(cleared))
+        cycle = graph.cycle_of(fan_out)
+        others = [e for e in incoming if e.source not in per_iteration and e.source not in cycle]
+        if len(incoming) >= 2 and others:
+            out.append(
+                BarrierProblem(
+                    node_id,
+                    "loop_repeats",
+                    f"Step {_quoted_label(node)} runs once per loop iteration of {loop_label}, "
+                    f"plus once after the loop ends.",
+                    False,
+                )
+            )
+    return tuple(out)
 
 
-def _analyze_workflow_joins(workflow: Workflow) -> JoinAnalysis:
-    """`analyze_joins` for a workflow that may be half-built: duplicate node
+def _analyze_workflow(workflow: Workflow) -> BarrierAnalysis:
+    """`analyze_barriers` for a workflow that may be half-built: duplicate node
     ids keep the first, edges to unknown nodes are ignored."""
     nodes: dict[str, WorkflowNode] = {}
     for node in workflow.nodes:
         nodes.setdefault(node.id, node)
-    return analyze_joins(nodes, workflow.edges)
+    return analyze_barriers(nodes, workflow.edges)
 
 
-def find_join_problems(workflow: Workflow) -> list[JoinProblem]:
-    """Every Join that cannot wait correctly for its parallel paths.
+def find_barrier_problems(workflow: Workflow) -> list[BarrierProblem]:
+    """Every waiting step that cannot wait (blocking) or may never run (warning).
 
-    Like required branches, these are warnings on save (a half-built canvas
-    must save) and refusals at run, publish and resume
-    (`validate_workflow_runnable`); `build_graph` also refuses to compile them
-    rather than deadlock.
+    Like required branches, both are reported on save (a half-built canvas
+    must save). Only blocking ones are refused at run, publish, promote,
+    invoke and resume (`validate_workflow_runnable`); `build_graph` refuses to
+    compile them too.
     """
-    return _analyze_workflow_joins(workflow).problems
+    return _analyze_workflow(workflow).problems
 
 
-def collect_join_problems(workflow: Workflow) -> list[str]:
-    """One user-facing message per problem in `find_join_problems`."""
-    return [p.message for p in find_join_problems(workflow)]
-
-
-def _join_causes(
-    end_id: str,
-    nodes: dict[str, WorkflowNode],
-    edges: list[WorkflowEdge],
-    analysis: JoinAnalysis,
-) -> str:
-    """The messages of Joins with a problem that lie upstream of `end_id`, each
-    preceded by a space, or "" when there are none.
-
-    A Join with a problem clears no fan-out, so an End behind it can look
-    reachable by parallel paths. Naming the Join says what to fix; the End
-    message alone points at the wrong step.
-    """
-    broken = [plan for plan in analysis.plans.values() if plan.violations]
-    if not broken:
-        return ""
-    predecessors: dict[str, set[str]] = {}
-    for edge in edges:
-        if nodes[edge.source].type in _VISUAL_ONLY_TYPES:
-            continue
-        if nodes[edge.target].type in _VISUAL_ONLY_TYPES:
-            continue
-        predecessors.setdefault(edge.target, set()).add(edge.source)
-    upstream: set[str] = set()
-    stack = [end_id]
-    while stack:
-        for source in predecessors.get(stack.pop(), ()):
-            if source not in upstream:
-                upstream.add(source)
-                stack.append(source)
-    return "".join(
-        f" {problem.message}"
-        for plan in broken
-        if plan.join_id in upstream
-        for problem in plan.violations
-    )
+def collect_barrier_refusals(workflow: Workflow) -> list[str]:
+    """One user-facing message per blocking problem in `find_barrier_problems`."""
+    return [p.message for p in find_barrier_problems(workflow) if p.blocking]
 
 
 def collect_workflow_violations(workflow: Workflow) -> list[str]:
@@ -757,48 +944,47 @@ def collect_workflow_violations(workflow: Workflow) -> list[str]:
         return violations
     start_id = start_ids[0]
 
-    # 5. End incoming-edge rule.
-    branch_markers = _branch_markers(nodes, clean_edges)
-    join_analysis = analyze_joins(nodes, clean_edges)
-    cleared = join_analysis.cleared
+    # 5. End incoming-edge rule. An End reached by parallel paths waits for all of
+    # them and finishes once, like any other step (ADR-0040), and alternatives
+    # (if/else branches, approval outcomes) each finish it once. Still refused:
+    # an End nobody reaches, and an End with two inputs that are neither
+    # parallel nor alternatives -- both can arrive, one after the other (two
+    # edges leaving one branch), so the End would finish twice.
+    analysis = analyze_barriers(nodes, clean_edges)
+    executable_edges = dedupe_edges(clean_edges)
+    per_iteration = _ExecutableGraph(nodes, clean_edges).per_iteration_sources()
     for end_id in end_ids:
         incoming = [
             e
-            for e in clean_edges
+            for e in executable_edges
             if e.target == end_id and nodes[e.source].type not in _VISUAL_ONLY_TYPES
         ]
         if len(incoming) == 1:
             continue
-        if len(incoming) > 1 and _fan_out_ancestors_of(end_id, nodes, clean_edges, cleared):
+        looped = per_iteration.get(end_id)
+        if looped is not None and len(incoming) > 1:
             violations.append(
-                f"End node {end_id!r} must have exactly one incoming edge from an "
-                f"executable node (found {len(incoming)}): it can be reached by parallel "
-                f"paths (an earlier step fans out to several steps), so it would run more "
-                f"than once. Give each parallel path its own End step, or merge them with a "
-                f"Join first." + _join_causes(end_id, nodes, clean_edges, join_analysis)
+                f"End node {end_id!r} can be reached once per loop iteration: "
+                f"{_quoted_label(nodes[looped[0]])} is inside a loop and also sends a path out "
+                f"of it on every iteration, so the End would finish more than once. Let that "
+                f"path rejoin the loop, or end it at a step reached only after the loop."
             )
             continue
-        if len(incoming) > 1:
-            # Markers per incoming EDGE, not per source: an edge leaving a
-            # conditional node directly (approval --rejected--> End) carries
-            # its own (source, branch) pair, which the source node's markers
-            # do not contain (those describe how the source was reached).
-            edge_markers: list[set[tuple[str, str]]] = []
-            for e in incoming:
-                marks = set(branch_markers[e.source])
-                if nodes[e.source].type in CONDITIONAL_SOURCE_TYPES and e.branch is not None:
-                    marks.add((e.source, e.branch))
-                edge_markers.append(marks)
-            if all(
-                _mutually_exclusive(edge_markers[i], edge_markers[j])
-                for i in range(len(edge_markers))
-                for j in range(i + 1, len(edge_markers))
-            ):
-                continue
+        plan = analysis.plans.get(end_id)
+        if plan is not None and not plan.unordered_pairs:
+            continue
+        if plan is None or not incoming:
+            violations.append(
+                f"End node {end_id!r} must have exactly one incoming edge from an "
+                f"executable node (found {len(incoming)})."
+            )
+            continue
+        (first, _, _), (second, _, _) = plan.unordered_pairs[0]
         violations.append(
-            f"End node {end_id!r} must have exactly one incoming edge from an "
-            f"executable node (found {len(incoming)})."
-            + _join_causes(end_id, nodes, clean_edges, join_analysis)
+            f"End node {end_id!r} has incoming edges from {_quoted_label(nodes[first])} and "
+            f"{_quoted_label(nodes[second])} that are neither parallel paths nor alternatives: "
+            f"both can reach it, one after the other, so it would finish more than once. Keep "
+            f"one of these connections, or give the other its own End step."
         )
 
     # 6. Join outgoing-edge rule.
@@ -950,16 +1136,18 @@ def validate_workflow_runnable(workflow: Workflow) -> None:
     Gate for running, publishing and resuming a paused run. It enforces every
     structural rule (`collect_workflow_violations`, so a canvas edited into an
     invalid shape is refused with the same user-facing message instead of
-    failing inside `build_graph`), then the required-branch and Join checks
-    (`collect_join_problems`: a Join that would wait forever or run steps
-    twice). NOT part of
+    failing inside `build_graph`), then the required-branch check and the
+    blocking barrier problems (`collect_barrier_refusals`: a step whose
+    parallel and alternative inputs cannot be waited for). A path that can
+    finish without reaching a waiting step is only a warning
+    (`find_barrier_problems`): the step just does not run then. NOT part of
     validate_workflow_shape: that one runs on every canvas save, and a
     half-built canvas must save.
     """
     violations = collect_workflow_violations(workflow)
     if violations:
         raise WorkflowValidationError(violations[0])
-    problems = [*collect_missing_branches(workflow), *collect_join_problems(workflow)]
+    problems = [*collect_missing_branches(workflow), *collect_barrier_refusals(workflow)]
     if problems:
         raise WorkflowValidationError(" ".join(problems))
 
@@ -1095,32 +1283,110 @@ def _edge_sort_key(edge: WorkflowEdge) -> tuple[str, str, str]:
     return (edge.source, edge.target, edge.branch or "")
 
 
-def _canonical_lanes(
-    lanes: tuple[tuple[WorkflowEdge, ...], ...],
-) -> list[tuple[WorkflowEdge, ...]]:
-    """Each lane's edges and the lanes themselves in an order that depends only on
-    WHAT the edges are, never on the order they were drawn or saved in.
+def _canonical_parts(parts: tuple[Wait, ...]) -> list[tuple[Wait, tuple[WorkflowEdge, ...]]]:
+    """Each part with its edges, both in an order that depends only on WHAT the edges
+    are, never on the order they were drawn or saved in.
 
     The barrier's channel name and its relay ids are stored in the checkpoint of
     a paused run, and resume recompiles the live workflow: an edge-order change
     (reconnecting a handle, a Builder rewrite) must not rename them.
     """
-    ordered = [tuple(sorted(lane, key=_edge_sort_key)) for lane in lanes]
-    return sorted(ordered, key=lambda lane: [_edge_sort_key(e) for e in lane])
+    ordered = [(p, tuple(sorted(_wait_edges(p), key=_edge_sort_key))) for p in parts]
+    return sorted(ordered, key=lambda item: [_edge_sort_key(e) for e in item[1]])
 
 
-def _relay_id(join_id: str, lane: tuple[WorkflowEdge, ...]) -> str:
-    """`__join_lane__<join>__<hash of the lane's edges>`: stable for the same lane."""
-    content = "".join("".join(_edge_sort_key(e)) for e in lane)
+def _relay_id(step_id: str, edges: tuple[WorkflowEdge, ...], tag: str = "") -> str:
+    """`__join_lane__<step>__<tag><hash of the edges>`: stable for the same edges.
+
+    Lane relays (no tag) keep the ids they had when only Joins waited, so a run
+    paused before ADR-0040 still finds its relays; internal waits in front of a
+    step (tag "all") are new.
+    """
+    # Record and unit separators, exactly as before ADR-0040: the hash must stay
+    # byte-identical or every paused run's relay channel would be renamed.
+    content = "\x1e".join("\x1f".join(_edge_sort_key(e)) for e in sorted(edges, key=_edge_sort_key))
     digest = hashlib.sha1(content.encode(), usedforsecurity=False).hexdigest()[:8]
-    return f"{JOIN_RELAY_PREFIX}{join_id}__{digest}"
+    return f"{JOIN_RELAY_PREFIX}{step_id}__{tag}{digest}"
 
 
 async def _join_lane_relay(_state: WorkflowStateDict) -> dict[str, Any]:
-    """Barrier lane member that stands in for several exclusive incoming edges
-    (or one conditional branch) of a Join. Writes no state and, being added
-    without the events wrapper, emits no events: users never see it."""
+    """Internal no-op step: a barrier lane member standing in for several
+    exclusive incoming edges (or one conditional branch), or an internal wait
+    in front of a step. Writes no state and, being added without the events
+    wrapper, emits no events: users never see it."""
     return {}
+
+
+class _BarrierWiring:
+    """Turns step plans into LangGraph nodes and edges for `build_graph`.
+
+    A wait for parallel paths (`AllOf`) becomes one barrier,
+    `add_edge([members...], target)`, with one member per part. A part that is
+    a single plain edge uses its source node itself; any other part (several
+    alternative edges, an edge leaving a conditional branch, or a nested wait)
+    gets a no-op relay that the edges or branches target instead, because a
+    barrier waits on a node finishing, not on one of its branches being
+    taken. A wait nested in alternatives (`AnyOf`) gets its own internal node,
+    which then feeds the step with a plain edge.
+    """
+
+    def __init__(
+        self, builder: "StateGraph[Any, Any, Any, Any]", nodes: dict[str, WorkflowNode]
+    ) -> None:
+        self.builder = builder
+        self.nodes = nodes
+        self.taken = set(nodes)
+        self.relayed: dict[_EdgeKey, str] = {}  # edge -> internal node it now targets
+        self.carried: set[_EdgeKey] = set()  # edges replaced by a barrier membership
+        self.barriers: list[tuple[list[str], str]] = []
+        self.plain: list[tuple[str, str]] = []  # internal node -> what it feeds
+
+    def wire(self, plan: StepPlan) -> None:
+        if isinstance(plan.wait, AllOf):
+            self._wait_for_all(plan.wait, plan.node_id, plan.node_id)
+        elif plan.wait is not None:
+            self._route(plan.wait, plan.node_id, plan.node_id)
+
+    def _internal(self, owner: str, edges: tuple[WorkflowEdge, ...], tag: str) -> str:
+        node_id = _relay_id(owner, edges, tag)
+        while node_id in self.taken:
+            node_id += "_"
+        self.taken.add(node_id)
+        self.builder.add_node(node_id, _join_lane_relay)  # pyright: ignore[reportUnknownMemberType,reportArgumentType]
+        return node_id
+
+    def _route(self, wait: Wait, owner: str, target: str) -> None:
+        """Make every arrival of `wait` reach `target`, once per arrival."""
+        if isinstance(wait, Arrival):
+            if target != wait.edge.target:
+                self.relayed[_key(wait.edge)] = target
+        elif isinstance(wait, AnyOf):
+            for part in wait.parts:
+                self._route(part, owner, target)
+        else:
+            # Its own internal node even when `target` is the step: a barrier's
+            # target is then only ever triggered by that barrier, which the
+            # resume check for runs paused before ADR-0040 relies on.
+            hidden = self._internal(owner, tuple(_wait_edges(wait)), "all")
+            self._wait_for_all(wait, owner, hidden)
+            self.plain.append((hidden, target))
+
+    def _wait_for_all(self, wait: AllOf, owner: str, target: str) -> None:
+        members: list[str] = []
+        for part, edges in _canonical_parts(wait.parts):
+            if (
+                isinstance(part, Arrival)
+                and self.nodes[part.edge.source].type not in CONDITIONAL_SOURCE_TYPES
+            ):
+                members.append(part.edge.source)
+                self.carried.add(_key(part.edge))
+                continue
+            relay = self._internal(owner, edges, "")
+            members.append(relay)
+            self._route(part, owner, relay)
+        # Sorted: LangGraph names the barrier channel after its members in list
+        # order, and a paused run's progress is stored under that name.
+        self.barriers.append((sorted(members), target))
 
 
 def build_graph(
@@ -1135,17 +1401,18 @@ def build_graph(
     it, but pyright can't bridge the runtime-inferred type to the compile-time
     generics. Any is the honest annotation rather than fighting the type system.
 
-    A Join is wired per `plan_join`: plain edges when its inputs are
-    alternatives, otherwise one barrier (`add_edge([lanes...], join)`) that
-    waits for every parallel lane exactly once. A Join that cannot wait
-    correctly is refused here rather than compiled into a deadlock.
+    Every step with two or more incoming edges is wired per its `StepPlan`:
+    plain edges for alternatives, a barrier (`add_edge([parts...], step)`)
+    that waits for every parallel path exactly once otherwise (ADR-0040). A
+    step whose inputs cannot be waited for is refused here rather than
+    compiled into a graph that runs it twice.
     """
     workflow = workflow.model_copy(update={"edges": dedupe_edges(workflow.edges)})
     validate_workflow_shape(workflow)
     nodes_by_id = {node.id: node for node in workflow.nodes}
-    join_plans = analyze_joins(nodes_by_id, workflow.edges)
-    if join_plans.problems:
-        raise WorkflowValidationError(join_plans.problems[0].message)
+    analysis = analyze_barriers(nodes_by_id, workflow.edges)
+    if analysis.refusals:
+        raise WorkflowValidationError(analysis.refusals[0].message)
 
     builder: StateGraph[Any, Any, Any, Any] = StateGraph(WorkflowStateDict)
 
@@ -1156,37 +1423,10 @@ def build_graph(
         arun_with_events = wrap_executor_with_events(executor, node)
         builder.add_node(node.id, arun_with_events)  # pyright: ignore[reportUnknownMemberType,reportArgumentType]
 
-    # Barrier Joins: each lane contributes one member, and its edges are
-    # redirected into it. A lane that is a single plain edge uses its source
-    # node itself; any other lane (several exclusive edges, or an edge leaving
-    # a conditional branch) gets a no-op relay that the branch or edges
-    # target instead, because a barrier waits on a node finishing, not on
-    # one of its branches being taken.
-    relayed: dict[_EdgeKey, str] = {}
-    barrier_edges: set[_EdgeKey] = set()
-    barriers: list[tuple[list[str], str]] = []
-    taken_ids = set(nodes_by_id)
-    for plan in join_plans.plans.values():
-        if plan.kind != "barrier":
-            continue
-        members: list[str] = []
-        for lane in _canonical_lanes(plan.lanes):
-            first = lane[0]
-            if len(lane) == 1 and nodes_by_id[first.source].type not in CONDITIONAL_SOURCE_TYPES:
-                members.append(first.source)
-                barrier_edges.add((first.source, first.target, first.branch))
-                continue
-            relay_id = _relay_id(plan.join_id, lane)
-            while relay_id in taken_ids:
-                relay_id += "_"
-            taken_ids.add(relay_id)
-            builder.add_node(relay_id, _join_lane_relay)  # pyright: ignore[reportUnknownMemberType,reportArgumentType]
-            members.append(relay_id)
-            for edge in lane:
-                relayed[(edge.source, edge.target, edge.branch)] = relay_id
-        # Sorted: LangGraph names the barrier channel after its members in list
-        # order, and a paused run's progress is stored under that name.
-        barriers.append((sorted(members), plan.join_id))
+    wiring = _BarrierWiring(builder, nodes_by_id)
+    for plan in analysis.plans.values():
+        wiring.wire(plan)
+    relayed = wiring.relayed
 
     # Emit normal edges first; conditional edges handled in a second pass.
     for edge in workflow.edges:
@@ -1199,11 +1439,13 @@ def build_graph(
         if nodes_by_id[edge.target].type in _VISUAL_ONLY_TYPES:
             continue
         key = (edge.source, edge.target, edge.branch)
-        if key in barrier_edges:
-            continue  # the barrier below carries this edge
+        if key in wiring.carried:
+            continue  # a barrier below carries this edge
         builder.add_edge(edge.source, relayed.get(key, edge.target))  # pyright: ignore[reportUnknownMemberType]
-    for members, join_id in barriers:
-        builder.add_edge(members, join_id)  # pyright: ignore[reportUnknownMemberType]
+    for source, target in wiring.plain:
+        builder.add_edge(source, target)  # pyright: ignore[reportUnknownMemberType]
+    for members, target in wiring.barriers:
+        builder.add_edge(members, target)  # pyright: ignore[reportUnknownMemberType]
 
     # Conditional edges pass — AFTER normal edges + all nodes are in place.
     for node in workflow.nodes:
@@ -1234,19 +1476,24 @@ def build_graph(
 
 __all__ = [
     "JOIN_RELAY_PREFIX",
-    "JoinAnalysis",
-    "JoinPlan",
-    "JoinProblem",
+    "AllOf",
+    "AnyOf",
+    "Arrival",
+    "BarrierAnalysis",
+    "BarrierProblem",
     "MissingBranch",
+    "StepPlan",
+    "Wait",
     "WorkflowValidationError",
-    "analyze_joins",
+    "analyze_barriers",
     "build_graph",
-    "collect_join_problems",
+    "collect_barrier_refusals",
     "collect_missing_branches",
     "collect_workflow_violations",
-    "find_join_problems",
+    "decompose_arrivals",
+    "find_barrier_problems",
     "find_missing_branches",
-    "plan_join",
+    "plan_step",
     "required_branches",
     "validate_workflow_runnable",
     "validate_workflow_shape",

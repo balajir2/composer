@@ -30,6 +30,7 @@ Token bucket per route key + client, stored in Postgres (`rate_limit_buckets`, `
 | `POST /api/run/{slug}` | 60 / min (`rate_limit_api_run_per_minute`) | API key |
 | `POST /builder/{workflow_id}/message` | 20 / min (`rate_limit_builder_per_minute`) | user_id |
 | `GET /insights` | 30 / min (`rate_limit_insights_per_minute`) | user_id |
+| `GET /documents/*` | 120 / min (`rate_limit_documents_per_minute`) | user_id |
 | `POST /expressions/evaluate-transform`, `POST /expressions/evaluate-data-transform` | 30 / min, shared (`rate_limit_expression_test_per_minute`) | user_id |
 | `POST /mcp-servers/{id}/test-connection` | 10 / min (`rate_limit_mcp_test_per_minute`) | user_id |
 | `GET /users/search` | 30 / min (`rate_limit_users_search_per_minute`) | user_id |
@@ -59,7 +60,7 @@ DELETE /workflows/{id}/assignments/{userId}              revoke access (owner or
 
 The `nodes` and `edges` arrays are validated against the discriminated union of node types defined in `src/engine/workflow.py`. Validation errors come back as `422` with FastAPI's standard `{detail: [{loc, msg, type}, ...]}` shape.
 
-**Warn on save, refuse to run.** A conditional node (`if-else`, `while`, `user-approval`, `decision`) with an unconnected required branch still saves. `POST /workflows`, `PUT /workflows/{id}` and `GET /workflows/{id}` return `warnings: [{code: "missing_branch", nodeId, branch, message}]` (empty when complete; list responses omit it). A Join that cannot wait correctly for its parallel paths is reported the same way, with `code` `join_mixed_inputs` or `join_lane_escapes` (`nodeId` is the Join) or `join_collision` (`nodeId` is the step two parallel paths reach); these save, and are refused on run, publish and resume exactly like a missing branch. On a published workflow the same array also carries `{code: "unknown_variable", nodeId, branch: null, message}` for each `{{variable}}` no Start input or step defines: it saves and runs (the placeholder stays literal text), but publishing it fresh would be refused.
+**Warn on save, refuse to run.** A conditional node (`if-else`, `while`, `user-approval`, `decision`) with an unconnected required branch still saves. `POST /workflows`, `PUT /workflows/{id}` and `GET /workflows/{id}` return `warnings: [{code: "missing_branch", nodeId, branch, message}]` (empty when complete; list responses omit it). A step that cannot be made to wait correctly for its parallel paths is reported the same way (`nodeId` is that step). `join_mixed_inputs` (its inputs mix parallel and alternative paths in a way that cannot be nested) saves and is refused on run, publish and resume exactly like a missing branch. `join_lane_escapes` (a conditional step inside a parallel path can finish the path before it reaches the waiting step, so that step may not run) is advisory: it never refuses a run. `loop_repeats` (a step fed from a path a loop sends out on every iteration and from another input, which runs once per iteration plus once after the loop; or a single-input End that finishes once per iteration) is advisory too. Any step reached by two or more parallel paths now waits for all of them and runs once (ADR-0040), so `join_collision` no longer exists. On a published workflow the same array also carries `{code: "unknown_variable", nodeId, branch: null, message}` for each `{{variable}}` no Start input or step defines: it saves and runs (the placeholder stays literal text), but publishing it fresh would be refused.
 
 **The run gate (422).** These calls refuse an unrunnable canvas with `422 {detail: "<message(s)>"}` (a plain string, one user-facing sentence per problem), and nothing is created or recorded:
 
@@ -70,7 +71,7 @@ The `nodes` and `edges` arrays are validated against the discriminated union of 
 | `PUT /workflows/{id}` with `isProduction: true`, and `PATCH /workflows/{id}/admin-flags` (publish / admin promote) | The publish; the workflow keeps its previous state. |
 | `POST /executions/{id}/resume` | The decision. It is refused before it is recorded, so the run stays at `waiting_approval` and you can approve again after fixing the workflow. |
 
-The refusals cover a required branch with no outgoing edge (for example a `user-approval` with no `rejected` path), the three Join problems above, and the structural rules (such as an End reached by parallel paths). For the emailed approval link, the `GET /approvals/email/{token}` click changes nothing and only redirects to the confirmation page; the confirming `POST /approvals/email/{token}/confirm` applies the same check and redirects with `status=unrunnable` instead of recording anything. The Drive file-trigger poller skips such a workflow and leaves its files untouched, and the `composer watch` CLI backs off per workflow after a 422 (doubling, capped at 900 seconds). Publishing additionally returns `422` with a structured `detail` (`{message, problems: [{nodeId, field, placeholder}]}`) when a `{{variable}}` is undeclared.
+The refusals cover a required branch with no outgoing edge (for example a `user-approval` with no `rejected` path), `join_mixed_inputs`, and the structural rules (such as an End with no incoming edge). `join_lane_escapes` is a warning only and is not refused. For the emailed approval link, the `GET /approvals/email/{token}` click changes nothing and only redirects to the confirmation page; the confirming `POST /approvals/email/{token}/confirm` applies the same check and redirects with `status=unrunnable` instead of recording anything. The Drive file-trigger poller skips such a workflow and leaves its files untouched, and the `composer watch` CLI backs off per workflow after a 422 (doubling, capped at 900 seconds). Publishing additionally returns `422` with a structured `detail` (`{message, problems: [{nodeId, field, placeholder}]}`) when a `{{variable}}` is undeclared.
 
 **Edit conflicts (optional precondition).** `PUT /workflows/{id}` and `POST /builder/{id}/message` accept an optional `expectedUpdatedAt`: the `updatedAt` the client last saw (ISO 8601; the value from any workflow response can be echoed back as is). When it is sent and the workflow has changed since, nothing is written and the response is `409`:
 
@@ -124,7 +125,7 @@ Failed executions expose `failureCode` alongside `error`:
 | `orphaned_running` | A running attempt has no lease and exceeded its claim grace. |
 | `execution_error` | An executor or worker error ended the attempt. |
 | `checkpoint_missing` | A resume found no saved state for the run; it was not restarted. |
-| `checkpoint_incompatible` | A resume found Join progress saved by the paused run that the workflow, edited since, can no longer carry over (a Join now waits for different paths); the run was not continued. Start a new run. |
+| `checkpoint_incompatible` | A resume found progress saved by the paused run that the workflow can no longer carry over: the workflow was edited so a waiting step now waits for different paths, or the run was paused before ADR-0040 while a step that now waits for all of its paths was mid-wait (some of its paths had reached it and others had not, or all had but it was still about to run again). The run was not continued. Start a new run. |
 | `checkpoint_sync_failed` | Reading the run's saved state failed at the start of a resume; the run was not restarted and its saved state is untouched. (Before phase 7 it also covered copying state forward from the old checkpoint tables.) |
 
 `GET /executions/{id}/observability` and the attempt list turn each code into a `failureGuidance` sentence for the person who ran it. The text is fixed per code; an unknown or missing code gets the generic "This execution failed. Contact an administrator if the problem continues."
@@ -360,6 +361,21 @@ POST   /admin/tools/{id}/test-connection                tool provider check
 
 Not part of the public surface: `POST /internal/claim-and-run`, `/internal/sweep` and `/internal/poll-file-triggers` (OIDC-authenticated, called only by Cloud Tasks and Cloud Scheduler), and `DELETE /internal/test-users/me`, a self-service cleanup for e2e accounts that is registered only when `ENVIRONMENT != production`.
 
+## Documents
+
+The in-app documentation (ADR-0041). Every route needs a signed-in user of any role (`Authorization: Bearer`), is rate limited at 120 / min per user (see [Rate limits](#rate-limits)), and answers `404 {"detail": "Document not found."}` for anything it does not serve. Pages and assets come only from the pages listed in `docs/manifest.json`; no path is built from request input. Response fields are camelCase.
+
+| Route | Returns |
+|---|---|
+| `GET /documents` | Navigation: `{sections: [{id, title, pages: [{slug, title, updated}]}]}`. `updated` is the page's last commit date (ISO, or null when `docs/.dates.json` is missing). |
+| `GET /documents/page/{slug}` | One page: `{slug, title, sectionId, sectionTitle, markdown, headings: [{level, text, id}], prev, next, updated}`, where `prev` and `next` are `{slug, title}` or null. |
+| `GET /documents/search-index` | A JSON array of `{slug, title, section, headings, text}`, one per manifest page plus one per step type (slug `flows/steps/<type>`). It carries a strong `ETag` and `Cache-Control: private, max-age=300`; send `If-None-Match` (a list and `W/` prefixes are accepted, `*` matches) to get `304` with no body. |
+| `GET /documents/assets/{path}` | An image referenced by a listed page. Sent with `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=3600`; SVGs also carry `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` so scripts in them never run. |
+| `GET /documents/steps` | `[{type, label, category, purpose}]` for every step type (the generated step reference index). |
+| `GET /documents/steps/{type}` | `{type, label, category, purpose, credentials, fields: [{name, type, required, default, description, secret}], notes}`. 404 for an unknown type. |
+| `GET /documents/workflows?limit=&offset=` | `{total, items: [{id, name, description, status, updatedAt}]}`, `limit` 1-100 (default 50). The workflows the caller owns or is assigned; admins see all. |
+| `GET /documents/workflows/{id}` | A generated page for one workflow (steps in order, inputs, warnings, graph). Visibility follows `GET /workflows/{id}`, so a workflow the caller cannot read is 404 and a public one is readable. Secret values are masked. |
+
 ## Insights
 
 ```
@@ -402,10 +418,10 @@ Token counts come from `llm_usage` and begin when the feature shipped; earlier r
 
 ```
 GET /health    →    {"status": "ok", "service": "composer", "version": "...", "environment": "..."}
-GET /ready     →    {"status": "ready", "components": {"database": "ready", "schema": "current", "runtime": "ready", "telemetry": "ready"}}
+GET /ready     →    {"status": "ready", "components": {"database": "ready", "schema": "current", "runtime": "ready"}}
 ```
 
-`/health` is process liveness and returns 200 while the process responds. `/ready` checks the SQLAlchemy database and Alembic head with a one-second timeout, plus runtime initialization and draining state. Database or schema failures return 503. Telemetry exporter degradation is diagnostic and does not make the service unready. The readiness response contains only bounded component classifications.
+`/health` is process liveness and returns 200 while the process responds. `/ready` checks the SQLAlchemy database and Alembic head with a one-second timeout, plus runtime initialization and draining state. Database or schema failures return 503. The readiness response contains only bounded component classifications.
 
 ## Error shapes
 

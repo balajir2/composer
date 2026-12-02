@@ -1,5 +1,7 @@
 # Documentation audit — 2026-11-28
 
+> **Update 2026-11-30:** the OpenTelemetry export, collector sidecar, staging workflow, Cloud Monitoring dashboard and alerts, and `/ready`'s `telemetry` component were removed (ADR-0039). Statements below about them (the six metrics, the collector image, `telemetry-staging.md`, the alert bundle) describe the 2026-11-28 state and are kept as a record. The affected documents were rewritten; see the CHANGELOG.
+
 ## Outcome
 
 Every Composer document was checked against the code at `main` `882cdb1`, the commit running in production since 2026-11-28. Production runs both backend and frontend on GCP Cloud Run, with Neon Postgres at Alembic head `0006_drop_legacy_tables`. Current-state documents were corrected wherever they had drifted. Historical records keep their original text and gained a dated status line. This replaces [documentation-audit-2026-11-20.md](documentation-audit-2026-11-20.md) as the latest audit.
@@ -103,6 +105,8 @@ Status meanings:
 | [archive/README.md](archive/README.md) | Updated | The index said 16 phase specs and 16 plans; there are 23 of each. The archived files themselves are unchanged. |
 
 ## Code and configuration issues found
+
+> **Note 2026-11-30:** items 2 and 5 below, and the `tests/unit/telemetry/test_collector_config.py` reference in item 2, describe the collector and `TELEMETRY_ENABLED=true` bootstrap as of 2026-11-28; both were removed with the OpenTelemetry export (ADR-0039).
 
 These came up while checking the documents. They need a code or configuration change rather than a documentation edit, so they were not fixed in this audit. Each one is documented where an operator will run into it.
 

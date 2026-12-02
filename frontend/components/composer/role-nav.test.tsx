@@ -62,3 +62,54 @@ describe("RoleNav item highlighting", () => {
     expect(isActive(g, "Run a workflow")).toBe(false);
   });
 });
+
+describe("RoleNav Documents group", () => {
+  const ITEMS: [string, string][] = [
+    ["Overview", "/docs"],
+    ["User manuals", "/docs/manuals/getting-started"],
+    ["Flow definitions", "/docs/flows/steps"],
+    ["Architecture", "/docs/architecture/architecture"],
+    ["Operations", "/docs/operations/overview"],
+    ["API reference", "/docs/api/reference"],
+  ];
+
+  it.each(["member", "admin"] as const)("shows every item to a %s", (role) => {
+    nav.path = "/runs";
+    render(<RoleNav userRole={role} />);
+    const g = group("Documents");
+    for (const [label, href] of ITEMS) {
+      expect(within(g).getByRole("link", { name: label })).toHaveAttribute("href", href);
+    }
+  });
+
+  it("places Documents before Admin", () => {
+    renderAt("/runs");
+    const header = screen.getByRole("link", { name: /^Documents$/ });
+    const admin = screen.getByRole("link", { name: /^Admin$/ });
+    expect(header.compareDocumentPosition(admin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("highlights User manuals on any manuals page", () => {
+    renderAt("/docs/manuals/designer-guide");
+    const g = group("Documents");
+    expect(isActive(g, "User manuals")).toBe(true);
+    expect(isActive(g, "Overview")).toBe(false);
+  });
+
+  it.each(["/docs", "/docs/overview/capabilities"])("highlights Overview on %s", (path) => {
+    renderAt(path);
+    expect(isActive(group("Documents"), "Overview")).toBe(true);
+  });
+
+  it("does not highlight Overview on other docs pages", () => {
+    renderAt("/docs/architecture/decisions");
+    const g = group("Documents");
+    expect(isActive(g, "Overview")).toBe(false);
+    expect(isActive(g, "Architecture")).toBe(true);
+  });
+
+  it("highlights Flow definitions on a step page", () => {
+    renderAt("/docs/flows/workflows/abc");
+    expect(isActive(group("Documents"), "Flow definitions")).toBe(true);
+  });
+});

@@ -157,7 +157,7 @@ Composer has durable execution records and targeted application logs, but it doe
   - `workflow_executions` — every run, with status / inputs / outputs / errors / timestamps / actor
   - `approvals` — every human-approval decision (approved/rejected/pending), with the deciding user id and rationale
   - `api_keys.last_used_at` — touched on every successful external invoke; lets you spot stale or compromised keys
-- **Structured JSON logs** carry correlation IDs and, for errors, only exception class names and code locations (`exception.type`, `exception.chain`, `exception.frames`, `exception.root_frames`); exception messages, argument values and file paths are never logged. Optional OpenTelemetry export is off by default; see the [telemetry catalog](../telemetry/signal-catalog.md).
+- **Structured JSON logs** carry correlation IDs and, for errors, only exception class names and code locations (`exception.type`, `exception.chain`, `exception.frames`, `exception.root_frames`); exception messages, argument values and file paths are never logged. There is no OpenTelemetry or other telemetry export (removed, ADR-0039); see the [log field contract](../telemetry/signal-catalog.md).
 - **LangSmith** (optional) — LLM-focused execution traces when configured. It is not the application audit system.
 
 Log retention is whatever your container host + Postgres backups dictate. We don't enforce retention from the application; configure it operationally based on your compliance posture.

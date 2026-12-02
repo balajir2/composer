@@ -8,7 +8,55 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
-Nothing yet.
+### Added — in-app Documents (2026-12-02)
+
+- **Why:** the guides, runbooks and API reference were only readable in the repository, and nothing in the app explained what a step does or what a workflow is made of.
+- **What:** a **Documents** section (`/docs`) for every signed-in user. It shows every page listed in `docs/manifest.json` with Markdown rendering, a table of contents, highlighted code, Mermaid diagrams, prev/next links and last-updated dates; **Ctrl+K** search across every page and step; a generated **Flow definitions** step reference (one page per node type, built from the AI Builder catalog and node models); and a generated page per workflow (steps in order, inputs, warnings and a read-only diagram, with secrets masked). The list shows a user's own and assigned workflows (all of them for admins); a page by id follows `GET /workflows/{id}`.
+- **How:** new `src/documents/` package and `GET /documents/*` routes (sign-in, 120 / min per user, ETag and 304 on the search index, `nosniff` and a sandbox CSP on SVG assets). The workflow visibility rule is now shared by `/workflows` and the docs pages. The frontend does not bundle the content; the code highlighter uses Shiki's JavaScript regex engine so it works without `'unsafe-eval'`. The backend image ships only the manifest's files (`.dockerignore` allow-list, guarded by `tests/unit/documents/test_dockerignore.py`), and `scripts/record_doc_dates.py` records page dates at build (CI and deploy). A Playwright spec (`frontend/e2e/docs.spec.ts`) is in the CI smoke set. No schema change.
+- **Adding a page** takes a manifest entry and a `.dockerignore` re-include; the tests fail if either is missing.
+- **Docs:** ADR-0041; `docs/README.md` (manifest format and how to add a page), a Documents section in the getting-started, Designer and admin guides, the `/documents` routes in `docs/api-reference.md`, `docs/architecture.md`.
+
+### Changed — ESLint runs in CI; React Compiler lint rules re-enabled (2026-12-01)
+
+- **Why:** the lint gate was local only, and three React Compiler rules (`react-hooks/set-state-in-effect`, `refs`, `incompatible-library`) had been switched off to land the eslint-config-next 16 upgrade.
+- **What:** the rules are back on and the 23 flagged spots are fixed without `eslint-disable`: state that mirrors props or query data is synced during render, ref writes in `useAutosave` moved into an effect, and react-hook-form `watch()` replaced by `useWatch`. `run-draft-dialog` lost a `useMemo` that was recomputed every render anyway. The frontend CI job gained a `Lint (ESLint)` step after the format check (job name unchanged).
+- **Also fixed:** `frontend/e2e/admin.spec.ts` waited for `/runs` after sign-in but admins land on `/admin`; the shared `loginAs` helper is now `frontend/e2e/fixtures/login.ts`, used by the admin and insights specs (not run in CI; they need seeded data).
+- **Docs:** `docs/deferred-backlog.md` (two entries resolved), README, `docs/getting-started.md` and `frontend/README.md` list the new CI step.
+
+### Changed — Build with AI panel is collapsible and has its own look
+
+- **Why:** the assistant was a permanent 24 rem column that crowded the canvas and looked like every other panel.
+- **What:** the panel collapses to a slim violet rail on the right edge and expands again with one click. The choice is remembered per browser (`composer.builder.collapsed`) and defaults to expanded. Collapsing keeps the conversation, your unsent draft and any request in flight, and the rail shows a dot when a run has failed. The panel also gets a violet-to-fuchsia colour scheme (header, message bubbles, suggestion chips, send button) with dark-mode variants, and the width animation respects reduced-motion settings. Frontend only; no API or schema change.
+
+
+### Removed — the OpenTelemetry export (2026-11-30)
+
+- **Why:** the export was switched off in production, emitted only six metrics and one span, and in-app Insights (ADR-0038) now covers the product need from Postgres. Removing it means fewer dependencies, less attack surface and no collector cost. Decision and consequences: ADR-0039.
+- **Removed:** `src/telemetry/runtime.py`, `providers.py`, `attributes.py` and `propagation.py`; the HTTP server span; the provider-call wrappers in the agent executor and MCP client; the WebSocket counters; `traceparent` propagation through Cloud Tasks; the `telemetry` field of `GET /ready`; the `TELEMETRY_ENABLED`, `OTEL_*`, `TELEMETRY_EXPORT_TIMEOUT_SECONDS`, `TELEMETRY_MAX_ATTRIBUTE_BYTES` and `TELEMETRY_SERVICE_NAMESPACE` settings; the six `opentelemetry-*` dependencies; `deploy/otel-collector/`; the telemetry staging workflow; the collector sidecar, image build and Telemetry API grants in `scripts/gcp-bootstrap.ps1`; and `deploy/monitoring/` (the dashboard and both alert policies read only OTel custom metrics).
+- **Kept:** JSON logs with redaction and safe exception fields, request correlation IDs (now without `trace_id` and `span_id`), Insights, execution observability and failure codes.
+- **No behaviour change** at the instrumented call sites beyond telemetry; `GET /ready` simply has three components instead of four.
+- **No distributed traces any more.** To bring them back, restore from git history at the commit before this change.
+- **Docs:** the telemetry, monitoring, SLO, incident-response and deployment docs were rewritten for what remains; the telemetry staging runbook was deleted; the 2026-11-20 telemetry roadmap is marked superseded.
+
+### Changed — database hygiene and test hardening (2026-12-01)
+
+- **Redundant index dropped (revision `0008_drop_workflow_id_idx`).** `workflow_executions_workflow_id_idx` is gone: 0007's `(workflow_id, started_at)` index leads with `workflow_id` and serves every workflow-scoped lookup, so the old one only added write amplification on a hot table. EXPLAIN on a seeded 50,000-row table with the old index dropped used the composite index (run list) or the idempotency unique index (counts, deletes). Production stays at 0007 until this deploys; the downgrade recreates the index.
+- **`test_legacy_tables_gone` allow-list is per line.** It used to exempt whole files; each allowed line is now listed with a count, so a new mention of a dropped table or the old saver in an allowed file fails.
+- **Two flaky integration tests investigated, not fixed.** Neither reproduced in isolation; the findings are in `docs/deferred-backlog.md` (entry stays open).
+
+
+### Changed — every step reached by parallel paths waits for all of them (2026-12-01)
+
+- **Why:** only a Join waited for parallel paths. Any other step that two parallel paths both reached ran once per arrival, and so did everything after it; the stopgap was a set of refusals (`join_collision`, and an End reachable by parallel paths).
+- **Rule (ADR-0040):** when two or more paths lead into the same step, that step waits until it has received an input from every path that runs in parallel, then runs exactly once. This applies to every executable step, End steps included. Inputs that are alternatives (if/else branches meeting, approval outcomes, a loop re-entering) still do not wait. A Join is now an optional, visible merge point.
+- **How:** `analyze_barriers` / `plan_step` in `src/engine/graph_builder.py` replace the Join-only `analyze_joins` / `plan_join`. Steps are planned in topological order (loop re-entry edges removed), the inputs are nested into a tree of any-of and all-of groups (the cotree of the co-fire graph), and each all-of becomes one LangGraph barrier. Mixed inputs get an internal hidden wait node (`__join_lane__<step>__all<hash>`), which, like lane relays, never appears in run history, events or node results. This also fixes a Join placed after an inner Join plus further steps, which was planned as a merge and ran twice.
+- **Problem codes:** `join_collision` is removed. `join_lane_escapes` is now a save-time warning only, for any waiting step, and no longer refuses run, publish, promote, invoke or resume (a run whose waiting step is never reached completes with the output of the End that did run). `join_mixed_inputs` still refuses, but only for shapes that cannot be nested. The End refusal for parallel paths is gone; an End with no incoming edge, or with two inputs that are neither parallel nor alternatives, is still refused. The frontend treats `missing_branch` and `join_mixed_inputs` as blocking; the file-trigger poller skips only canvases with blocking warnings.
+- **Paused runs:** `LangGraphExecutor._assert_barriers_carry_over` checks a run paused before this change on resume. If a step that now waits for all of its paths was mid-wait (some of its paths had reached it and others had not, or all had but it was still about to run again), the resume fails before anything runs with `checkpoint_incompatible` and asks for a new run; otherwise it resumes (a step no path had reached waits and runs once; a step that already ran is done).
+- **Loops:** going round a loop is not a parallel path, so it is never waited for. A step fed from a path a loop sends out on every iteration and from another input (such as the loop's exit) runs once per iteration plus once after the loop, and a single-input End reached that way finishes once per iteration (as before ADR-0040); both save with the advisory warning `loop_repeats`, which also reaches the AI Builder as advice and is listed in the pre-deploy report. An End with several inputs reached once per loop iteration is refused, as before ADR-0040.
+- **No End finished:** if a lane escapes to a step that is not an End, the run completes with the last step's result as its output, and the warning says so.
+- **Pre-deploy report:** `python -m scripts.report_step_barriers` (read-only, needs `DATABASE_URL`) lists per workflow which steps now wait, lane-escape warnings, steps still refused, and "RUNNABLE BEFORE, REFUSED NOW" cases, against a frozen copy of the earlier rules (`scripts/_pre_adr0040_rules.py`). Run it against production before deploying.
+- **AI Builder:** the `join` catalog purpose now says a Join is an explicit merge point and that any step reached by parallel paths also waits; the orchestration prompt no longer requires one incoming edge on an End or a Join before it.
+- **Docs:** ADR-0040, designer guide, architecture, API reference, product capabilities, overview, incident response and production deployment runbooks; the backlog item "Non-Join steps reached by two parallel paths still run twice" is resolved.
 
 ## Live in production — `main` at `455b9d6` (deployed 2026-11-30)
 

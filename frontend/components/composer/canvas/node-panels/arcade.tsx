@@ -71,11 +71,13 @@ export default function ArcadePanel({
   // remounted on selection change (property-panel.tsx renders it without
   // a `key`), so without this the args textarea would keep showing the
   // previously selected node's content.
-  useEffect(() => {
+  // Done during render (not in an effect) so the stale text never paints.
+  const [syncedNodeId, setSyncedNodeId] = useState(currentNodeId);
+  if (syncedNodeId !== currentNodeId) {
+    setSyncedNodeId(currentNodeId);
     setArgsText(stringifyInput(data.arcadeInput));
     setArgsError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentNodeId]);
+  }
 
   function handleArgsChange(text: string) {
     setArgsText(text);

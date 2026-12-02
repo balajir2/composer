@@ -276,7 +276,7 @@ The response should be a 200 with the agent's output, in under 30 seconds.
 
 ## Phase 9 — Document the deployment
 
-The GCP backend rollout includes the OTLP collector as a Cloud Run sidecar. Keep its receivers bound to instance loopback and use Cloud Run ADC with only `roles/telemetry.writer` and `roles/serviceusage.serviceUsageConsumer` for telemetry export. Collector health is diagnostic; do not make backend startup depend on it. See [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#otlp-collector-and-iam) for setup and failure behavior.
+The GCP backend runs as a single Cloud Run container. It has no telemetry sidecar and needs no Google Telemetry API roles (the OpenTelemetry export was removed 2026-11-30, ADR-0039); logs go to stdout and Cloud Logging.
 
 Update your internal documentation with:
 
@@ -323,12 +323,12 @@ Graphs checkpoint with the official `langgraph-checkpoint-postgres` saver, whose
 ### Resume failure codes
 
 - `checkpoint_missing`: a resume found no saved state for the run. The run fails closed instead of restarting from scratch.
-- `checkpoint_incompatible`: the workflow was edited while the run was paused, and the edit changed which paths a Join waits for, so the run's saved Join progress cannot be carried over. The run fails closed (it is not completed) and the user is told to start a new run; there is nothing to recover. Reordering edges is not such a change.
+- `checkpoint_incompatible`: the workflow was edited while the run was paused, and the edit changed which paths a step waits for, so the run's saved progress cannot be carried over; or the run was paused before ADR-0040 while a step that now waits for all of its paths was mid-wait (some of its paths had reached it and others had not, or all had but it was still about to run again). The run fails closed (it is not completed) and the user is told to start a new run; there is nothing to recover. Reordering edges is not such a change. Before deploying ADR-0040, run `python -m scripts.report_step_barriers` (read-only, with `DATABASE_URL` set to production) to see which workflows change behaviour, which steps now wait, which become refused or runnable, and how many runs are paused at an approval on each affected workflow.
 - `checkpoint_sync_failed`: reading the run's saved state failed at the start of a resume. The graph did not run and the state is intact. Fix the cause (database reachability), then start a new run or re-queue it.
 
 Other failure codes a run or attempt can carry: `execution_error` (an executor failed), `execution_timeout` (the attempt exceeded `EXECUTION_MAX_RUNTIME_SECONDS`), `lease_expired` and `orphaned_running` (set by the sweeper; see [incident-response.md](incident-response.md)). Attempt rows can also end with `closed_by_reconciliation` (see the 0005 rollback notes below).
 
-Validation failures are not run failure codes: a workflow with a missing required branch (for example an approval without a `rejected` edge) or a Join problem (`join_mixed_inputs`, `join_lane_escapes`, `join_collision`) saves with a warning but is refused with HTTP 422 on run, publish, admin promote, external invoke (`POST /api/run/{slug}`) and resume.
+Validation failures are not run failure codes: a workflow with a missing required branch (for example an approval without a `rejected` edge) or a step whose parallel and alternative inputs cannot be waited for (`join_mixed_inputs`) saves with a warning but is refused with HTTP 422 on run, publish, admin promote, external invoke (`POST /api/run/{slug}`) and resume.
 
 The startup probe on the live service is the default TCP probe on port 8080, not `/ready`. An old revision therefore still starts and serves on a database already at 0004; only its `/ready` reports a schema mismatch, which is expected during a rollback. Do NOT switch the startup probe to `/ready` while a rollback or a mixed-version window is possible: the old revision would fail its probe and never take traffic.
 
@@ -388,6 +388,10 @@ The general principle: **prefer rollback over forward-fix during an incident**. 
 
 - **The 0007 downgrade refuses while `llm_usage` has rows,** because nothing else records token counts. To go below `0007` deliberately: export the table (for example `\copy llm_usage TO 'llm_usage.csv' CSV HEADER` over the direct connection), run `TRUNCATE llm_usage`, then `uv run alembic downgrade 0006_drop_legacy_tables` from a checkout whose head is `0007_llm_usage`.
 - **Migration locks.** `0007` holds locks on `workflows` and `workflow_executions` until its transaction commits, including two non-concurrent index builds on `workflow_executions`, so writes to runs wait for the whole migration (seconds at current size). A 5 s `lock_timeout` fails the deploy safely if a writer holds a lock, and re-running the deploy is fine.
+
+### Rolling back across `0008_drop_workflow_id_idx`
+
+`0008_drop_workflow_id_idx` only drops the single-column `workflow_executions_workflow_id_idx`, which 0007's `(workflow_id, started_at)` index made redundant (production stays at 0007 until this deploys). Rolling the image back to a 0007 head is a revision swap with the database left at 0008; `/ready` reports `schema=mismatch` (503) on the older image while traffic still flows, and nothing breaks because the composite index serves the same lookups. Its downgrade rebuilds the index with a plain `CREATE INDEX` (a SHARE lock on `workflow_executions` for the build) and loses no data. The upgrade holds ACCESS EXCLUSIVE only for an instant, under the usual 5 s `lock_timeout`.
 
 ## Adjacent docs
 

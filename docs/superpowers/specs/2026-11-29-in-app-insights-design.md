@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-29
 **Status:** Shipped in PR #59 (merged `455b9d6`, deployed to production 2026-11-30).
+> **Note 2026-11-30:** the OpenTelemetry path mentioned below was removed; see ADR-0039.
+
 **Decision record:** ADR-0038 (written with the implementation).
 
 ## Problem

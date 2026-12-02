@@ -29,7 +29,7 @@ npm run lint
 npm run build
 ```
 
-The GitHub Actions CI workflow runs `format:check`, `type-check`, `test` (Vitest, 304 tests in 46 files at the last count) and `build`, plus a Playwright smoke suite. `npm run lint` (`eslint .`) is available locally but is not a CI step. Full browser tests live in `e2e/`.
+The GitHub Actions CI workflow runs `format:check`, `lint` (`eslint .`), `type-check`, `test` (Vitest, 304 tests in 46 files at the last count) and `build`, plus a Playwright smoke suite. Full browser tests live in `e2e/`.
 
 ## API client
 

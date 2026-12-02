@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { ComposerLogo } from "./composer-logo";
 import { RoleNav } from "./role-nav";
 
+const ROLE_LABELS = { designer: "Designer", runs: "Runs", admin: "Admin", docs: "Documents" };
+
 export function AppShell({
   role,
   children,
 }: {
-  role: "designer" | "runs" | "admin";
+  role: keyof typeof ROLE_LABELS;
   children: React.ReactNode;
 }) {
   const { data: session } = useSession();
@@ -20,7 +22,7 @@ export function AppShell({
     <div className="flex min-h-screen">
       {/* Branded sidebar: vertical deep-purple gradient, white
           text, pink active indicator. */}
-      <aside className="bg-brand-gradient flex w-64 flex-col">
+      <aside className="bg-brand-gradient flex w-64 flex-col print:hidden">
         <Link
           href="/"
           className="flex items-center gap-3 border-b border-white/10 px-5 pb-5 pt-6 text-white"
@@ -52,8 +54,8 @@ export function AppShell({
       </aside>
 
       <div className="flex flex-1 flex-col">
-        <header className="flex items-center justify-between border-b bg-background px-6 py-3">
-          <h1 className="text-sm font-semibold capitalize">{role}</h1>
+        <header className="flex items-center justify-between border-b bg-background px-6 py-3 print:hidden">
+          <h1 className="text-sm font-semibold">{ROLE_LABELS[role]}</h1>
           <div className="flex items-center gap-3 text-sm">
             <span className="text-muted-foreground">{session?.user?.email}</span>
             <Button variant="outline" size="sm" onClick={() => signOut({ callbackUrl: "/login" })}>

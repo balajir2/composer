@@ -163,9 +163,13 @@ uv run pytest -m "not integration"
 # Just the unit suite (~2 minutes)
 uv run pytest -m "not integration" -q
 
-# Frontend gates (what CI runs: format:check, type-check, test, build)
-cd frontend && npm run format:check && npm run type-check && npm test
+# Frontend gates (what CI runs: format:check, lint, type-check, test, build)
+cd frontend && npm run format:check && npm run lint && npm run type-check && npm test
 ```
+
+## Documents
+
+Once you are signed in, **Documents** in the navigation opens these guides inside Composer, so you do not need the repository. Press **Ctrl+K** (or `/`) on any documentation page to search every guide and every step. The **Flow definitions** section lists each step type with its settings, and a page for each workflow you own or are assigned shows its steps, inputs and a read-only diagram.
 
 ## Where to next
 
