@@ -558,13 +558,14 @@ async def list_workflows(
     return WorkflowListResponse(total=total, items=items, limit=limit, offset=offset)
 
 
-@router.get("/workflows/{workflow_id}", response_model=WorkflowRead)
-async def get_workflow(
-    workflow_id: str,
-    session: AsyncSession = Depends(get_session),
-    _role: tuple[str, str] = Depends(get_current_role),
-) -> WorkflowRead:  # pyright: ignore[reportUnusedFunction]
-    user_id, role = _role
+async def load_viewable_workflow(
+    session: AsyncSession, workflow_id: str, user_id: str, role: str
+) -> WorkflowRead:
+    """The workflow (redacted, with warnings) if this user may see it, else 404.
+
+    Admin sees all; the owner or anyone for a public workflow; an assignee.
+    Private, not owner, not assignee is 404, not 403 (info-leak tight, ADR-0021).
+    """
     row = await workflows_repo.get(session, workflow_id)
     if row is None:
         raise HTTPException(
@@ -577,11 +578,42 @@ async def get_workflow(
         return _to_workflow_read(row, with_warnings=True)
     if await assignments_repo.exists(session, workflow_id, user_id):
         return _to_workflow_read(row, with_warnings=True)
-    # 404 for private, not owner, not assignee — info-leak tight (ADR-0021)
+    # 404 for private, not owner, not assignee: info-leak tight (ADR-0021)
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Workflow {workflow_id!r} not found.",
     )
+
+
+async def list_viewable_workflows(
+    session: AsyncSession, user_id: str, role: str, limit: int, offset: int
+) -> tuple[list[WorkflowRead], int]:
+    """Workflows this user may open, for pages that list them.
+
+    Admin gets every workflow (mine=False); everyone else gets the ones they own
+    or are assigned (mine=True).
+    """
+    rows, total = await workflows_repo.list_page(
+        session,
+        viewer={"user_id": user_id, "is_admin": role == "admin"},
+        mine=role != "admin",
+        is_template=None,
+        is_public=None,
+        category=None,
+        limit=limit,
+        offset=offset,
+    )
+    return [_to_workflow_read(row) for row in rows], total
+
+
+@router.get("/workflows/{workflow_id}", response_model=WorkflowRead)
+async def get_workflow(
+    workflow_id: str,
+    session: AsyncSession = Depends(get_session),
+    _role: tuple[str, str] = Depends(get_current_role),
+) -> WorkflowRead:  # pyright: ignore[reportUnusedFunction]
+    user_id, role = _role
+    return await load_viewable_workflow(session, workflow_id, user_id, role)
 
 
 @router.put("/workflows/{workflow_id}", response_model=WorkflowRead)
