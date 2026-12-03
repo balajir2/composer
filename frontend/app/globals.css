@@ -2,10 +2,8 @@
 @plugin "@tailwindcss/typography";
 @import "tw-animate-css";
 
-/* The app is light-only: there is no ThemeProvider, so nothing ever sets a `.dark`
-   class. Binding `dark:` to that class (instead of the OS `prefers-color-scheme`)
-   keeps `dark:` utilities from applying on the always-light surfaces. A real dark
-   mode needs a ThemeProvider and an audit of every `dark:` class (deferred-backlog). */
+/* Dark mode is class-based: next-themes (app/providers.tsx) puts `.dark` on <html>
+   from the user's choice, or from the OS when the choice is "System". */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* next/font defines --font-jakarta on <body>, not :root, so this token must be

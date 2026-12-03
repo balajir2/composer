@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Tailwind 4 preflight dropped several v3 defaults and the app has no ThemeProvider.
-// These rules in globals.css restore the old look, so guard against their removal.
+// Tailwind 4 preflight dropped several v3 defaults.
+// These rules in globals.css restore Tailwind 3 defaults, so guard against their removal.
 const css = readFileSync(join(__dirname, "..", "app", "globals.css"), "utf8");
 
 describe("globals.css compatibility rules", () => {
@@ -13,7 +13,7 @@ describe("globals.css compatibility rules", () => {
     );
   });
 
-  it("binds dark: utilities to a .dark class (the app is light-only for now)", () => {
+  it("binds dark: utilities to the .dark class next-themes sets", () => {
     expect(css).toContain("@custom-variant dark (&:where(.dark, .dark *));");
   });
 
