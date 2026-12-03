@@ -54,6 +54,24 @@ describe("RoleNav", () => {
     expect(localStorage.getItem("composer.nav.admin")).toBe("1");
   });
 
+  it("points aria-controls only at a rendered group", () => {
+    renderAt("/runs");
+    const chevron = screen.getByRole("button", { name: "Expand Documents" });
+    expect(chevron).not.toHaveAttribute("aria-controls");
+    act(() => chevron.click());
+    const id = screen
+      .getByRole("button", { name: "Collapse Documents" })
+      .getAttribute("aria-controls");
+    expect(id && document.getElementById(id)).toBeTruthy();
+  });
+
+  it("highlights the rail's Documents icon on a docs page outside the list", () => {
+    renderAt("/docs/workflows/abc", "admin", true);
+    expect(screen.getByRole("button", { name: "Documents" }).className).toContain(
+      "bg-(--brand-pink-alpha)"
+    );
+  });
+
   it("lets the chevron close the group the current page is in", () => {
     renderAt("/docs/architecture/architecture");
     act(() => screen.getByRole("button", { name: "Collapse Documents" }).click());

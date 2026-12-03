@@ -52,7 +52,7 @@ export function MermaidBlock({ code }: { code: string }) {
   if (current?.svg) {
     return (
       <div
-        className="not-prose my-4 flex justify-center overflow-x-auto"
+        className="mermaid-diagram not-prose my-4 flex justify-center overflow-x-auto"
         // Mermaid's strict security level sanitises this SVG itself.
         dangerouslySetInnerHTML={{ __html: current.svg }}
       />

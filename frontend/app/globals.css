@@ -4,7 +4,14 @@
 
 /* Dark mode is class-based: next-themes (app/providers.tsx) puts `.dark` on <html>
    from the user's choice, or from the OS when the choice is "System". */
-@custom-variant dark (&:where(.dark, .dark *));
+/* Screen only: print always uses the light look, so no dark: utility applies there. */
+@custom-variant dark {
+  @media not print {
+    &:where(.dark, .dark *) {
+      @slot;
+    }
+  }
+}
 
 /* next/font defines --font-jakarta on <body>, not :root, so this token must be
    inlined into the utility rather than resolved at :root. */
@@ -372,8 +379,19 @@
     --background: #ffffff;
     --foreground: #3f3e46;
     --card: #ffffff;
+    --muted: #ebeaef;
     --muted-foreground: #656475;
     --heading: #2e1869;
     --border: #d7d6de;
+  }
+  /* Shiki and Mermaid paint the dark theme with inline colours that the tokens above
+     cannot reach: print code as dark text, and flip dark diagrams back to light. */
+  .dark .shiki,
+  .dark .shiki span {
+    color: #1f2328 !important;
+    background: transparent !important;
+  }
+  .dark .mermaid-diagram svg {
+    filter: invert(1) hue-rotate(180deg);
   }
 }

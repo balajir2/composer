@@ -14,7 +14,19 @@ describe("globals.css compatibility rules", () => {
   });
 
   it("binds dark: utilities to the .dark class next-themes sets", () => {
-    expect(css).toContain("@custom-variant dark (&:where(.dark, .dark *));");
+    // Screen only: printing from dark mode must not pick up any dark: utility.
+    expect(css).toMatch(
+      /@custom-variant dark \{\s*@media not print \{\s*&:where\(\.dark, \.dark \*\) \{\s*@slot;/
+    );
+  });
+
+  it("prints shiki code and mermaid diagrams readably from dark mode", () => {
+    const print = css.slice(css.lastIndexOf("@media print"));
+    expect(print).toMatch(/\.dark \.shiki[\s\S]*color:[^;]*!important/);
+    expect(print).toMatch(
+      /\.dark \.mermaid-diagram svg\s*\{\s*filter:\s*invert\(1\) hue-rotate\(180deg\)/
+    );
+    expect(print).toMatch(/--muted:\s*#/);
   });
 
   it("keeps the v3 muted placeholder colour", () => {

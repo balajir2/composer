@@ -62,10 +62,10 @@ export function AppShell({
             className="mt-1 flex w-full items-center gap-2 rounded px-2 py-1.5 text-xs text-white/60 hover:bg-white/8 hover:text-white"
           >
             {collapsed ? (
-              <PanelLeftOpen className="mx-auto size-4" />
+              <PanelLeftOpen className="mx-auto size-4" aria-hidden="true" />
             ) : (
               <>
-                <PanelLeftClose className="size-4" /> Collapse
+                <PanelLeftClose className="size-4" aria-hidden="true" /> Collapse
               </>
             )}
           </button>

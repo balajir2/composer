@@ -95,7 +95,7 @@ function GroupSection({
             aria-label={group.label}
             className={cn(
               "flex w-full items-center justify-center border-r-2 py-1.5 transition-colors motion-reduce:transition-none",
-              inside ? ACTIVE_STYLE : IDLE_STYLE
+              groupActive ? ACTIVE_STYLE : IDLE_STYLE
             )}
           >
             <Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -144,7 +144,7 @@ function GroupSection({
         <button
           type="button"
           aria-expanded={open}
-          aria-controls={`nav-group-${group.id}`}
+          aria-controls={open ? `nav-group-${group.id}` : undefined}
           aria-label={`${open ? "Collapse" : "Expand"} ${group.label}`}
           onClick={toggle}
           className="rounded p-1 text-white/70 hover:bg-white/8 hover:text-white"
