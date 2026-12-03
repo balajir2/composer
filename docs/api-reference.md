@@ -374,7 +374,7 @@ The in-app documentation (ADR-0041). Every route needs a signed-in user of any r
 | `GET /documents/steps` | `[{type, label, category, purpose}]` for every step type (the generated step reference index). |
 | `GET /documents/steps/{type}` | `{type, label, category, purpose, credentials, fields: [{name, type, required, default, description, secret}], notes}`. 404 for an unknown type. |
 | `GET /documents/workflows?limit=&offset=` | `{total, items: [{id, name, description, status, updatedAt}]}`, `limit` 1-100 (default 50). The workflows the caller owns or is assigned; admins see all. |
-| `GET /documents/workflows/{id}` | A generated page for one workflow (steps in order, inputs, warnings, graph). Visibility follows `GET /workflows/{id}`, so a workflow the caller cannot read is 404 and a public one is readable. Secret values are masked. |
+| `GET /documents/workflows/{id}` | A generated page for one workflow (steps in order, inputs, warnings, graph). Visibility follows `GET /workflows/{id}`, so a workflow the caller cannot read is 404 and a public one is readable. Secret values are masked. `canEdit` is true when the caller may edit the workflow, by the same rule as `PUT /workflows/{id}` (its owner, a user it is assigned to, or an admin); a viewer of a public workflow gets false. The page shows "Open in Designer" only when it is true. |
 
 ## Insights
 

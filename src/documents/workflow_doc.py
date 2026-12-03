@@ -172,6 +172,7 @@ class WorkflowDoc(_DocModel):
     owner_id: str | None = None
     status: str
     is_public: bool
+    can_edit: bool
     updated_at: str | None = None
     nodes: list[DocNode]
     edges: list[DocEdge]
@@ -391,8 +392,11 @@ def workflow_status(read: WorkflowRead | WorkflowRecord) -> str:
     return "draft"
 
 
-def build_workflow_doc(read: WorkflowRead) -> WorkflowDoc:
-    """The documentation page for one workflow the caller is already allowed to see."""
+def build_workflow_doc(read: WorkflowRead, *, can_edit: bool = False) -> WorkflowDoc:
+    """The documentation page for one workflow the caller is already allowed to see.
+
+    ``can_edit`` is decided by the caller (the route); this builder stays pure.
+    """
     nodes = _dicts(read.nodes)
     edges = _dicts(read.edges)
     known = {str(n["id"]) for n in nodes}
@@ -446,6 +450,7 @@ def build_workflow_doc(read: WorkflowRead) -> WorkflowDoc:
         owner_id=read.user_id,
         status=workflow_status(read),
         is_public=read.is_public,
+        can_edit=can_edit,
         updated_at=_iso(read.updated_at),
         nodes=doc_nodes,
         edges=[doc_edge(e) for e in edges],
