@@ -84,7 +84,7 @@ const SUGGESTIONS = [
 function Notice({ event }: { event: BuilderEvent }) {
   if (event.type === "stage_applied") {
     return (
-      <div className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-800">
+      <div className="flex items-center gap-1.5 rounded-lg bg-success-muted px-2.5 py-1.5 text-xs text-success">
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
         <span>
           Added to canvas · {event.node_count} nodes, {event.edge_count} connections
@@ -102,7 +102,7 @@ function Notice({ event }: { event: BuilderEvent }) {
           : null;
   if (text === null) return null;
   return (
-    <div className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+    <div className="flex items-start gap-1.5 rounded-lg bg-warning-muted px-2.5 py-1.5 text-xs text-warning">
       <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
       <span className="wrap-break-word whitespace-pre-wrap">{text}</span>
     </div>
@@ -345,7 +345,7 @@ export function BuilderPanel({
             {models && models.models.length > 1 ? (
               <select
                 aria-label="Model"
-                className="ml-auto max-w-36 truncate rounded-md border border-white/30 bg-white px-2 py-1 text-xs text-violet-950"
+                className="ml-auto max-w-36 truncate rounded-md border border-white/30 bg-background px-2 py-1 text-xs text-foreground"
                 value={model ?? models.default}
                 disabled={busy}
                 onChange={(e) => {

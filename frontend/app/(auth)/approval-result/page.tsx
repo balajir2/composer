@@ -24,28 +24,28 @@ function ApprovalResultContent() {
     status === "approved"
       ? {
           Icon: CheckCircle2,
-          color: "text-emerald-600",
+          color: "text-success",
           title: "Approved",
           message: "Your approval has been recorded. The workflow is continuing.",
         }
       : status === "rejected"
         ? {
             Icon: XCircle,
-            color: "text-rose-600",
+            color: "text-destructive",
             title: "Rejected",
             message: "Your rejection has been recorded. The workflow has stopped here.",
           }
         : status === "unrunnable"
           ? {
               Icon: AlertTriangle,
-              color: "text-amber-600",
+              color: "text-warning",
               title: "Workflow can't continue yet",
               message:
                 "Nothing was recorded. This workflow was edited while it waited and has an unfinished step. Ask the workflow owner to finish it, then use this link again.",
             }
           : {
               Icon: AlertTriangle,
-              color: "text-amber-600",
+              color: "text-warning",
               title: "Link no longer valid",
               message:
                 "This link has expired or the decision may already have been made. If you still need to act on this, open the run in Composer directly.",

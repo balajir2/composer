@@ -221,7 +221,7 @@ function VerificationCell({ model }: { model: LlmModelSummary }) {
       <div className="flex flex-col gap-0.5">
         <Badge
           variant="default"
-          className="w-fit border-emerald-200 bg-emerald-100 text-emerald-800 hover:bg-emerald-100"
+          className="w-fit border-success/30 bg-success-muted text-success hover:bg-success-muted"
         >
           verified
         </Badge>

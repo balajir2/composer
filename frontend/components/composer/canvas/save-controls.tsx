@@ -63,10 +63,7 @@ export function SaveControls({
   return (
     <div className="flex items-center gap-3">
       {warnings.length > 0 && (
-        <details
-          data-testid="save-warnings"
-          className="relative text-xs text-amber-700 dark:text-amber-400"
-        >
+        <details data-testid="save-warnings" className="relative text-xs text-warning">
           <summary className="cursor-pointer select-none">
             {`${warnings.length} ${warnings.length === 1 ? "problem" : "problems"}`}
             {warnings.some(blocksRun) && ": this workflow can't run yet"}

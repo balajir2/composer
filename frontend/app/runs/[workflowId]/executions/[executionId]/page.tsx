@@ -175,9 +175,9 @@ export default function ExecutionPage() {
         <h2 className="text-2xl font-semibold">Execution</h2>
         <div className="flex items-center gap-2">
           {status === "running" && <Loader2 className="size-4 animate-spin text-primary" />}
-          {status === "completed" && <CheckCircle2 className="size-4 text-emerald-600" />}
+          {status === "completed" && <CheckCircle2 className="size-4 text-success" />}
           {status === "failed" && <AlertCircle className="size-4 text-destructive" />}
-          {status === "waiting_approval" && <Clock className="size-4 text-amber-600" />}
+          {status === "waiting_approval" && <Clock className="size-4 text-warning" />}
           <Badge variant={status === "failed" ? "destructive" : "default"}>{status}</Badge>
         </div>
       </div>
@@ -286,7 +286,7 @@ export default function ExecutionPage() {
                     nodeStatus === "failed"
                       ? "border-destructive/40 bg-destructive/5"
                       : nodeStatus === "completed"
-                        ? "border-emerald-500/30 bg-emerald-500/5"
+                        ? "border-success/30 bg-success/5"
                         : "border-border"
                   }`}
                 >

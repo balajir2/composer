@@ -93,7 +93,7 @@ export default function TemplatesPage() {
                   <CardTitle className="text-base leading-snug">{wf.name}</CardTitle>
                   <Badge
                     variant="outline"
-                    className="border-violet-300 bg-violet-50 text-violet-800"
+                    className="border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950/40 dark:text-violet-200"
                   >
                     <Sparkles className="mr-1 h-3 w-3" />
                     Template

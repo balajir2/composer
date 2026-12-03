@@ -207,9 +207,9 @@ export function DesignerExecutionPanel({
           </p>
           <div className="mt-1 flex items-center gap-2">
             {status === "running" && <Loader2 className="size-3.5 animate-spin text-primary" />}
-            {status === "completed" && <CheckCircle2 className="size-3.5 text-emerald-600" />}
+            {status === "completed" && <CheckCircle2 className="size-3.5 text-success" />}
             {status === "failed" && <AlertCircle className="size-3.5 text-destructive" />}
-            {status === "waiting_approval" && <Clock className="size-3.5 text-amber-600" />}
+            {status === "waiting_approval" && <Clock className="size-3.5 text-warning" />}
             <Badge variant={status === "failed" ? "destructive" : "default"}>{status}</Badge>
           </div>
         </div>
@@ -229,10 +229,10 @@ export function DesignerExecutionPanel({
         {/* Inline approve/reject — mirrors OAB's in-designer ExecutionPanel
             pattern so a Run Draft pause never forces a trip to /runs. */}
         {status === "waiting_approval" && pendingApproval && (
-          <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+          <div className="mb-4 rounded-md border border-warning/40 bg-warning/5 p-3">
             <div className="mb-2 flex items-center gap-2">
-              <Clock className="size-3.5 shrink-0 text-amber-600" />
-              <p className="text-xs font-semibold tracking-wide text-amber-700 uppercase">
+              <Clock className="size-3.5 shrink-0 text-warning" />
+              <p className="text-xs font-semibold tracking-wide text-warning uppercase">
                 Approval required
               </p>
             </div>
@@ -318,7 +318,7 @@ export function DesignerExecutionPanel({
                   n.status === "failed"
                     ? "border-destructive/40 bg-destructive/5"
                     : n.status === "completed"
-                      ? "border-emerald-500/30 bg-emerald-500/5"
+                      ? "border-success/30 bg-success/5"
                       : "border-primary/30 bg-primary/5"
                 }`}
               >

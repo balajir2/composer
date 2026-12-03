@@ -50,23 +50,23 @@ export function PublishedEndpoint({
   if (variant === "inline") {
     return (
       <div
-        className="flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1"
+        className="flex items-center gap-1.5 rounded-md border border-success/30 bg-success-muted px-2 py-1"
         title={`POST ${fullUrl}`}
       >
-        <Globe className="h-3.5 w-3.5 text-emerald-700" />
+        <Globe className="h-3.5 w-3.5 text-success" />
         <Badge
           variant="default"
-          className="border-emerald-300 bg-emerald-100 text-[10px] tracking-wide text-emerald-800 uppercase hover:bg-emerald-100"
+          className="border-success/30 bg-success-muted text-[10px] tracking-wide text-success uppercase hover:bg-success-muted"
         >
           Published
         </Badge>
-        <code className="font-mono text-xs text-emerald-900">/api/run/{externalSlug}</code>
+        <code className="font-mono text-xs text-success">/api/run/{externalSlug}</code>
         <Button
           variant="ghost"
           size="icon-sm"
           onClick={handleCopy}
           aria-label="Copy endpoint URL"
-          className="h-6 w-6 text-emerald-800 hover:bg-emerald-100"
+          className="h-6 w-6 text-success hover:bg-success/10"
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
@@ -76,18 +76,18 @@ export function PublishedEndpoint({
 
   // Block variant — stacked layout for the settings page.
   return (
-    <div className="space-y-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2">
+    <div className="space-y-1.5 rounded-md border border-success/30 bg-success-muted px-3 py-2">
       <div className="flex items-center gap-2">
-        <Globe className="h-4 w-4 text-emerald-700" />
+        <Globe className="h-4 w-4 text-success" />
         <Badge
           variant="default"
-          className="border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-100"
+          className="border-success/30 bg-success-muted text-success hover:bg-success-muted"
         >
           Published
         </Badge>
       </div>
       <div className="flex items-center gap-2">
-        <code className="flex-1 rounded bg-white px-2 py-1 font-mono text-xs break-all text-emerald-900">
+        <code className="flex-1 rounded bg-card px-2 py-1 font-mono text-xs break-all text-success">
           POST {fullUrl}
         </code>
         <Button variant="outline" size="sm" onClick={handleCopy} aria-label="Copy endpoint URL">
