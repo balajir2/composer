@@ -54,6 +54,19 @@ describe("RoleNav", () => {
     expect(localStorage.getItem("composer.nav.admin")).toBe("1");
   });
 
+  it("lets the chevron close the group the current page is in", () => {
+    renderAt("/docs/architecture/architecture");
+    act(() => screen.getByRole("button", { name: "Collapse Documents" }).click());
+    expect(screen.queryByRole("link", { name: "Architecture" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand Documents" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    // Closed with its page inside: the header carries the indicator.
+    const header = screen.getByRole("link", { name: "Documents" }).parentElement as HTMLElement;
+    expect(header.className).toContain("bg-(--brand-pink-alpha)");
+  });
+
   it("shows the indicator on a group header for a docs page not in the list", () => {
     renderAt("/docs/workflows/abc");
     const header = screen.getByRole("link", { name: "Documents" });

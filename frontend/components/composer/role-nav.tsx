@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import {
@@ -77,7 +78,13 @@ function GroupSection({
   const [stored, setStored] = usePersistedFlag(`composer.nav.${group.id}`, false);
   const inside = group.items.some((it) => it.href === active);
   const groupActive = isActive(pathname, group.href) || inside;
-  const open = inside || stored;
+  // An explicit click wins for this page; otherwise an inside route opens the group.
+  const [clicked, setClicked] = useState<{ path: string; open: boolean } | null>(null);
+  const open = clicked?.path === pathname ? clicked.open : inside || stored;
+  const toggle = () => {
+    setClicked({ path: pathname, open: !open });
+    setStored(!open);
+  };
   const Icon = group.icon;
 
   if (collapsed) {
@@ -139,7 +146,7 @@ function GroupSection({
           aria-expanded={open}
           aria-controls={`nav-group-${group.id}`}
           aria-label={`${open ? "Collapse" : "Expand"} ${group.label}`}
-          onClick={() => setStored(!open)}
+          onClick={toggle}
           className="rounded p-1 text-white/70 hover:bg-white/8 hover:text-white"
         >
           <ChevronRight
