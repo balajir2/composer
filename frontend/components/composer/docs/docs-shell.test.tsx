@@ -78,6 +78,17 @@ describe("DocsShell", () => {
     expect(article?.className).toContain("prose-code:after:content-none");
   });
 
+  it("inverts prose for dark mode on screen only, so print stays dark-on-white", () => {
+    renderShell(
+      <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }]}>
+        <p>body</p>
+      </DocsShell>
+    );
+    const classes = document.querySelector("article")?.className.split(/\s+/) ?? [];
+    expect(classes).toContain("dark:not-print:prose-invert");
+    expect(classes).not.toContain("dark:prose-invert");
+  });
+
   it("shows the tree column from xl and the table of contents only from 2xl", () => {
     renderShell(
       <DocsShell breadcrumbs={[]} toc={[{ level: 2, text: "Intro", id: "intro" }]}>
