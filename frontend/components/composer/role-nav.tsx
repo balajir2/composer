@@ -2,147 +2,205 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ChevronRight } from "lucide-react";
 
-type NavItem = {
-  href: string;
-  label: string;
-  /** Path prefix that also lights this item, so every page in a section highlights it. */
-  match?: string;
-  /** Active only on `href` itself (and `match`), never on deeper paths. */
-  exact?: boolean;
-};
-type NavGroup = {
-  label: string;
-  /** The group's "landing" page — the section header itself is clickable. */
-  href: string;
-  items: NavItem[];
-  /** Role gate.  When set, only users with the matching role see the group. */
-  adminOnly?: boolean;
-};
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
-// Top-level groups, displayed top-to-bottom.  Each renders as a section
-// header (uppercase label) with its sub-items indented underneath, so the
-// hierarchy reads like a proper menu rather than the previous flat list.
-const NAV_GROUPS: NavGroup[] = [
-  {
-    label: "Designer",
-    href: "/designer",
-    items: [
-      { href: "/designer", label: "Workflows" },
-      { href: "/designer/insights", label: "Insights" },
-    ],
-  },
-  {
-    label: "Run workflows",
-    href: "/runs",
-    items: [
-      { href: "/runs", label: "Run a workflow" },
-      { href: "/runs/history", label: "History" },
-      { href: "/runs/api-keys", label: "API keys" },
-    ],
-  },
-  {
-    label: "Documents",
-    href: "/docs",
-    items: [
-      { href: "/docs", label: "Overview", match: "/docs/overview", exact: true },
-      { href: "/docs/manuals/getting-started", label: "User manuals", match: "/docs/manuals" },
-      { href: "/docs/flows/steps", label: "Flow definitions", match: "/docs/flows" },
-      {
-        href: "/docs/architecture/architecture",
-        label: "Architecture",
-        match: "/docs/architecture",
-      },
-      { href: "/docs/operations/overview", label: "Operations", match: "/docs/operations" },
-      { href: "/docs/api/reference", label: "API reference", match: "/docs/api" },
-    ],
-  },
-  {
-    label: "Admin",
-    href: "/admin",
-    adminOnly: true,
-    items: [
-      { href: "/admin", label: "Dashboard" },
-      { href: "/admin/insights", label: "Insights" },
-      { href: "/admin/users", label: "Users" },
-      { href: "/admin/mcp-servers", label: "MCP servers" },
-      { href: "/admin/tools", label: "Built-in tools" },
-      { href: "/admin/llm-keys", label: "LLM keys" },
-      { href: "/admin/llm-models", label: "LLM models" },
-      { href: "/admin/workflows", label: "Workflows" },
-    ],
-  },
-];
+import { activeHref, isActive, navFor, type NavGroup, type NavLink } from "./nav/nav-config";
+import { usePersistedFlag } from "./nav/use-persisted-flag";
 
-function isActive(pathname: string, href: string): boolean {
-  if (pathname === href) return true;
-  // Stricter prefix-match: only matches when the next character is "/" so
-  // "/runs" doesn't claim "/runs-archive" as active.
-  return pathname.startsWith(href + "/");
+const ACTIVE_STYLE = "border-(--brand-pink) bg-(--brand-pink-alpha) font-semibold text-white";
+const IDLE_STYLE = "border-transparent text-white/70 hover:bg-white/8 hover:text-white";
+
+function EntryLink({
+  link,
+  active,
+  collapsed,
+  indent,
+}: {
+  link: NavLink;
+  active: boolean;
+  collapsed: boolean;
+  indent?: boolean;
+}) {
+  const Icon = link.icon;
+  const className = cn(
+    "flex items-center gap-2.5 border-r-2 py-1.5 text-[0.82rem] transition-colors motion-reduce:transition-none",
+    collapsed ? "justify-center px-0" : indent ? "pr-4 pl-8" : "px-4",
+    active ? ACTIVE_STYLE : IDLE_STYLE
+  );
+  const body = (
+    <>
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
+      <span className={collapsed ? "sr-only" : undefined}>{link.label}</span>
+    </>
+  );
+  if (!collapsed) {
+    return (
+      <Link href={link.href} className={className} aria-current={active ? "page" : undefined}>
+        {body}
+      </Link>
+    );
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Link href={link.href} className={className} aria-current={active ? "page" : undefined} />
+        }
+      >
+        {body}
+      </TooltipTrigger>
+      <TooltipContent side="right">{link.label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
-function itemMatches(pathname: string, it: NavItem): boolean {
-  if (pathname === it.href || (it.match !== undefined && isActive(pathname, it.match))) return true;
-  return !it.exact && isActive(pathname, it.href);
+function GroupSection({
+  group,
+  pathname,
+  active,
+  collapsed,
+}: {
+  group: NavGroup;
+  pathname: string;
+  active: string | null;
+  collapsed: boolean;
+}) {
+  const [stored, setStored] = usePersistedFlag(`composer.nav.${group.id}`, false);
+  const inside = group.items.some((it) => it.href === active);
+  const groupActive = isActive(pathname, group.href) || inside;
+  const open = inside || stored;
+  const Icon = group.icon;
+
+  if (collapsed) {
+    return (
+      <div data-active={String(groupActive)}>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={group.label}
+            className={cn(
+              "flex w-full items-center justify-center border-r-2 py-1.5 transition-colors motion-reduce:transition-none",
+              inside ? ACTIVE_STYLE : IDLE_STYLE
+            )}
+          >
+            <Icon className="size-4 shrink-0" aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="right" align="start" className="w-auto min-w-48">
+            {group.items.map((it) => {
+              const ItemIcon = it.icon;
+              return (
+                <DropdownMenuItem
+                  key={it.href}
+                  render={
+                    <Link href={it.href} aria-current={it.href === active ? "page" : undefined} />
+                  }
+                  className={it.href === active ? "font-semibold" : undefined}
+                >
+                  <ItemIcon aria-hidden="true" />
+                  {it.label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col">
+      <div
+        data-active={String(groupActive)}
+        className={cn(
+          "flex items-center border-r-2 pr-2 transition-colors motion-reduce:transition-none",
+          inside && !open ? ACTIVE_STYLE : "border-transparent"
+        )}
+      >
+        <Link
+          href={group.href}
+          className={cn(
+            "flex flex-1 items-center gap-2.5 py-1.5 pl-4 text-[0.82rem]",
+            groupActive ? "font-semibold text-white" : "text-white/70 hover:text-white"
+          )}
+        >
+          <Icon className="size-4 shrink-0" aria-hidden="true" />
+          <span>{group.label}</span>
+        </Link>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`nav-group-${group.id}`}
+          aria-label={`${open ? "Collapse" : "Expand"} ${group.label}`}
+          onClick={() => setStored(!open)}
+          className="rounded p-1 text-white/70 hover:bg-white/8 hover:text-white"
+        >
+          <ChevronRight
+            className={cn(
+              "size-4 transition-transform motion-reduce:transition-none",
+              open && "rotate-90"
+            )}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+      {open && (
+        <div
+          id={`nav-group-${group.id}`}
+          className="flex animate-in flex-col fade-in slide-in-from-top-1 motion-reduce:animate-none"
+        >
+          {group.items.map((it) => (
+            <EntryLink
+              key={it.href}
+              link={it}
+              active={it.href === active}
+              collapsed={false}
+              indent
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function RoleNav({
   userRole,
+  collapsed = false,
 }: {
-  /** Renders all groups the user has access to.  Members see Designer +
-   *  Run workflows; admins additionally see the Admin group. */
+  /** Members see the task entries and Documents; admins additionally see Admin. */
   userRole: "admin" | "member";
+  /** Icon rail: labels hidden, groups become flyout menus. */
+  collapsed?: boolean;
 }) {
   const pathname = usePathname();
-  const visible = NAV_GROUPS.filter((g) => !g.adminOnly || userRole === "admin");
+  const { entries, groups } = navFor(userRole);
+  // One list, so exactly one link is current.
+  const active = activeHref(pathname, [...entries, ...groups.flatMap((g) => g.items)]);
 
   return (
-    <nav className="flex flex-col gap-4">
-      {visible.map((group) => {
-        // The group is "active" if any of its items (or the group's own
-        // href) matches the current path.  We use this to highlight the
-        // section header so users always know where they are at a glance.
-        const groupActive =
-          isActive(pathname, group.href) || group.items.some((it) => itemMatches(pathname, it));
-        return (
-          <div key={group.href} className="flex flex-col">
-            <Link
-              href={group.href}
-              className={
-                "px-4 pt-0.5 pb-1 text-[0.65rem] font-bold tracking-[1.5px] uppercase transition-colors " +
-                (groupActive ? "text-white" : "text-white/40 hover:text-white/70")
-              }
-            >
-              {group.label}
-            </Link>
-            <div className="flex flex-col">
-              {group.items.map((it) => {
-                // A sibling with a longer matching href wins, so "/designer/insights"
-                // does not also light up "Workflows" ("/designer").
-                const active =
-                  itemMatches(pathname, it) &&
-                  !group.items.some(
-                    (o) => o.href.length > it.href.length && itemMatches(pathname, o)
-                  );
-                return (
-                  <Link
-                    key={it.href}
-                    href={it.href}
-                    className={
-                      "flex items-center border-r-2 py-1.5 pr-4 pl-7 text-[0.82rem] transition-colors " +
-                      (active
-                        ? "border-(--brand-pink) bg-(--brand-pink-alpha) font-semibold text-white"
-                        : "border-transparent text-white/65 hover:bg-white/8 hover:text-white")
-                    }
-                  >
-                    {it.label}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-    </nav>
+    <TooltipProvider>
+      <nav className="flex flex-col gap-1">
+        {entries.map((e) => (
+          <EntryLink key={e.href} link={e} active={e.href === active} collapsed={collapsed} />
+        ))}
+        {groups.map((g) => (
+          <GroupSection
+            key={g.id}
+            group={g}
+            pathname={pathname}
+            active={active}
+            collapsed={collapsed}
+          />
+        ))}
+      </nav>
+    </TooltipProvider>
   );
 }
