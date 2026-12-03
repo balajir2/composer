@@ -131,7 +131,7 @@ Common mitigations by failure class:
 ```
 1. Confirm with the provider's status page (Anthropic / OpenAI / etc.)
 2. If single-provider outage: comms to the customer, no Composer-side mitigation possible
-3. If Composer-side (key issue / verification mismatch): rotate the key in Admin → LLM keys, click Verify on the affected models
+3. If Composer-side (key issue / verification mismatch): rotate the key in Admin → Models & keys → API keys, click Verify on the affected models
 4. If the provider's outage is sustained, point customer workflows at a different provider as a temporary fallback
 ```
 
@@ -245,7 +245,7 @@ On a non-Cloud-Run host with `EXECUTION_SWEEPER_INTERVAL_SECONDS > 0`, expect `e
 
 ```
 1. The base64-blob sanitiser (src/mcp/sanitize.py) handles this defensively, but if a different shape of malformed response is causing failures:
-2. Disable the offending MCP server (Admin → MCP servers → toggle enabled=false). Workflows that reference it will fail fast with a clear error.
+2. Disable the offending MCP server (Admin → Tools & MCP → MCP servers → toggle enabled=false). Workflows that reference it will fail fast with a clear error.
 3. Investigate the server's actual response with `curl -X POST <mcp-url>/rpc -d '{"method":"tools/list",...}'` to see the raw shape.
 4. If a sanitiser update is needed, that's a code change → release path; not a runtime mitigation.
 ```
@@ -309,7 +309,7 @@ The following are responses to incidents we've seen before. They're shorter than
 The Verify probe noticed an LLM model is no longer reachable for the configured key, auto-disabled it, and workflows referencing it now fail fast. This is **expected behaviour** — better to fail clearly than to retry ambiguously.
 
 Mitigation:
-1. Admin → LLM models → find the disabled model
+1. Admin → Models & keys → Models → find the disabled model
 2. Verify it again to confirm it's still unavailable
 3. If a replacement model exists (e.g., Google retired `gemini-2.0-flash` → switch to `gemini-2.5-flash`), enable the replacement
 4. The agent panel surfaces "(unavailable — pick a replacement)" for affected workflows; designers can swap in the replacement and re-publish

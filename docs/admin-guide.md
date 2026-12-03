@@ -91,7 +91,7 @@ Lists the built-in tool providers and registered MCP tools, with a test-connecti
 
 ### Deployment settings
 
-API only (`/admin/deployment-settings`); the Built-in tools page is the UI for the `tool.<name>.enabled` keys.
+API only (`/admin/deployment-settings`); the Built-in tools tab is the UI for the `tool.<name>.enabled` keys.
 
 Per-deployment toggles stored as plain strings in `deployment_settings`. Currently used for:
 

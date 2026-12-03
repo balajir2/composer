@@ -56,7 +56,7 @@ metering/billing enforcement subsystem for these commercial quotas.
 | Workflow count | Soft-block at the cap: existing workflows still work; creating new ones requires plan upgrade or removing one. |
 | External-invoke endpoints | Soft-block at the cap as above. |
 | Document uploads | Same as executions. |
-| LLM token spend | Pass-through — billed by your provider, not by Composer. We surface the daily totals in admin → LLM keys for visibility. |
+| LLM token spend | Pass-through — billed by your provider, not by Composer. We surface the daily totals in Admin → Models & keys → API keys for visibility. |
 
 We notify the primary technical contact at 80% of any quota and again at 100%. Enterprise plans typically negotiate either no overages or a transparent per-unit overage rate.
 

@@ -117,7 +117,7 @@ The LLM providers, tool providers, and vector DBs are **outside our control**. C
 If you're hitting Anthropic's or OpenAI's rate limits, the options are:
 
 1. **Upgrade the LLM plan tier.** Each provider has a tier ladder.
-2. **Split across keys.** Add multiple keys for the same provider in Admin → LLM keys; today the dispatcher uses the first match — multi-key load balancing is on the [`../saas/roadmap.md`](../saas/roadmap.md). For now, manually rotate the active key under heavy load.
+2. **Split across keys.** Add multiple keys for the same provider in Admin → Models & keys → API keys; today the dispatcher uses the first match — multi-key load balancing is on the [`../saas/roadmap.md`](../saas/roadmap.md). For now, manually rotate the active key under heavy load.
 3. **Fall back to a different provider.** Workflows can target any provider; a designer could publish two versions (one Anthropic, one OpenAI) and the calling system could pick.
 4. **Cache where appropriate.** For workflows with repetitive prompts, the LLM providers' prompt-caching features dramatically reduce per-call cost + latency. Configure on the agent node.
 

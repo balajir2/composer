@@ -197,7 +197,7 @@ Branches on a **judgment call**, not a formula — the LLM/judgment-provider cou
 - **Binary** — two outgoing handles, `true` / `false`. Set **Instruction** to the yes/no question.
 - **Choice** — one outgoing handle per configured **Option** (label + optional description). No condition string to write; the number and names of handles come directly from the options list.
 
-**Provider** picks the backend: `llm` (default — routes through Composer's existing model stack, same `provider/model` convention as `agent`) or `typesafe` (TypeSafe's Jev, a purpose-built structured-decision model — reachable only from this node, never from any other node's model field). **Model** follows the selected provider's own catalog (Admin → LLM models).
+**Provider** picks the backend: `llm` (default — routes through Composer's existing model stack, same `provider/model` convention as `agent`) or `typesafe` (TypeSafe's Jev, a purpose-built structured-decision model — reachable only from this node, never from any other node's model field). **Model** follows the selected provider's own catalog (Admin → Models & keys → Models).
 
 Optionally add **Examples** — `{input, result}` pairs for binary mode, `{input, option}` for choice mode — folded into the judgment call as few-shot guidance. For the `llm` provider these become real few-shot conversation turns; TypeSafe has no native few-shot mechanism, so its provider folds them into descriptive `criteria` text instead — a weaker signal, not equivalent behavior.
 

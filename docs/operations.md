@@ -24,7 +24,7 @@ A completed deployment passes all of these smoke tests:
 - `GET /health` returns 200 while the process responds (liveness)
 - `GET /ready` returns 200 only after the database schema and critical runtime initialization are ready
 - A test user can register / sign in via SSO
-- Admin can save an LLM API key via Admin → LLM keys and a designer can run a workflow that uses it
+- Admin can save an LLM API key via Admin → Models & keys → API keys and a designer can run a workflow that uses it
 - An external invoke (`POST /api/run/{slug}` with `Bearer ck_...`) executes successfully
 - `POST /internal/sweep` returns 200 when called with a valid OIDC token from the `composer-sweep` Cloud Scheduler job (or, in local/dev where Cloud Tasks isn't provisioned, the `execution_sweeper: started ...` boot log line appears for the in-process fallback loop)
 
@@ -92,7 +92,7 @@ For Azure SSO add `AUTH_AZURE_AD_*` plus the NextAuth secret. For LangSmith trac
 | Auth flow end-to-end | Daily | Sign in, run a workflow, sign out |
 | LangSmith trace count | Daily | `composer-production` project — if traces stop, tracing's broken |
 | Postgres connection pool | Weekly | Neon dashboard — alert at 80% of plan |
-| LLM key verification | Monthly | Admin → LLM models → click Verify on each row |
+| LLM key verification | Monthly | Admin → Models & keys → Models → click Verify on each row |
 | `composer-sweep` / `composer-poll-file-triggers` Cloud Scheduler jobs succeeding | Weekly | Cloud Scheduler console — a run of failures usually means OIDC push-auth drift (see [`operations/gcp-cloud-run-setup.md`](operations/gcp-cloud-run-setup.md#composer-sweep-isnt-running-alarm)) |
 
 ## Disaster recovery
