@@ -12,8 +12,8 @@ What admins do day-to-day through Composer's UI. For operational tasks that requ
 | Update any workflow (`PUT /workflows/{id}`) | ✓ | 403 |
 | Reassign any workflow's owner (`PATCH /workflows/{id}/owner`) | ✓ | 403 |
 | Update any MCP server's `isShared` flag | ✓ | 403 |
-| LLM keys CRUD (`/admin/llm-keys`) | ✓ | 403 |
-| LLM models CRUD + Verify (`/admin/llm-models`) | ✓ | 403 |
+| LLM keys CRUD (`/admin/llm-keys`, the **API keys** tab of Admin → Models & keys) | ✓ | 403 |
+| LLM models CRUD + Verify (`/admin/llm-models`, the **Models** tab) | ✓ | 403 |
 | User role management (`/admin/users`) | ✓ | 403 |
 | Deployment settings (`/admin/deployment-settings`) | ✓ | 403 |
 | All-workflows view (global feed at `/admin/workflows`) | ✓ | 403 |
@@ -22,7 +22,7 @@ Becoming admin is **not** self-serve — there's no UI to promote yourself. Run 
 
 ## The admin console
 
-Path: `/admin`. The sidebar shows a Dashboard (counts of users, workflows, production workflows and recent executions) and these sections: Users, MCP servers, Built-in tools, LLM keys, LLM models and Workflows. Deployment settings has no page of its own; see [Built-in tools](#built-in-tools) and [Deployment settings](#deployment-settings).
+Path: `/admin`. The sidebar shows a Dashboard (counts of users, workflows, production workflows and recent executions) and these sections: Users, Models & keys (tabs Models and API keys), Tools & MCP (tabs Built-in tools and MCP servers) and All workflows. The Admin group sits in the sidebar and opens and closes with its chevron. The old `/admin/llm-models`, `/admin/llm-keys` and `/admin/mcp-servers` URLs still redirect to the new pages. Your own API keys, Change password and the theme switch are in the account menu at the foot of the sidebar, not under Admin. Deployment settings has no page of its own; see [Built-in tools](#built-in-tools) and [Deployment settings](#deployment-settings).
 
 ### Users
 
@@ -38,7 +38,7 @@ There is also an API to revoke one of a user's API keys (`POST /admin/users/{id}
 
 ### LLM models
 
-Path: `/admin/llm-models`.
+Path: `/admin/models` (the **Models** tab; `/admin/llm-models` redirects here).
 
 Curates the model catalog designers see in the agent node's Model dropdown.
 
@@ -61,7 +61,7 @@ The auto-disable on `unavailable` is what closes the gap where (e.g.) Google ret
 
 ### LLM keys
 
-Path: `/admin/llm-keys`.
+Path: `/admin/models?tab=keys` (the **API keys** tab; `/admin/llm-keys` redirects here).
 
 Where the actual API keys live (encrypted, source of truth).
 
@@ -77,7 +77,7 @@ Where the actual API keys live (encrypted, source of truth).
 
 ### MCP servers
 
-Path: `/admin/mcp-servers`.
+Path: `/admin/tools?tab=mcp` (the **MCP servers** tab of Tools & MCP; `/admin/mcp-servers` redirects here, including the OAuth return).
 
 Lists every MCP server registered in the system (across all users). The admin's main job here is the **`isShared` toggle** — when on, the MCP server is discoverable + usable by every designer. When off (default), only the user who registered it can use it.
 
@@ -85,7 +85,7 @@ The shared-token fallback (per ADR-0008): when User B uses a shared MCP server b
 
 ### Built-in tools
 
-Path: `/admin/tools`.
+Path: `/admin/tools` (the **Built-in tools** tab of Tools & MCP).
 
 Lists the built-in tool providers and registered MCP tools, with a test-connection button per tool and an enable/disable toggle for built-in tools (stored as a deployment setting, below).
 
@@ -149,19 +149,19 @@ Admins see everything others see, and the **Workflows** page under Flow definiti
 
 ### Rotating an LLM API key
 
-1. **Admin → LLM keys** → open the provider's row → paste the new value → save.
+1. **Admin → Models & keys → API keys** → open the provider's row → paste the new value → save.
 2. Click **Test** to confirm it works.
 3. If the key is also used by other services (LangSmith for tracing, etc.), follow [`operations/llm-keys.md`](operations/llm-keys.md) to sync to runtime env vars.
 
 ### Rolling out a new model
 
-1. **Admin → LLM models** → **Add model** → pick provider, select from the live list.
+1. **Admin → Models & keys → Models** → **Add model** → pick provider, select from the live list.
 2. Click **Verify** on the new row to confirm it's invocable with the current key.
 3. Designers see it in the agent node's Model dropdown immediately (the dropdown re-fetches; no cache to bust).
 
 ### Removing a stale model
 
-1. **Admin → LLM models** → **Verify** on the suspect row.
+1. **Admin → Models & keys → Models** → **Verify** on the suspect row.
 2. If it returns `unavailable`, the row auto-disables — no further action needed.
 3. If you want to remove it entirely, click **Delete**. The row is gone, but workflows that referenced it will fail fast at the agent executor with a clear "model X is marked unavailable" error.
 

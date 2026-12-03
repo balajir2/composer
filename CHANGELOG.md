@@ -8,6 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — task-named navigation, pinned shell and dark theme (2026-12-03)
+
+- **Why:** the sidebar had grown role-named sections with duplicate Insights, three admin pages per job, account actions in the main list and a header that scrolled away; the app was light-only.
+- **What:** one task-named sidebar (Workflows, Run, History, Insights, Documents, Admin) with remembered tuck-ins and an icon rail; a pinned sidebar and header; an account menu (API keys, Change password, theme, Sign out); merged admin pages `/admin/models` (Models, API keys) and `/admin/tools` (Built-in tools, MCP servers) with the old URLs redirecting, including the MCP OAuth return; Light / Dark / System theme per browser with WCAG AA palettes and a contrast test; print stays light. Visual review fixed the Agent node icon in dark, the React Flow attribution box, the stretched tab strip and the canvas height. No backend change. See ADR-0043.
+
 ### Fixed — the AI Builder's default model had been retired (2026-12-02)
 
 - **Why:** Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and it was the code default for "Build with AI" (`DEFAULT_BUILDER_MODEL`). Where no admin had chosen a builder model, every builder request failed with a 404 from Anthropic. The live provider smoke run after PR #70 found it.

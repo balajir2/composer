@@ -1197,3 +1197,28 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 - Token usage capture (Insights) is unchanged: it reads `usage_metadata`, which langchain-anthropic 1.7 still fills from the SDK 2.x `Usage` model (covered by a test).
 
 **Related.** ADR-0006 (provider dispatch), ADR-0038 (Insights).
+
+## ADR-0043: Task-named navigation, one account menu, and a class-based dark theme
+
+**Date.** 2026-12-03. **Status.** Accepted; in PR (branch `feat/shell-nav-dark-theme`). Frontend only: no API, schema or Alembic change.
+
+**Context.** The sidebar had grown by accretion: role-named sections (Designer, End User, Admin) each with their own Insights, three admin pages for what is one job (LLM keys, LLM models; built-in tools, MCP servers), per-user API keys and Change password as sidebar entries, and a header that scrolled away with the page. The app was also light-only: the `.dark` token block never applied because nothing set the class (see the 2026-12-02 backlog entry).
+
+**Decision.**
+- **Navigation is named for the task, not the role.** One list: Workflows, Run, History, Insights, plus two tuck-ins, Documents and Admin, that open to their own pages. Role only decides what shows (Workflows needs the designer role, Admin the admin role). A single Insights entry replaces the per-role ones; the page shows the scope the user is allowed.
+- **Tuck-ins remember themselves.** Each group opens and closes with its chevron, auto-opens when the current page is inside it, and stores the choice per browser in `localStorage` (`composer.nav.<group>`; `composer.nav.collapsed` for the rail). Every access is in try/catch so blocked storage degrades to defaults.
+- **The sidebar is pinned.** The shell is a fixed-height flex row; only the content column scrolls (`#app-content`), so the sidebar and the page header stay in view. The sidebar collapses to an icon rail; collapsed groups show their items in a flyout.
+- **One account menu** at the foot of the sidebar holds API keys, Change password, the theme switch and Sign out. These are per-person, not per-task, so they leave the main list.
+- **Merged admin pages.** `/admin/models` (tabs Models and API keys) and `/admin/tools` (tabs Built-in tools and MCP servers), with the active tab in `?tab=`. The old URLs `/admin/llm-models`, `/admin/llm-keys` and `/admin/mcp-servers` redirect, preserving the query string: the MCP OAuth callback in the backend still returns to `/admin/mcp-servers?oauth=...&detail=...`, which becomes `/admin/tools?tab=mcp&oauth=...&detail=...`. Backend API paths are unchanged.
+- **Theme model.** `next-themes` `ThemeProvider` with `attribute="class"`, `defaultTheme="system"`, `enableSystem`, `disableTransitionOnChange`, and `suppressHydrationWarning` on `<html>`; `@custom-variant dark (&:where(.dark, .dark *))` stays. The choice (Light, Dark, System) is per browser and is never sent to the server. next-themes' inline script sets the class before first paint, so a reload does not flash light.
+- **Accessible palettes with a guard.** Light and dark semantic tokens are chosen to meet WCAG AA (body pairs at least 4.5:1, large text and controls at least 3:1). `frontend/lib/theme-contrast.test.ts` computes the ratios for the key token pairs from `globals.css` and fails if a palette change drops below them.
+- **Print stays light.** The sidebar and header are hidden in print, and Documents force the light palette for printing even when the screen is dark.
+- **Reduced motion.** Sidebar width and flyout transitions use `motion-reduce:` utilities.
+
+**Consequences.**
+- Bookmarks and links to the old admin URLs keep working through redirects; documentation now names the pages Models & keys and Tools & MCP.
+- New colours must use semantic tokens (or carry a `dark:` variant); a hard-coded light colour shows up as a defect in dark mode. The visual review for this change fixed three: the Agent node icon (deep purple on a transparent tile), the React Flow attribution box, and the tab strip stretching because the Tabs primitive keys off `data-horizontal`, which the installed Base UI does not emit. It also gave the canvas the height the pinned shell leaves.
+- The theme is not stored with the account, so a user on two browsers picks it twice. Server-side storage was left out of scope.
+- Smoke e2e (`frontend/e2e/shell.spec.ts`) covers the pinned sidebar and theme persistence.
+
+**Related.** ADR-0041 (in-app Documents), ADR-0042 (Tailwind 4, Next.js 16); design `docs/superpowers/specs/2026-12-03-shell-navigation-and-dark-theme-design.md`.
