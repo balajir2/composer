@@ -342,6 +342,6 @@ That's it. Everything you need is here or linked from here.
 
 ## Links
 
-- **Composer repo:** `https://github.com/balajir2/composer` (private)
+- **Composer repo:** `https://github.com/balajir2/composer` (public, MIT licence)
 - **OAB repo (frozen reference):** `D:/GitHub/open-agent-builder` → `https://github.com/balajir2/open-agent-builder`
 - **Original OAB design discussion lives in:** `open-agent-builder/docs/archive/phase-history/specs/` (mirrored here in `composer/docs/design/`)

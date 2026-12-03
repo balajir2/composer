@@ -258,12 +258,17 @@ everything after it, runs twice. Save and run only warn or refuse for the Join a
 (`join_collision` covers a collision *before a Join*). Question to answer: refuse the shape on
 run, or make every multi-input step wait like a Join?
 
-## 🔴 Two flaky integration tests
+## 🔴 Flaky integration tests (on watch)
 
 - `tests/integration/sqla_phase4b/test_resume_races.py::test_in_app_resume_vs_email_confirm[3]`
   (the `[3]` parametrised case) fails intermittently.
 - `tests/integration/db/repos/test_rate_limits.py::test_check_denies_within_the_lock_timeout_when_the_bucket_is_held`
   fails intermittently around the lock timeout.
+- `tests/integration/test_builder_runs_executor.py::test_execution_start_visibility_owner_assignee_admin_public`
+  (added 2026-12-03): failed once in a local run of `documents` plus `sqla_phase3`, passed when re-run on its own.
+
+**Watch (owner's decision, 2026-12-03):** when any of these fails in CI, keep the job log (the assertion, the
+response codes and the timings) and add it here before changing anything.
 
 Cause not yet diagnosed; both are suspected timing sensitivity, so check for a deterministic hand-off
 (an event or barrier) before loosening any assertion.
@@ -304,7 +309,7 @@ lines or patterns instead.
 Resolved 2026-12-01: each allowed line is listed with a count, so a new mention in an allowed file fails
 (checked by temporarily adding one).
 
-## 🟢 Redundant `workflow_executions_workflow_id_idx` (RESOLVED, deploys with 0008)
+## 🟢 Redundant `workflow_executions_workflow_id_idx` (RESOLVED, live since PR #68)
 
 Revision `0007_llm_usage` added `(workflow_id, started_at)` on `workflow_executions` for Insights. Its leading
 column makes the older single-column `workflow_executions_workflow_id_idx` redundant. It is kept for now
@@ -330,7 +335,10 @@ durations in a slim column or table (or pre-aggregate daily). The approval-wait 
 seeded data and stay out of the CI smoke set (`auth`, `security-headers`, `builder-race`). The fix was
 type-checked but not run against a live backend.
 
-## 🟡 Workflow API returns non-standard secret headers and URL query secrets unmasked
+## 🔴 Workflow API returns non-standard secret headers and URL query secrets unmasked
+
+**Raised to 🔴 on 2026-12-03:** the repository is public now, so the masking rules are readable by anyone, and every
+user who can view a workflow (owner, admin, assignee, or anyone for a public workflow) receives these values.
 
 `GET /workflows/{id}` (and the other workflow responses) redact only the known credential fields: the Jira and
 Confluence `apiToken`, the vector-db keys, and the HTTP headers named in `SENSITIVE_HEADER_NAMES`. A custom secret
