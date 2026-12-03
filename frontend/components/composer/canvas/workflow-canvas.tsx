@@ -101,7 +101,7 @@ function NodeChip({ type, id, data }: NodeChipProps) {
           data-testid="node-warning"
           aria-label={warnings.join(" ")}
           title={warnings.join(" ")}
-          className="absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full bg-amber-500 text-white shadow-sm"
+          className="absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full bg-warning text-warning-foreground shadow-sm"
         >
           <AlertTriangle className="size-3" />
         </span>
@@ -225,7 +225,7 @@ function BranchingNode({ id, data, type }: NodeProps<NodeData>) {
               }}
             />
             <span
-              className="pointer-events-none absolute rounded-sm bg-white/95 px-1 py-0.5 text-[10px] font-medium tracking-wide text-foreground uppercase shadow-xs select-none"
+              className="pointer-events-none absolute rounded-sm bg-card/95 px-1 py-0.5 text-[10px] font-medium tracking-wide text-foreground uppercase shadow-xs select-none"
               style={{
                 left: 18,
                 top: -2,
@@ -612,7 +612,7 @@ export function WorkflowCanvas({
             fitView
             className="h-full w-full"
           >
-            <Background gap={18} size={1.2} color="#d7d6de" />
+            <Background gap={18} size={1.2} color="var(--canvas-dot)" />
             <Controls className="shadow-md!" />
           </ReactFlow>
 

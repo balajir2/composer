@@ -125,7 +125,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 # or any of: OPENAI_API_KEY, GOOGLE_API_KEY, GROQ_API_KEY
 ```
 
-These can be added after deployment via the admin UI (Admin → LLM keys), but at least one must be set or admins can't run a smoke test.
+These can be added after deployment via the admin UI (Admin → Models & keys → API keys), but at least one must be set or admins can't run a smoke test.
 
 ### Recommended — SSO
 
@@ -210,19 +210,19 @@ Azure SSO deployments:
 3. Promote via SQL as above.
 4. Subsequent admins are promoted via the admin UI (Admin → Users → role toggle).
 
-**Done when**: the admin can see Admin → Users, Admin → LLM keys, Admin → MCP servers in the left nav.
+**Done when**: the admin can see Admin → Users, Admin → Models & keys, Admin → Tools & MCP in the left nav.
 
 ## Phase 5 — Configure LLM provider keys
 
 Walk through [llm-keys.md](llm-keys.md) for each provider you intend to enable. For each:
 
-1. Admin → LLM keys → Add → paste the key → save.
+1. Admin → Models & keys → API keys → Add → paste the key → save.
 2. Click **Test** on the row to confirm the key works (issues a 1-token call).
-3. Admin → LLM models → for each model the customer's workflows will use, click **Verify**. Models that fail Verify are auto-disabled and won't appear in designer dropdowns.
+3. Admin → Models & keys → Models → for each model the customer's workflows will use, click **Verify**. Models that fail Verify are auto-disabled and won't appear in designer dropdowns.
 
 If you've also set the keys as backend env vars (Phase 2), the `composer keys sync --target vercel` CLI keeps the two in sync — see [llm-keys.md](llm-keys.md). Otherwise the Postgres-stored value is authoritative.
 
-**Done when**: Admin → LLM models shows at least one verified model, with `verificationStatus=ok`.
+**Done when**: Admin → Models & keys → Models shows at least one verified model, with `verificationStatus=ok`.
 
 ## Phase 6 — Configure SSO (if not done in Phase 1)
 

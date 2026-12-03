@@ -1,115 +1,101 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RoleNav } from "./role-nav";
 
 const nav = vi.hoisted(() => ({ path: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => nav.path }));
 
-afterEach(cleanup);
-
-const ACTIVE = "font-semibold";
-
-function group(label: string): HTMLElement {
-  const header = screen.getByRole("link", { name: new RegExp(`^${label}$`) });
-  return header.parentElement as HTMLElement;
-}
-function isActive(g: HTMLElement, name: string): boolean {
-  return within(g).getByRole("link", { name }).className.includes(ACTIVE);
-}
-function renderAt(path: string) {
-  nav.path = path;
-  render(<RoleNav userRole="admin" />);
-}
-
-describe("RoleNav item highlighting", () => {
-  it("highlights only Insights on /designer/insights", () => {
-    renderAt("/designer/insights");
-    const g = group("Designer");
-    expect(isActive(g, "Insights")).toBe(true);
-    expect(isActive(g, "Workflows")).toBe(false);
-  });
-
-  it("keeps Insights active with a trailing slash", () => {
-    renderAt("/designer/insights/");
-    const g = group("Designer");
-    expect(isActive(g, "Insights")).toBe(true);
-    expect(isActive(g, "Workflows")).toBe(false);
-  });
-
-  it.each(["/designer", "/designer/abc"])("highlights Workflows on %s", (path) => {
-    renderAt(path);
-    const g = group("Designer");
-    expect(isActive(g, "Workflows")).toBe(true);
-    expect(isActive(g, "Insights")).toBe(false);
-  });
-
-  it("highlights Users, not Dashboard, on /admin/users", () => {
-    renderAt("/admin/users");
-    const g = group("Admin");
-    expect(isActive(g, "Users")).toBe(true);
-    expect(isActive(g, "Dashboard")).toBe(false);
-  });
-
-  it("highlights Dashboard on /admin", () => {
-    renderAt("/admin");
-    expect(isActive(group("Admin"), "Dashboard")).toBe(true);
-  });
-
-  it("highlights History, not Run a workflow, on /runs/history", () => {
-    renderAt("/runs/history");
-    const g = group("Run workflows");
-    expect(isActive(g, "History")).toBe(true);
-    expect(isActive(g, "Run a workflow")).toBe(false);
-  });
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
 });
 
-describe("RoleNav Documents group", () => {
-  const ITEMS: [string, string][] = [
-    ["Overview", "/docs"],
-    ["User manuals", "/docs/manuals/getting-started"],
-    ["Flow definitions", "/docs/flows/steps"],
-    ["Architecture", "/docs/architecture/architecture"],
-    ["Operations", "/docs/operations/overview"],
-    ["API reference", "/docs/api/reference"],
-  ];
+function renderAt(path: string, role: "admin" | "member" = "admin", collapsed = false) {
+  nav.path = path;
+  render(<RoleNav userRole={role} collapsed={collapsed} />);
+}
+const current = () =>
+  screen.getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page");
 
-  it.each(["member", "admin"] as const)("shows every item to a %s", (role) => {
-    nav.path = "/runs";
-    render(<RoleNav userRole={role} />);
-    const g = group("Documents");
-    for (const [label, href] of ITEMS) {
-      expect(within(g).getByRole("link", { name: label })).toHaveAttribute("href", href);
-    }
+describe("RoleNav", () => {
+  it("shows members no Admin group and no API keys link", () => {
+    renderAt("/runs", "member");
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /api keys/i })).toBeNull();
   });
 
-  it("places Documents before Admin", () => {
+  it("marks exactly one link as the current page", () => {
+    renderAt("/designer/insights", "member");
+    expect(current().map((l) => l.textContent)).toEqual(["Insights"]);
+  });
+
+  it("keeps Documents closed by default outside /docs", () => {
     renderAt("/runs");
-    const header = screen.getByRole("link", { name: /^Documents$/ });
-    const admin = screen.getByRole("link", { name: /^Admin$/ });
-    expect(header.compareDocumentPosition(admin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Expand Documents" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    expect(screen.queryByRole("link", { name: "Architecture" })).toBeNull();
   });
 
-  it("highlights User manuals on any manuals page", () => {
-    renderAt("/docs/manuals/designer-guide");
-    const g = group("Documents");
-    expect(isActive(g, "User manuals")).toBe(true);
-    expect(isActive(g, "Overview")).toBe(false);
+  it("opens Documents on a docs route even if stored closed", () => {
+    localStorage.setItem("composer.nav.docs", "0");
+    renderAt("/docs/architecture/architecture");
+    expect(screen.getByRole("link", { name: "Architecture" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
   });
 
-  it.each(["/docs", "/docs/overview/capabilities"])("highlights Overview on %s", (path) => {
-    renderAt(path);
-    expect(isActive(group("Documents"), "Overview")).toBe(true);
+  it("toggles a group with the chevron and remembers it", () => {
+    renderAt("/runs");
+    act(() => screen.getByRole("button", { name: "Expand Admin" }).click());
+    expect(screen.getByRole("link", { name: "Models & keys" })).toBeInTheDocument();
+    expect(localStorage.getItem("composer.nav.admin")).toBe("1");
   });
 
-  it("does not highlight Overview on other docs pages", () => {
-    renderAt("/docs/architecture/decisions");
-    const g = group("Documents");
-    expect(isActive(g, "Overview")).toBe(false);
-    expect(isActive(g, "Architecture")).toBe(true);
+  it("points aria-controls only at a rendered group", () => {
+    renderAt("/runs");
+    const chevron = screen.getByRole("button", { name: "Expand Documents" });
+    expect(chevron).not.toHaveAttribute("aria-controls");
+    act(() => chevron.click());
+    const id = screen
+      .getByRole("button", { name: "Collapse Documents" })
+      .getAttribute("aria-controls");
+    expect(id && document.getElementById(id)).toBeTruthy();
   });
 
-  it("highlights Flow definitions on a step page", () => {
-    renderAt("/docs/flows/workflows/abc");
-    expect(isActive(group("Documents"), "Flow definitions")).toBe(true);
+  it("highlights the rail's Documents icon on a docs page outside the list", () => {
+    renderAt("/docs/workflows/abc", "admin", true);
+    expect(screen.getByRole("button", { name: "Documents" }).className).toContain(
+      "bg-(--brand-pink-alpha)"
+    );
+  });
+
+  it("lets the chevron close the group the current page is in", () => {
+    renderAt("/docs/architecture/architecture");
+    act(() => screen.getByRole("button", { name: "Collapse Documents" }).click());
+    expect(screen.queryByRole("link", { name: "Architecture" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand Documents" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    // Closed with its page inside: the header carries the indicator.
+    const header = screen.getByRole("link", { name: "Documents" }).parentElement as HTMLElement;
+    expect(header.className).toContain("bg-(--brand-pink-alpha)");
+  });
+
+  it("shows the indicator on a group header for a docs page not in the list", () => {
+    renderAt("/docs/workflows/abc");
+    const header = screen.getByRole("link", { name: "Documents" });
+    expect(header.closest("[data-active]")).toHaveAttribute("data-active", "true");
+  });
+
+  it("renders the rail with labelled icon links", () => {
+    renderAt("/designer", "admin", true);
+    const wf = screen.getByRole("link", { name: "Workflows" });
+    expect(wf).toHaveAttribute("aria-current", "page");
+    expect(within(wf).queryByText("Workflows", { selector: "span:not(.sr-only)" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Documents" })).toBeInTheDocument();
   });
 });

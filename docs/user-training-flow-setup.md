@@ -9,7 +9,7 @@ For what each node type does in general (every field, not just the ones a given 
 **Conventions in this doc:**
 - **Start inputs** — the form fields you (or whoever runs the workflow) fill in every time it runs. These are always yours to set; no cloning step required beyond picking sensible values.
 - **One-time node configuration** — fields baked into a node that you set once after cloning, before the workflow will run at all (API keys, connection details, domains). Templates ship these blank or with placeholder values deliberately — a template can't bake in your credentials.
-- **Required external services** — what has to be configured in your Composer deployment (via Admin → LLM keys, or your own accounts) before the template will run end to end.
+- **Required external services** — what has to be configured in your Composer deployment (via Admin → Models & keys → API keys, or your own accounts) before the template will run end to end.
 
 ---
 
@@ -39,7 +39,7 @@ For what each node type does in general (every field, not just the ones a given 
 | 20 | [File Watch to Summarize and Email](#20-file-watch-to-summarize-and-email) | Intermediate | LLM + Resend | **Yes** — `composer watch` CLI setup |
 | 21 | [Decision Node Routing (TypeSafe Jev)](#21-decision-node-routing-typesafe-jev) | Intermediate | LLM + TypeSafe | **Yes** — TypeSafe key + `jev-latest` model |
 
-Deployment-level API keys (Anthropic/OpenAI/Google/Groq, Tavily, Firecrawl, Gamma, Resend, TypeSafe, OpenAI-for-embeddings) are set once by an admin under **Admin → LLM keys**; the Arcade key is the exception and is set as the `ARCADE_API_KEY` deployment environment variable — see [admin-guide.md](admin-guide.md). They apply to every workflow; individual templates don't carry their own copies. The two exceptions are **Jira** and **Confluence** node credentials, which are entered per-node (see designer-guide.md's [`jira`](designer-guide.md#jira)/[`confluence`](designer-guide.md#confluence) sections) — no example template currently uses either node, but if you add one to a cloned template, expect to fill in domain/email/API token yourself.
+Deployment-level API keys (Anthropic/OpenAI/Google/Groq, Tavily, Firecrawl, Gamma, Resend, TypeSafe, OpenAI-for-embeddings) are set once by an admin under **Admin → Models & keys → API keys**; the Arcade key is the exception and is set as the `ARCADE_API_KEY` deployment environment variable — see [admin-guide.md](admin-guide.md). They apply to every workflow; individual templates don't carry their own copies. The two exceptions are **Jira** and **Confluence** node credentials, which are entered per-node (see designer-guide.md's [`jira`](designer-guide.md#jira)/[`confluence`](designer-guide.md#confluence) sections) — no example template currently uses either node, but if you add one to a cloned template, expect to fill in domain/email/API token yourself.
 
 ---
 
@@ -71,7 +71,7 @@ An agent with web search via Composer's built-in Tavily tool provider.
 |---|---|---|---|
 | `search_query` | text | Yes | "latest developments in agentic AI in 2026" |
 
-**Required external services:** `TAVILY_API_KEY` must be set in your deployment (Admin → LLM keys). Without it the agent's `tavily_search` tool call fails.
+**Required external services:** `TAVILY_API_KEY` must be set in your deployment (Admin → Models & keys → API keys). Without it the agent's `tavily_search` tool call fails.
 
 **One-time node configuration:** none — the tool is already selected on the agent node (`selectedTools: ["tavily.tavily_search"]`).
 
@@ -393,7 +393,7 @@ Draft an outline with an agent, then hand it to Arcade.dev's `Google.CreateDocum
 | `topic` | text | Yes | "Q3 product roadmap outline" |
 | `arcade_user_id` | text | No | "workflow-builder" — the Arcade end-user identity used to resolve which OAuth connection to use |
 
-**Required external services:** `ARCADE_API_KEY`, set as a deployment environment variable (it is not one of the providers on Admin → LLM keys).
+**Required external services:** `ARCADE_API_KEY`, set as a deployment environment variable (it is not one of the providers on Admin → Models & keys → API keys).
 
 **One-time node configuration:** none on the node itself, but expect a one-time interactive step:
 
@@ -452,8 +452,8 @@ Classify an incoming support ticket into `billing`, `technical`, or `sales` with
 
 **Required external services:**
 
-1. Save a TypeSafe API key under **Admin → LLM keys**.
-2. Add and enable a `jev-latest` TypeSafe model under **Admin → LLM models**.
+1. Save a TypeSafe API key under **Admin → Models & keys → API keys**.
+2. Add and enable a `jev-latest` TypeSafe model under **Admin → Models & keys → Models**.
 3. Configure the specialist agent model through one of Composer's normal LLM providers.
 
 The Decision node is already configured in `choice` mode with three options and examples. Its output exposes the selected option and confidence; each branch uses `{{route_ticket.confidence}}` while drafting its response. This example contrasts with Template 14, which performs classification through an Agent's custom JSON schema and an if-else node.

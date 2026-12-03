@@ -110,6 +110,10 @@ In **dev mode** (no `ENVIRONMENT=production` env var) the backend allows an unau
 
 > **Heads up: port collisions.** If `npm run dev` shows "Sign-in failed. Check your credentials." even with valid creds, the most likely cause is a different project squatting on the backend port. The launcher above checks for this; if you started uvicorn manually, verify with `curl http://localhost:8001/health` that it returns Composer's health response (`"service":"composer"`) and not some other app's. If a different app is on the port, switch backend + `frontend\.env.local` to a free port and restart `npm run dev` so the `NEXT_PUBLIC_*` env reload kicks in.
 
+### Finding your way around
+
+The sidebar lists **Workflows**, **Run**, **History**, **Insights**, **Documents** and (admins) **Admin**. Your API keys, Change password, the Light / Dark / System theme switch and Sign out are in the account menu at the foot of the sidebar. LLM keys and models are under Admin → Models & keys; built-in tools and MCP servers under Admin → Tools & MCP.
+
 ## 5. Build your first workflow
 
 A complete walkthrough using the simplest template:
@@ -119,7 +123,7 @@ A complete walkthrough using the simplest template:
 3. **Inspect the agent node** — click it. The right-hand panel shows:
    - **Name**: `Answer Question` (this is also the alias `{{answer_question}}` for downstream references)
    - **Provider**: anthropic
-   - **Model**: pick a model from the dropdown — only models the admin has enabled show up. If empty, see [admin-guide.md → LLM models](admin-guide.md#llm-models).
+   - **Model**: pick a model from the dropdown — only models the admin has enabled show up. If empty, see [admin-guide.md → LLM models](admin-guide.md#llm-models) (Admin → Models & keys → Models).
    - **Prompt**: `You are a helpful AI assistant. Provide a clear, concise answer to the following question:\n\n{{question}}\n\n…`
    - The `{{question}}` token is the input variable declared on the Start node — it gets replaced at run time with whatever the user provides.
 4. **Click Save** in the top bar. (The Designer also autosaves your edits a few seconds after you stop typing — watch for "All changes saved" next to Save — so clicking Save is a way to save immediately, not a requirement.)

@@ -47,6 +47,24 @@ describe("DocsShell", () => {
     expect(aside?.className).toContain("print:hidden");
   });
 
+  it("sticks its side columns below the app's sticky header", () => {
+    renderShell(
+      <DocsShell
+        breadcrumbs={[{ label: "Documents", href: "/docs" }]}
+        toc={[{ level: 2, text: "Intro", id: "intro" }]}
+      >
+        <p>body</p>
+      </DocsShell>
+    );
+    const asides = document.querySelectorAll("aside");
+    expect(asides.length).toBe(2);
+    for (const aside of asides) {
+      expect(aside.className).toContain("sticky top-18");
+      expect(aside.className).toContain("max-h-[calc(100vh-6rem)]");
+      expect(aside.className).not.toContain("top-6");
+    }
+  });
+
   it("renders inline code without the typography plugin's literal backticks", () => {
     renderShell(
       <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }]}>
@@ -58,6 +76,17 @@ describe("DocsShell", () => {
     const article = document.querySelector("article");
     expect(article?.className).toContain("prose-code:before:content-none");
     expect(article?.className).toContain("prose-code:after:content-none");
+  });
+
+  it("inverts prose for dark mode on screen only, so print stays dark-on-white", () => {
+    renderShell(
+      <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }]}>
+        <p>body</p>
+      </DocsShell>
+    );
+    const classes = document.querySelector("article")?.className.split(/\s+/) ?? [];
+    expect(classes).toContain("dark:not-print:prose-invert");
+    expect(classes).not.toContain("dark:prose-invert");
   });
 
   it("shows the tree column from xl and the table of contents only from 2xl", () => {

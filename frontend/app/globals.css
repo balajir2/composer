@@ -2,11 +2,16 @@
 @plugin "@tailwindcss/typography";
 @import "tw-animate-css";
 
-/* The app is light-only: there is no ThemeProvider, so nothing ever sets a `.dark`
-   class. Binding `dark:` to that class (instead of the OS `prefers-color-scheme`)
-   keeps `dark:` utilities from applying on the always-light surfaces. A real dark
-   mode needs a ThemeProvider and an audit of every `dark:` class (deferred-backlog). */
-@custom-variant dark (&:where(.dark, .dark *));
+/* Dark mode is class-based: next-themes (app/providers.tsx) puts `.dark` on <html>
+   from the user's choice, or from the OS when the choice is "System". */
+/* Screen only: print always uses the light look, so no dark: utility applies there. */
+@custom-variant dark {
+  @media not print {
+    &:where(.dark, .dark *) {
+      @slot;
+    }
+  }
+}
 
 /* next/font defines --font-jakarta on <body>, not :root, so this token must be
    inlined into the utility rather than resolved at :root. */
@@ -41,6 +46,13 @@
   --color-accent-foreground: var(--accent-foreground);
 
   --color-destructive: var(--destructive);
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-muted: var(--success-muted);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-muted: var(--warning-muted);
 
   --color-border: var(--border);
   --color-input: var(--input);
@@ -115,6 +127,8 @@
   }
 
   :root {
+    color-scheme: light;
+
     /* Surfaces */
     --background: #f3f3f5;
     --foreground: #3f3e46;
@@ -133,7 +147,10 @@
 
     /* Muted */
     --muted: #ebeaef;
-    --muted-foreground: #9ca3bf;
+    --muted-foreground: #656475;
+
+    /* Headings */
+    --heading: #2e1869;
 
     /* Accent — slightly lighter purple */
     --accent: #efeaf3;
@@ -141,19 +158,30 @@
 
     /* Status */
     --destructive: oklch(0.577 0.245 27.325);
+    --success: #047857;
+    --success-foreground: #ffffff;
+    --success-muted: #ecfdf5;
+    --warning: #b45309;
+    --warning-foreground: #ffffff;
+    --warning-muted: #fffbeb;
 
     /* Borders / inputs / focus */
     --border: #d7d6de;
     --input: #d7d6de;
     --ring: #872a95;
 
-    /* Chart neutrals (unchanged from base-nova defaults — no brand chart
-       palette defined yet) */
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    /* Workflow canvas (React Flow). Literal hex so the contrast test can read them. */
+    --canvas-bg: #f3f3f5;
+    --canvas-dot: #d7d6de;
+    --canvas-edge: #35297f;
+    --canvas-edge-active: #872a95;
+
+    /* Chart palette (Insights) */
+    --chart-1: #7c3aed;
+    --chart-2: #c026d3;
+    --chart-3: #0284c7;
+    --chart-4: #d97706;
+    --chart-5: #059669;
 
     --radius: 0.5rem;
 
@@ -171,30 +199,42 @@
   }
 
   .dark {
-    --background: #1a1129;
-    --foreground: #f3f3f5;
-    --card: #251a3a;
-    --card-foreground: #f3f3f5;
-    --popover: #251a3a;
-    --popover-foreground: #f3f3f5;
-    --primary: #b61ca7;
+    color-scheme: dark;
+    --background: #120c1f;
+    --foreground: #ecebf2;
+    --card: #1c1430;
+    --card-foreground: #ecebf2;
+    --popover: #1f1736;
+    --popover-foreground: #ecebf2;
+    --primary: #b53fa9;
     --primary-foreground: #ffffff;
-    --secondary: #35297f;
-    --secondary-foreground: #f3f3f5;
-    --muted: #2e1869;
-    --muted-foreground: #9ca3bf;
-    --accent: #35297f;
-    --accent-foreground: #f3f3f5;
+    --secondary: #2c2150;
+    --secondary-foreground: #ecebf2;
+    --muted: #251c3d;
+    --muted-foreground: #a9a6bd;
+    --heading: #e4dcff;
+    --accent: #2c2150;
+    --accent-foreground: #ecebf2;
     --destructive: oklch(0.704 0.191 22.216);
-    --border: rgba(255, 255, 255, 0.1);
-    --input: rgba(255, 255, 255, 0.15);
-    --ring: #b61ca7;
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: #2e1869;
+    --success: #6ee7b7;
+    --success-foreground: #052e22;
+    --success-muted: #0b2a22;
+    --warning: #fcd34d;
+    --warning-foreground: #2d2209;
+    --warning-muted: #2d2209;
+    --border: #34294f;
+    --input: #3d3159;
+    --ring: #d36bc8;
+    --canvas-bg: #120c1f;
+    --canvas-dot: #3a3054;
+    --canvas-edge: #a78bfa;
+    --canvas-edge-active: #f0abfc;
+    --chart-1: #c4b5fd;
+    --chart-2: #f0abfc;
+    --chart-3: #67e8f9;
+    --chart-4: #fcd34d;
+    --chart-5: #86efac;
+    --sidebar: #1a0f3d;
     --sidebar-foreground: rgba(255, 255, 255, 0.78);
     --sidebar-primary: #b61ca7;
     --sidebar-primary-foreground: #ffffff;
@@ -221,7 +261,7 @@
   h3,
   h4 {
     /* Tighter heading tracking matches the brand's display feel. */
-    color: var(--brand-deep);
+    color: var(--heading);
     letter-spacing: -0.01em;
   }
   /* Accessible focus ring on any focusable element */
@@ -269,17 +309,41 @@
  * edge stroke + add a soft drop shadow so connections read clearly on
  * the brand-tinted background. */
 .react-flow__edge-path {
-  stroke: var(--brand-purple);
+  stroke: var(--canvas-edge);
   stroke-width: 2;
 }
 .react-flow__edge.selected .react-flow__edge-path,
 .react-flow__edge:hover .react-flow__edge-path {
-  stroke: var(--brand-magenta);
+  stroke: var(--canvas-edge-active);
   stroke-width: 2.5;
 }
 .react-flow__connectionline path {
-  stroke: var(--brand-magenta);
+  stroke: var(--canvas-edge-active);
   stroke-width: 2;
+}
+.react-flow__edge-textbg {
+  fill: var(--card);
+}
+.react-flow__edge-text {
+  fill: var(--foreground);
+}
+.dark .react-flow__controls-button {
+  background: var(--card);
+  color: var(--foreground);
+  border-bottom-color: var(--border);
+}
+.dark .react-flow__controls-button svg {
+  fill: currentcolor;
+}
+.dark .react-flow__minimap {
+  background: var(--card);
+}
+.dark .react-flow__attribution {
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.dark .react-flow__attribution a {
+  color: inherit;
 }
 /* Selected node ring — n8n-style highlight on click. */
 .react-flow__node.selected .composer-chip {
@@ -295,9 +359,39 @@
 .bg-brand-gradient {
   background: var(--grad-sidebar);
 }
+.dark .bg-brand-gradient {
+  background: linear-gradient(180deg, #1a0f3d, #221a52);
+}
 .bg-brand-hero {
   background: var(--grad-hero);
 }
 .bg-brand-cta {
   background: var(--grad-cta);
+}
+
+/* Print stays light even when the app is in dark mode. */
+@media print {
+  .dark {
+    color-scheme: light;
+  }
+  .dark,
+  .dark body {
+    --background: #ffffff;
+    --foreground: #3f3e46;
+    --card: #ffffff;
+    --muted: #ebeaef;
+    --muted-foreground: #656475;
+    --heading: #2e1869;
+    --border: #d7d6de;
+  }
+  /* Shiki and Mermaid paint the dark theme with inline colours that the tokens above
+     cannot reach: print code as dark text, and flip dark diagrams back to light. */
+  .dark .shiki,
+  .dark .shiki span {
+    color: #1f2328 !important;
+    background: transparent !important;
+  }
+  .dark .mermaid-diagram svg {
+    filter: invert(1) hue-rotate(180deg);
+  }
 }

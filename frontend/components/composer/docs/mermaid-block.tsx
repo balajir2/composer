@@ -10,7 +10,6 @@ type Drawn = { key: string; svg: string | null };
  * `securityLevel: "strict"`, which makes it sanitise its own SVG before we insert it.
  */
 export function MermaidBlock({ code }: { code: string }) {
-  // No ThemeProvider yet (the app is light-only), so resolvedTheme is always undefined here.
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? "dark" : "default";
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -53,7 +52,7 @@ export function MermaidBlock({ code }: { code: string }) {
   if (current?.svg) {
     return (
       <div
-        className="not-prose my-4 flex justify-center overflow-x-auto"
+        className="mermaid-diagram not-prose my-4 flex justify-center overflow-x-auto"
         // Mermaid's strict security level sanitises this SVG itself.
         dangerouslySetInnerHTML={{ __html: current.svg }}
       />

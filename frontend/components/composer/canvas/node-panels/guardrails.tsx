@@ -92,7 +92,7 @@ export default function GuardrailsPanel({
           />
         </div>
         {!anyChecked && (
-          <p className="text-xs text-amber-700">
+          <p className="text-xs text-warning">
             No checks enabled — the node will pass everything through.
           </p>
         )}
@@ -136,7 +136,7 @@ export default function GuardrailsPanel({
           node&apos;s own alias.
         </p>
         {!aliasFromName && (
-          <p className="rounded bg-amber-50 px-2 py-1 text-amber-900">
+          <p className="rounded bg-warning-muted px-2 py-1 text-warning">
             Set this node&apos;s <strong>Name</strong> field above first. The samples below will
             show the real alias once it&apos;s set.
           </p>
@@ -191,7 +191,7 @@ function CopyableCode({
         type="button"
         onClick={handleClick}
         title="Click to copy"
-        className="block w-full cursor-pointer rounded border bg-white px-2 py-1 text-left font-mono text-xs text-foreground select-all hover:bg-muted"
+        className="block w-full cursor-pointer rounded border bg-card px-2 py-1 text-left font-mono text-xs text-foreground select-all hover:bg-muted"
       >
         {value}
       </button>
@@ -202,7 +202,7 @@ function CopyableCode({
       type="button"
       onClick={handleClick}
       title="Click to copy"
-      className="cursor-pointer rounded border bg-white px-1.5 py-0.5 font-mono text-[11px] text-foreground select-all hover:bg-muted"
+      className="cursor-pointer rounded border bg-card px-1.5 py-0.5 font-mono text-[11px] text-foreground select-all hover:bg-muted"
     >
       {value}
     </button>

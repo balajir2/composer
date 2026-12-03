@@ -347,9 +347,11 @@ header (`X-Custom-Token`, `X-Secret`), a header given as a list of `{key, value}
 stored. Widen the redaction (and the matching encrypt-on-save) to cover them. The in-app Documents pages
 (`src/documents/workflow_doc.py`) already mask all of these themselves, so they do not add to the exposure.
 
-## 🟡 Dark theme: no ThemeProvider; app is light-only (dark: variant bound to .dark class)
+## 🟢 Dark theme: no ThemeProvider; app is light-only (RESOLVED)
 
-The app has no `ThemeProvider`, so nothing ever sets a `.dark` class and the `.dark` token block in
+**Resolved 2026-12-03 — see ADR-0043 in `docs/decisions.md`.** `next-themes` now sets the `.dark` class (Light / Dark / System, default System, per browser), the palettes are contrast-checked, and the canvas, charts, Documents and status colours follow the theme. The text below is the original problem statement.
+
+The app had no `ThemeProvider`, so nothing ever sets a `.dark` class and the `.dark` token block in
 `frontend/app/globals.css` never applies. Until Tailwind 4 (2026-12-02) the `dark:` utilities followed
 the OS `prefers-color-scheme`, so OS-dark users got light text (`dark:prose-invert`, AI panel
 classes) on a light page. `globals.css` now declares `@custom-variant dark (&:where(.dark, .dark *))`,

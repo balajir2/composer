@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
  * it when ready, so it never weighs on the main bundle.
  */
 export function CodeBlock({ code, language }: { code: string; language: string }) {
-  // No ThemeProvider yet (the app is light-only), so resolvedTheme is always undefined here.
   const { resolvedTheme } = useTheme();
   const shikiTheme = resolvedTheme === "dark" ? "github-dark" : "github-light";
   const key = `${shikiTheme}\u0000${language}\u0000${code}`;

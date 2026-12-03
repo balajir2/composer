@@ -15,19 +15,20 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const STATUS_SERIES = [
-  { key: "completed", label: "Completed", className: "fill-emerald-500" },
-  { key: "failed", label: "Failed", className: "fill-red-500" },
-  { key: "waiting", label: "Waiting for approval", className: "fill-amber-400" },
-  { key: "canceled", label: "Canceled", className: "fill-slate-400" },
-  { key: "inProgress", label: "Running or queued", className: "fill-sky-400" },
+  { key: "completed", label: "Completed", className: "fill-success" },
+  { key: "failed", label: "Failed", className: "fill-destructive" },
+  { key: "waiting", label: "Waiting for approval", className: "fill-warning" },
+  { key: "canceled", label: "Canceled", className: "fill-muted-foreground" },
+  { key: "inProgress", label: "Running or queued", className: "fill-(--chart-3)" },
 ];
+// Backed by the --chart-* tokens, so both themes read.
 const MODEL_COLOURS = [
-  "fill-violet-500",
-  "fill-sky-500",
-  "fill-emerald-500",
-  "fill-amber-500",
-  "fill-rose-500",
-  "fill-slate-400",
+  "fill-(--chart-1)",
+  "fill-(--chart-3)",
+  "fill-(--chart-5)",
+  "fill-(--chart-4)",
+  "fill-(--chart-2)",
+  "fill-muted-foreground",
 ];
 
 // Approval wait is measured from execution_attempts, which records from this date
@@ -227,7 +228,7 @@ function Body({ data }: { data: InsightsResponse }) {
             series={models.map((m, i) => ({
               key: m,
               label: m,
-              className: MODEL_COLOURS[i % MODEL_COLOURS.length] ?? "fill-slate-400",
+              className: MODEL_COLOURS[i % MODEL_COLOURS.length] ?? "fill-muted-foreground",
             }))}
             bars={tokenDays.map((day) => ({
               label: fmtDay(day),
