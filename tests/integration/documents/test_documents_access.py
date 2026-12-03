@@ -81,3 +81,88 @@ async def test_jira_api_token_is_never_returned(db: Db, member: Member, exec_api
     resp = await exec_api.client.get(f"/documents/workflows/{wf}", headers=member.headers)
     assert resp.status_code == 200, resp.text
     assert _PLAINTEXT_TOKEN not in resp.text
+
+
+async def _can_edit(exec_api: ExecApi, who: Member, workflow_id: str) -> bool:
+    resp = await exec_api.client.get(f"/documents/workflows/{workflow_id}", headers=who.headers)
+    assert resp.status_code == 200, resp.text
+    return bool(resp.json()["canEdit"])
+
+
+async def _put_status(exec_api: ExecApi, who: Member, workflow_id: str) -> int:
+    got = await exec_api.client.get(f"/workflows/{workflow_id}", headers=who.headers)
+    assert got.status_code == 200, got.text
+    body = got.json()
+    resp = await exec_api.client.put(
+        f"/workflows/{workflow_id}",
+        json={
+            "name": body["name"],
+            "nodes": body["nodes"],
+            "edges": body["edges"],
+            "isPublic": body["isPublic"],  # PUT replaces every field; keep the page public
+        },
+        headers=who.headers,
+    )
+    return resp.status_code
+
+
+async def test_can_edit_follows_the_put_rule_for_every_kind_of_viewer(
+    db: Db, admin: Member, member: Member, make_user: MakeUser, exec_api: ExecApi
+) -> None:
+    """canEdit is true exactly when PUT /workflows/{id} would accept the caller."""
+    assigned = await make_user()
+    viewer = await make_user()
+    wf = await db.seed_workflow(member, is_public=True)
+    await db.assign(wf, assigned.id, member.id)
+
+    expected = {"owner": True, "assigned": True, "admin": True, "public viewer": False}
+    people = {"owner": member, "assigned": assigned, "admin": admin, "public viewer": viewer}
+    for label, who in people.items():
+        assert await _can_edit(exec_api, who, wf) is expected[label], label
+        put = await _put_status(exec_api, who, wf)
+        assert (put == 200) is expected[label], (label, put)
+        if not expected[label]:
+            assert put == 403
+
+
+async def test_owner_assignee_and_admin_get_can_edit_true(
+    db: Db, admin: Member, member: Member, make_user: MakeUser, exec_api: ExecApi
+) -> None:
+    assigned = await make_user()
+    wf = await db.seed_workflow(member)
+    await db.assign(wf, assigned.id, member.id)
+    assert await _can_edit(exec_api, member, wf) is True
+    assert await _can_edit(exec_api, assigned, wf) is True
+    assert await _can_edit(exec_api, admin, wf) is True
+
+
+async def test_non_owner_of_a_public_workflow_gets_can_edit_false(
+    db: Db, member: Member, make_user: MakeUser, exec_api: ExecApi
+) -> None:
+    other = await make_user()
+    wf = await db.seed_workflow(member, is_public=True)
+    assert await _can_edit(exec_api, other, wf) is False
+
+
+async def test_put_and_documents_share_one_edit_helper(
+    db: Db,
+    member: Member,
+    make_user: MakeUser,
+    exec_api: ExecApi,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Flip the shared helper and both routes follow; neither re-implements the rule."""
+    import src.api.documents as documents_api
+    import src.api.workflows as workflows_api
+
+    async def deny(*_args: object, **_kwargs: object) -> bool:
+        return False
+
+    other = await make_user()
+    wf = await db.seed_workflow(member)
+    assert workflows_api.can_edit_workflow is documents_api.can_edit_workflow
+    monkeypatch.setattr(workflows_api, "can_edit_workflow", deny)
+    monkeypatch.setattr(documents_api, "can_edit_workflow", deny)
+    assert await _can_edit(exec_api, member, wf) is False
+    assert await _put_status(exec_api, member, wf) == 403
+    assert other.id != member.id

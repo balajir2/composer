@@ -177,7 +177,7 @@ export default function DataTransformPanel({
           (testMutation.data.ok ? (
             <div className="space-y-1">
               {testMutation.data.truncated && (
-                <p className="text-xs text-amber-600">
+                <p className="text-xs text-warning">
                   Tested against the first {testMutation.data.itemCount} items — the full collection
                   has more.
                 </p>

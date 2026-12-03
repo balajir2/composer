@@ -78,8 +78,10 @@ export const NODE_VISUALS: Record<string, NodeVisual> = {
     icon: Bot,
     // Brand-purple tile — agent is the workhorse, deserves the
     // primary palette.
-    iconWrapClass: "bg-(--brand-pink-alpha) text-(--brand-deep)",
-    accent: "text-(--brand-deep)",
+    // A solid light tile, like the other nodes, so the deep-purple icon stays
+    // visible in dark mode; the accent text lightens there.
+    iconWrapClass: "bg-fuchsia-100 text-(--brand-deep)",
+    accent: "text-(--brand-deep) dark:text-fuchsia-300",
     label: "Agent",
   },
   mcp: {

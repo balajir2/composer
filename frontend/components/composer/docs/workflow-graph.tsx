@@ -97,7 +97,7 @@ export function WorkflowGraph({
         fitView
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={16} />
+        <Background gap={16} color="var(--canvas-dot)" />
       </ReactFlow>
     </div>
   );

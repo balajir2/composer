@@ -29,6 +29,12 @@ Everything you need to build workflows on the canvas. If this is your first time
 | **Production workflow** | `isProduction=true` + has an `externalSlug` — callable via `POST /api/run/{slug}` with an API key. |
 | **Node alias** | The snake_case form of the node's **Name** field. Available downstream as `{{<alias>}}` (e.g. a node named `Place Picker` is `{{place_picker}}`). |
 
+## The sidebar, account menu and theme
+
+The sidebar is named for tasks: **Workflows**, **Run**, **History** and **Insights**, plus **Documents** and (for admins) **Admin**, which open to a list of their own pages. The sidebar stays in view while the page scrolls, and **Collapse** at its foot shrinks it to an icon rail; in the rail, Documents and Admin open as a flyout. Each group remembers whether you left it open, per browser.
+
+The **account menu** (your email at the foot of the sidebar) holds **API keys**, **Change password**, the **Theme** switch (Light, Dark or System, which follows your operating system) and **Sign out**. The theme is saved in your browser only. Printed Documents always use the light palette.
+
 ## The canvas
 
 **Adding a node**: drag from the left palette onto the canvas, or right-click an empty area for the quick-add menu. Each node type has a coloured icon — the colour is consistent across the palette, the canvas chip, and the run-time decoration.
@@ -191,7 +197,7 @@ Branches on a **judgment call**, not a formula — the LLM/judgment-provider cou
 - **Binary** — two outgoing handles, `true` / `false`. Set **Instruction** to the yes/no question.
 - **Choice** — one outgoing handle per configured **Option** (label + optional description). No condition string to write; the number and names of handles come directly from the options list.
 
-**Provider** picks the backend: `llm` (default — routes through Composer's existing model stack, same `provider/model` convention as `agent`) or `typesafe` (TypeSafe's Jev, a purpose-built structured-decision model — reachable only from this node, never from any other node's model field). **Model** follows the selected provider's own catalog (Admin → LLM models).
+**Provider** picks the backend: `llm` (default — routes through Composer's existing model stack, same `provider/model` convention as `agent`) or `typesafe` (TypeSafe's Jev, a purpose-built structured-decision model — reachable only from this node, never from any other node's model field). **Model** follows the selected provider's own catalog (Admin → Models & keys → Models).
 
 Optionally add **Examples** — `{input, result}` pairs for binary mode, `{input, option}` for choice mode — folded into the judgment call as few-shot guidance. For the `llm` provider these become real few-shot conversation turns; TypeSafe has no native few-shot mechanism, so its provider folds them into descriptive `criteria` text instead — a weaker signal, not equivalent behavior.
 
@@ -382,7 +388,7 @@ Output: `{provider, messageId, to, cc, bccCount, subject, status}`. Use a `user-
 
 **Resend sender rules:** if you set `emailFrom`, its domain must be verified in the Resend account and allowed by the API key. For example, if Resend has verified `example.com`, use `Reports <reports@example.com>` as the sender. The recipient can be Gmail/Outlook/etc.; the sender cannot be `gmail.com` unless that domain is verified in your Resend account, which normal users cannot do. If the domain is not verified, the run fails with an error naming the domain; either verify it in Resend (Domains) or clear `emailFrom` so the platform's verified sender is used. The AI Builder leaves `emailFrom` empty unless you give it an address.
 
-**Recommended key type:** use a Resend **Sending access** key restricted to the verified sending domain. In Admin → LLM keys, Composer may report "Resend sending-only key accepted; domain listing is restricted." That is a successful least-privilege check, not a delivery error. Full-access keys are only needed for broader Resend administration outside Composer.
+**Recommended key type:** use a Resend **Sending access** key restricted to the verified sending domain. In Admin → Models & keys → API keys, Composer may report "Resend sending-only key accepted; domain listing is restricted." That is a successful least-privilege check, not a delivery error. Full-access keys are only needed for broader Resend administration outside Composer.
 
 #### `arcade`
 
@@ -494,7 +500,7 @@ Output: `{lastOutput}` is the full path written — `drive://<folderId>/<filenam
 
 ## Insights
 
-Path: `/designer/insights` (**Insights** in the Designer menu).
+Path: `/designer/insights` (**Insights** in the sidebar).
 
 Shows how the workflows you own are doing over the last 24 hours, 7, 30 or 90 days: run count, success rate, median run time, a daily volume chart, failures by reason with guidance, the slowest workflows and steps, how long approvals waited, and LLM tokens by day and by workflow.
 

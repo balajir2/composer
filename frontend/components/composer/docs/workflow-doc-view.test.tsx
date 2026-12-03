@@ -42,6 +42,7 @@ const DOC = {
   name: "Onboarding",
   description: "Welcomes new hires.",
   ownerId: "owner-1",
+  canEdit: false,
   status: "production",
   isPublic: false,
   updatedAt: "2026-11-30T10:00:00Z",
@@ -121,7 +122,7 @@ describe("WorkflowDocView", () => {
     expect(screen.getByTestId("graph")).toHaveTextContent("3");
   });
 
-  it("hides Open in Designer from a non-owner member but offers Run", async () => {
+  it("hides Open in Designer when the server says the viewer cannot edit, but offers Run", async () => {
     api.getWorkflowDoc.mockResolvedValue({ ...DOC, warnings: [] });
     renderView();
     await screen.findByRole("heading", { level: 1, name: "Onboarding" });
@@ -129,8 +130,9 @@ describe("WorkflowDocView", () => {
     expect(screen.getByRole("link", { name: "Run" })).toHaveAttribute("href", "/runs/w1");
   });
 
-  it("offers Open in Designer to the owner", async () => {
-    auth.session = { role: "member", user: { id: "owner-1" } };
+  it("offers Open in Designer when canEdit is true, whatever the session id", async () => {
+    api.getWorkflowDoc.mockResolvedValue({ ...DOC, canEdit: true });
+    auth.session = { role: "member", user: { id: "an-assignee" } };
     renderView();
     expect(await screen.findByRole("link", { name: "Open in Designer" })).toHaveAttribute(
       "href",
@@ -138,15 +140,9 @@ describe("WorkflowDocView", () => {
     );
   });
 
-  it("offers Open in Designer to an admin who is not the owner", async () => {
-    auth.session = { role: "admin", user: { id: "admin-9" } };
-    renderView();
-    expect(await screen.findByRole("link", { name: "Open in Designer" })).toBeInTheDocument();
-  });
-
-  it("does not treat a missing owner or session id as ownership", async () => {
-    api.getWorkflowDoc.mockResolvedValue({ ...DOC, ownerId: null });
-    auth.session = { role: "member" };
+  it("hides Open in Designer when canEdit is false even for the owner id or an admin", async () => {
+    api.getWorkflowDoc.mockResolvedValue({ ...DOC, canEdit: false });
+    auth.session = { role: "admin", user: { id: "owner-1" } };
     renderView();
     await screen.findByRole("heading", { level: 1, name: "Onboarding" });
     expect(screen.queryByRole("link", { name: "Open in Designer" })).not.toBeInTheDocument();

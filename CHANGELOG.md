@@ -8,6 +8,16 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — assignees see "Open in Designer" on a workflow's Documents page (2026-12-03)
+
+- **Why:** the button showed only to admins and the owner, but `PUT /workflows/{id}` also lets a user the workflow is assigned to edit it.
+- **What:** `GET /documents/workflows/{id}` returns `canEdit`, computed by the new `can_edit_workflow` helper in `src/api/workflows.py`, the same rule `PUT` now calls (admin, owner, or assignee). The page uses `canEdit` instead of comparing the session id with `ownerId`. A viewer of a public workflow who cannot edit still gets `false`.
+
+### Changed — task-named navigation, pinned shell and dark theme (2026-12-03)
+
+- **Why:** the sidebar had grown role-named sections with duplicate Insights, three admin pages per job, account actions in the main list and a header that scrolled away; the app was light-only.
+- **What:** one task-named sidebar (Workflows, Run, History, Insights, Documents, Admin) with remembered tuck-ins and an icon rail; a pinned sidebar and header; an account menu (API keys, Change password, theme, Sign out); merged admin pages `/admin/models` (Models, API keys) and `/admin/tools` (Built-in tools, MCP servers) with the old URLs redirecting, including the MCP OAuth return; Light / Dark / System theme per browser with WCAG AA palettes and a contrast test; print stays light. Visual review fixed the Agent node icon in dark, the React Flow attribution box, the stretched tab strip and the canvas height. No backend change. See ADR-0043. Printing from dark mode prints the light look (code and diagrams included).
+
 ### Fixed — the AI Builder's default model had been retired (2026-12-02)
 
 - **Why:** Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and it was the code default for "Build with AI" (`DEFAULT_BUILDER_MODEL`). Where no admin had chosen a builder model, every builder request failed with a 404 from Anthropic. The live provider smoke run after PR #70 found it.

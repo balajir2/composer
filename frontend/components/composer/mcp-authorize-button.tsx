@@ -15,9 +15,9 @@ import { oauthAuthorize } from "@/lib/api/mcp-servers";
  *      server-side).
  *   2. Browser navigates to that URL; user consents at the provider.
  *   3. Provider redirects to the Composer backend's /oauth/callback,
- *      which exchanges the code and redirects back to /admin/mcp-servers
- *      with ?oauth=success or ?oauth=error&detail=...  The admin page's
- *      effect hook surfaces a toast.
+ *      which exchanges the code and redirects back to /admin/mcp-servers (which redirects
+ *      to the MCP tab of /admin/tools) with ?oauth=success or ?oauth=error&detail=...  The MCP
+ *      panel's effect hook surfaces a toast.
  */
 export function McpAuthorizeButton({
   serverId,
@@ -44,7 +44,7 @@ export function McpAuthorizeButton({
       // Full-page redirect — the provider pages usually can't be embedded
       // in an iframe and popup windows are often blocked.  After the user
       // consents, the provider will redirect back to our /oauth/callback,
-      // which redirects to /admin/mcp-servers with a status flag.
+      // which redirects to /admin/mcp-servers (then the MCP tab of /admin/tools).
       window.location.href = authorizeUrl;
     },
     onError: (err) => {

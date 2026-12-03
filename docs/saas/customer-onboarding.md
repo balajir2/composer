@@ -51,8 +51,8 @@ You provision in your own VPC; we're available on the support channel for questi
 The primary admin signs in and walks through:
 
 1. **Verify the deployment is healthy** — `GET /health` returns 200, the canvas loads, the runs page loads.
-2. **Add LLM API keys** — at minimum one provider (Anthropic / OpenAI / Google / Groq). Admin → LLM keys → Add → paste → Test (the Test button issues a 1-token call to confirm the key works).
-3. **Verify default models** — Admin → LLM models → click Verify on each row. Disabled rows disappear from designer dropdowns. The auto-disable on `unavailable` ([decisions.md](../decisions.md)) is what closes "designer adds a retired model" forever.
+2. **Add LLM API keys** — at minimum one provider (Anthropic / OpenAI / Google / Groq). Admin → Models & keys → API keys → Add → paste → Test (the Test button issues a 1-token call to confirm the key works).
+3. **Verify default models** — Admin → Models & keys → Models → click Verify on each row. Disabled rows disappear from designer dropdowns. The auto-disable on `unavailable` ([decisions.md](../decisions.md)) is what closes "designer adds a retired model" forever.
 4. **Configure SSO if not yet done** — admin guide → Azure SSO runbook ([`../operations/azure-sso.md`](../operations/azure-sso.md)). Enterprise plans almost always do this on day 1.
 5. **Promote a second admin** — Admin → Users → row → Toggle role. Two admins is the minimum operational shape (for vacations, sickness, etc.).
 6. **Read the admin guide quickly** — [`../admin-guide.md`](../admin-guide.md). It's intentionally concise; 15 minutes covers the lifecycle of every admin task you'll do.
@@ -142,7 +142,7 @@ If everything's checked, you're live. The service-level commitments in [sla.md](
 
 ## Beyond Day 7
 
-- **Week 2**: review token spend in admin → LLM keys vs. what you forecasted. Adjust if surprised.
+- **Week 2**: review token spend in Admin → Models & keys → API keys vs. what you forecasted. Adjust if surprised.
 - **Week 4**: review execution success rate (Runs page filter on `failed`). Anything systematic? Investigate.
 - **Month 2**: revisit your first workflow with the designer. With a month's hindsight, what would you build differently? Refactor.
 - **Quarter 1**: the quarterly business review (Business + Enterprise) — what's working, what isn't, what's on your roadmap.

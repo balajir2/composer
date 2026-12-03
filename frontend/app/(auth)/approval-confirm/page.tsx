@@ -36,7 +36,7 @@ function ApprovalConfirmContent() {
       <Card className="w-full max-w-md shadow-lg">
         <CardHeader className="items-center text-center">
           <ComposerLogo size={48} className="mb-3 text-primary" />
-          <AlertTriangle className="size-12 text-amber-600" aria-hidden />
+          <AlertTriangle className="size-12 text-warning" aria-hidden />
           <CardTitle className="text-2xl">Link no longer valid</CardTitle>
           <CardDescription>
             This link has expired or the decision may already have been made. If you still need to
@@ -49,7 +49,7 @@ function ApprovalConfirmContent() {
 
   const isApprove = decision === "approved";
   const Icon = isApprove ? CheckCircle2 : XCircle;
-  const color = isApprove ? "text-emerald-600" : "text-rose-600";
+  const color = isApprove ? "text-success" : "text-destructive";
   const verb = isApprove ? "approve" : "reject";
 
   return (

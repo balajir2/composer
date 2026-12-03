@@ -42,7 +42,7 @@ LANGCHAIN_PROJECT=composer-production
 LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
 ```
 
-`LANGCHAIN_API_KEY` can also be stored in Postgres as the `langsmith` provider (Admin → LLM keys or
+`LANGCHAIN_API_KEY` can also be stored in Postgres as the `langsmith` provider (Admin → Models & keys → API keys or
 `composer keys set langsmith ...`; see [llm-keys.md](llm-keys.md)). On Cloud Run the bootstrap script
 maps the Secret Manager secret `composer-langchain-key` to `LANGCHAIN_API_KEY`.
 

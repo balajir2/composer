@@ -84,7 +84,7 @@ Engaged when Customer connects a vector DB to a workflow.
 
 ## MCP servers
 
-MCP servers are configured by Customer's admin per workflow needs. The list of authorised MCP servers for a given Customer is whatever appears in that Customer's Admin → MCP servers UI. Each MCP server is a sub-processor in respect of the data the Customer's workflows send to it; Customer's own due diligence on each server applies.
+MCP servers are configured by Customer's admin per workflow needs. The list of authorised MCP servers for a given Customer is whatever appears in that Customer's Admin → Tools & MCP → MCP servers UI. Each MCP server is a sub-processor in respect of the data the Customer's workflows send to it; Customer's own due diligence on each server applies.
 
 We list known third-party MCP servers Customer admins commonly enable; this is not an exhaustive list.
 

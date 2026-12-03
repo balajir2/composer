@@ -267,7 +267,7 @@ export default function ConfluencePanel({
               placeholder="reviewed, needs-follow-up"
               className="font-mono text-xs"
             />
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-warning">
               Comma-separated. Reconciled exactly to this set on every run — labels not listed here
               are removed.
             </p>

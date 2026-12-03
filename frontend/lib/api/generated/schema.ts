@@ -4013,6 +4013,8 @@ export interface components {
             status: string;
             /** Ispublic */
             isPublic: boolean;
+            /** Canedit */
+            canEdit: boolean;
             /** Updatedat */
             updatedAt?: string | null;
             /** Nodes */

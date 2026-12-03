@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useSession } from "next-auth/react";
 import { TriangleAlertIcon } from "lucide-react";
 import { ComposerApiError } from "@/lib/api/client";
 import { getWorkflowDoc, type WorkflowDoc } from "@/lib/api/documents";
@@ -70,7 +69,6 @@ function WarningGroup({
 }
 
 export function WorkflowDocView({ id }: { id: string }) {
-  const { data: session } = useSession();
   const doc = useQuery({
     queryKey: ["docs-workflow", id],
     queryFn: () => getWorkflowDoc(id),
@@ -108,10 +106,8 @@ export function WorkflowDocView({ id }: { id: string }) {
   }
 
   const w = doc.data;
-  const s = session as unknown as { role?: "admin" | "member"; user?: { id?: string } } | null;
-  const userId = s?.user?.id;
-  // The session carries the Composer user id (NextAuth `sub`), the same id as `ownerId`.
-  const canEdit = s?.role === "admin" || (!!userId && !!w.ownerId && userId === w.ownerId);
+  // The server decides: the same rule PUT /workflows/{id} enforces (owner, assignee, admin).
+  const canEdit = w.canEdit;
   const updated = w.updatedAt ? parseISODate(w.updatedAt.slice(0, 10)) : undefined;
   const blocking = w.warnings.filter((x) => blocksRun(x as WorkflowWarning));
   const advisory = w.warnings.filter((x) => !blocksRun(x as WorkflowWarning));

@@ -21,7 +21,7 @@ export function InlineTestResult({
   const Icon = isErr ? XCircle : CheckCircle2;
   const color = isErr
     ? "border-destructive/40 bg-destructive/10 text-destructive"
-    : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+    : "border-success/40 bg-success/10 text-success";
 
   return (
     <div

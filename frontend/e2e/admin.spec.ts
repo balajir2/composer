@@ -3,7 +3,7 @@
  *
  * Tests:
  *   1. Admin can view /admin/users and promote a member to admin.
- *   2. Admin can share/unshare an MCP server on /admin/mcp-servers.
+ *   2. Admin can share/unshare an MCP server on /admin/tools?tab=mcp.
  *   3. Admin can toggle a built-in tool on /admin/tools.
  *
  * Setup: registers two users, promotes the first to admin via

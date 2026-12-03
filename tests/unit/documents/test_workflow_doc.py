@@ -248,3 +248,10 @@ def test_notes_are_nodes_but_not_steps() -> None:
     doc = build_workflow_doc(read)
     assert "memo" in {n.id for n in doc.nodes}
     assert [s.id for s in doc.steps] == ["start"]
+
+
+def test_can_edit_is_passed_through_and_defaults_to_false() -> None:
+    assert build_workflow_doc(_branching()).can_edit is False
+    assert build_workflow_doc(_branching(), can_edit=True).can_edit is True
+    dumped = build_workflow_doc(_branching(), can_edit=True).model_dump(by_alias=True)
+    assert dumped["canEdit"] is True

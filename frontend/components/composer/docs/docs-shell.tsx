@@ -59,7 +59,7 @@ export function DocsShell({
 
   return (
     <div className="mx-auto flex max-w-352 gap-6">
-      <aside className="sticky top-6 hidden max-h-[calc(100vh-3rem)] w-56 shrink-0 self-start overflow-y-auto xl:block print:hidden">
+      <aside className="sticky top-18 hidden max-h-[calc(100vh-6rem)] w-56 shrink-0 self-start overflow-y-auto xl:block print:hidden">
         {tree}
       </aside>
 
@@ -82,13 +82,13 @@ export function DocsShell({
           )}
         </div>
         <Breadcrumbs items={breadcrumbs} />
-        <article className="prose max-w-3xl dark:prose-invert print:max-w-none prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none">
+        <article className="prose max-w-3xl dark:not-print:prose-invert print:max-w-none prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none">
           {children}
         </article>
       </div>
 
       {hasToc && (
-        <aside className="sticky top-6 hidden max-h-[calc(100vh-3rem)] w-56 shrink-0 self-start overflow-y-auto 2xl:block print:hidden">
+        <aside className="sticky top-18 hidden max-h-[calc(100vh-6rem)] w-56 shrink-0 self-start overflow-y-auto 2xl:block print:hidden">
           <DocsToc headings={toc ?? []} />
         </aside>
       )}

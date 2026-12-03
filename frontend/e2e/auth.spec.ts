@@ -67,10 +67,8 @@ test("logout returns to /login", async ({ page }) => {
   await fillAndSubmitLogin(page, user.email, user.password);
   await expect(page).toHaveURL(/\/runs/, { timeout: 15_000 });
 
-  // Find and click Sign out (the app shell renders a sign-out button)
-  // The shell renders Sign out in both the sidebar and the header; use the header one.
-  const signOutBtn = page.getByRole("banner").getByRole("button", { name: /sign out/i });
-  await signOutBtn.click();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: /sign out/i }).click();
 
   await expect(page).toHaveURL(/\/login/, { timeout: 10_000 });
 });

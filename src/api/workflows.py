@@ -2,7 +2,7 @@
 
 import re
 from datetime import UTC, datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -607,6 +607,24 @@ async def list_viewable_workflow_records(
     return rows, total
 
 
+class _HasOwner(Protocol):
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def user_id(self) -> str | None: ...
+
+
+async def can_edit_workflow(session: AsyncSession, row: _HasOwner, user_id: str, role: str) -> bool:
+    """Who may edit a workflow: an admin, its owner, or a user it is assigned to.
+
+    The one rule behind ``PUT /workflows/{id}`` and the documents page's ``canEdit``.
+    """
+    if role == "admin" or row.user_id == user_id:
+        return True
+    return await assignments_repo.exists(session, row.id, user_id)
+
+
 @router.get("/workflows/{workflow_id}", response_model=WorkflowRead)
 async def get_workflow(
     workflow_id: str,
@@ -631,11 +649,7 @@ async def update_workflow(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workflow {workflow_id!r} not found.",
         )
-    if (
-        role != "admin"
-        and existing.user_id != user_id
-        and not await assignments_repo.exists(session, workflow_id, user_id)
-    ):
+    if not await can_edit_workflow(session, existing, user_id, role):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: not workflow owner or assignee.",

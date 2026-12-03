@@ -12,7 +12,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.workflows import list_viewable_workflow_records, load_viewable_workflow
+from src.api.workflows import (
+    can_edit_workflow,
+    list_viewable_workflow_records,
+    load_viewable_workflow,
+)
 from src.config import get_settings
 from src.db.session import get_session
 from src.documents.content import DocumentStore, get_store
@@ -221,4 +225,5 @@ async def get_workflow_doc(
 ) -> WorkflowDoc:
     user_id, role = _role
     read = await load_viewable_workflow(session, workflow_id, user_id, role)
-    return build_workflow_doc(read)
+    can_edit = await can_edit_workflow(session, read, user_id, role)
+    return build_workflow_doc(read, can_edit=can_edit)

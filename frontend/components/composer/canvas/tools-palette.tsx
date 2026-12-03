@@ -155,7 +155,7 @@ export function ToolsPalette() {
                 key={t.id}
                 dragData={{ kind: "builtin", id: t.id, label: t.label }}
                 label={t.label}
-                icon={<Wrench className="h-3.5 w-3.5 shrink-0 text-blue-500" />}
+                icon={<Wrench className="h-3.5 w-3.5 shrink-0 text-blue-500 dark:text-blue-400" />}
               />
             ))}
           </div>
@@ -174,7 +174,9 @@ export function ToolsPalette() {
                 key={t.id}
                 dragData={{ kind: "mcp", id: t.id, name: t.name, url: t.url }}
                 label={t.name}
-                icon={<Server className="h-3.5 w-3.5 shrink-0 text-purple-500" />}
+                icon={
+                  <Server className="h-3.5 w-3.5 shrink-0 text-purple-500 dark:text-purple-400" />
+                }
               />
             ))}
           </div>

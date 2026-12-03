@@ -87,7 +87,7 @@ export function BuilderModelsCard() {
       ) : (
         <>
           {!defaultInCatalog && (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <p className="rounded-md bg-warning-muted px-3 py-2 text-sm text-warning">
               The current default ({defaultModel}) is not in the model catalog. Pick one of the
               models below as the new default before saving.
             </p>
