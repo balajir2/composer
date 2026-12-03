@@ -47,6 +47,24 @@ describe("DocsShell", () => {
     expect(aside?.className).toContain("print:hidden");
   });
 
+  it("sticks its side columns below the app's sticky header", () => {
+    renderShell(
+      <DocsShell
+        breadcrumbs={[{ label: "Documents", href: "/docs" }]}
+        toc={[{ level: 2, text: "Intro", id: "intro" }]}
+      >
+        <p>body</p>
+      </DocsShell>
+    );
+    const asides = document.querySelectorAll("aside");
+    expect(asides.length).toBe(2);
+    for (const aside of asides) {
+      expect(aside.className).toContain("sticky top-18");
+      expect(aside.className).toContain("max-h-[calc(100vh-6rem)]");
+      expect(aside.className).not.toContain("top-6");
+    }
+  });
+
   it("renders inline code without the typography plugin's literal backticks", () => {
     renderShell(
       <DocsShell breadcrumbs={[{ label: "Documents", href: "/docs" }]}>
