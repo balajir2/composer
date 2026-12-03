@@ -23,6 +23,10 @@ describe("globals.css compatibility rules", () => {
     );
   });
 
+  it("does not leave the React Flow attribution as a light box in dark mode", () => {
+    expect(css).toMatch(/\.dark \.react-flow__attribution\s*\{\s*background:\s*transparent/);
+  });
+
   it("keeps the v3 default border colour", () => {
     expect(css).toMatch(/border-color:\s*var\(--color-gray-200/);
   });

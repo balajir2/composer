@@ -386,7 +386,7 @@ function DesignerCanvasPageInner({ workflowId }: { workflowId: string }) {
     draftExecutionId && runState?.status === "failed" ? draftExecutionId : undefined;
 
   return (
-    <div className="flex h-[calc(100vh-8rem)] flex-col">
+    <div className="flex h-[calc(100vh-6.25rem)] flex-col">
       <WorkflowChangedDialog
         open={saveConflict !== null}
         currentUpdatedAt={saveConflict?.currentUpdatedAt ?? null}

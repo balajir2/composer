@@ -331,6 +331,13 @@
 .dark .react-flow__minimap {
   background: var(--card);
 }
+.dark .react-flow__attribution {
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.dark .react-flow__attribution a {
+  color: inherit;
+}
 /* Selected node ring — n8n-style highlight on click. */
 .react-flow__node.selected .composer-chip {
   outline: 2px solid var(--brand-magenta);

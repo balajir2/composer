@@ -42,3 +42,13 @@ describe("TabbedPage", () => {
     });
   });
 });
+
+describe("TabbedPage layout", () => {
+  it("marks the tabs root horizontal so the list is not stretched", () => {
+    const { container } = render(
+      <TabbedPage title="Tools & MCP" tabs={tabs} defaultTab="builtin" />
+    );
+    const root = container.querySelector('[data-slot="tabs"]');
+    expect(root).toHaveAttribute("data-horizontal");
+  });
+});
