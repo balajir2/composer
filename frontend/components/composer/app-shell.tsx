@@ -41,7 +41,8 @@ export function AppShell({
             collapsed ? "justify-center px-0" : "px-5"
           )}
         >
-          <ComposerLogo size={28} />
+          {/* Two glyphs: 28px each overflow the 56px rail, so shrink them there. */}
+          <ComposerLogo size={collapsed ? 18 : 28} />
           {!collapsed && (
             <span className="text-[0.8rem] font-extrabold tracking-[1.5px]">COMPOSER</span>
           )}

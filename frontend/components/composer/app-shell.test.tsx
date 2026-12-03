@@ -46,4 +46,24 @@ describe("AppShell", () => {
     expect(localStorage.getItem("composer.nav.collapsed")).toBe("1");
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
   });
+
+  it("shrinks the two-glyph logo so it fits the 56px rail", () => {
+    const logoWidths = () =>
+      Array.from(screen.getByRole("link", { name: "Composer home" }).querySelectorAll("svg")).map(
+        (s) => Number(s.getAttribute("width"))
+      );
+    render(
+      <AppShell role="designer">
+        <p>body</p>
+      </AppShell>
+    );
+    expect(logoWidths()).toEqual([28, 28]);
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    });
+    // Two glyphs plus the gap must stay inside w-14 (56px) with some padding.
+    const [a = 0, b = 0] = logoWidths();
+    expect(a).toBeGreaterThan(0);
+    expect(a + b + Math.round(a * 0.15)).toBeLessThanOrEqual(44);
+  });
 });
