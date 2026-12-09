@@ -94,6 +94,7 @@ The deeper operational runbooks are under [operations/](operations/) — see the
 - [operations/disaster-recovery.md](operations/disaster-recovery.md) — backups, restore, RPO / RTO mechanics
 - [operations/observability.md](operations/observability.md) — logs, metrics, traces — what to watch
 - [operations/scaling.md](operations/scaling.md) — capacity model and when to add more
+- [operations/secrets.md](operations/secrets.md) — where secrets live, leak safeguards, and the leaked-key runbook
 
 ## Where the historical material went
 

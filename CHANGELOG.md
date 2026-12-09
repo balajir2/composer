@@ -8,6 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Security — safeguards after a stolen API key (2026-12-10)
+
+- **Why:** a Gemini API key that had been in a developer's local `.env` was stolen and abused on 2026-12-09. It was never committed, baked into an image or shipped to the browser, so the path is unknown and every layer has to hold on its own. See ADR-0044.
+- **What:** a gitleaks pre-commit hook (`.githooks/pre-commit`, same rules as CI; enable with `git config core.hooksPath .githooks`); `frontend/.dockerignore` now excludes every `.env*` file, since Next.js would bake one into public JavaScript; `tests/unit/test_secret_hygiene.py` pins the allowed `NEXT_PUBLIC_*` variables and the `.env` exclusions; GitHub secret scanning, push protection and Dependabot security updates are on; new runbook `docs/operations/secrets.md`. Cloud-side work (keyless Gemini, quotas, alerts, keyless CI) follows in later changes.
+
 ### Changed — assignees see "Open in Designer" on a workflow's Documents page (2026-12-03)
 
 - **Why:** the button showed only to admins and the owner, but `PUT /workflows/{id}` also lets a user the workflow is assigned to edit it.
