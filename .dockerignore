@@ -60,6 +60,7 @@ docs/*
 !docs/operations/postgres-setup.md
 !docs/operations/production-deployment.md
 !docs/operations/scaling.md
+!docs/operations/secrets.md
 !docs/operations/telemetry-monthly-maintenance.md
 !docs/operations/telemetry-slos.md
 !docs/operations/vercel-setup.md

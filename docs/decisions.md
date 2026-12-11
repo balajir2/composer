@@ -1222,3 +1222,33 @@ Timeouts fail with `execution_timeout`, expired leases with `lease_expired`, aba
 - Smoke e2e (`frontend/e2e/shell.spec.ts`) covers the pinned sidebar and theme persistence.
 
 **Related.** ADR-0041 (in-app Documents), ADR-0042 (Tailwind 4, Next.js 16); design `docs/superpowers/specs/2026-12-03-shell-navigation-and-dark-theme-design.md`.
+
+## ADR-0044: Assume every key leaks: restricted keys, fewer copies, fast detection
+
+**Date.** 2026-12-10. **Status.** Accepted; in progress (branch `security/key-theft-hardening`). The repository and developer-machine safeguards below are done; the cloud and application items are listed under "Still to do" and land in later changes.
+
+**Context.** On 2026-12-09 a Google AI Studio (Gemini) API key that had sat in a developer's local `.env` was stolen and used by someone else for most of a day, emptying a prepaid billing balance, until the key was deleted. The investigation ruled out every path it could check: the key was never in any commit on any branch (gitleaks over the full history), never in a backend or frontend image or the public frontend bundle, never in Cloud Run variables or Secret Manager, and not in issues, pull requests or forks. Plain-text copies of the `.env` did exist outside git, in the editor's local history, and the developer machine runs several AI coding agents that can read files. With the path unknown, the response cannot be to close one hole.
+
+**Decision.** Assume any key can leak, and make each layer independent:
+- **A stolen key is worth little.** Every Google API key is restricted to the APIs it needs, browser-visible keys (the Picker key) also to Composer's own addresses, paid APIs get hard request quotas per project, and each environment (local, CI, production) has its own keys. Production moves to keyless access where the provider allows it (Gemini through Vertex AI with the Cloud Run service account).
+- **Few copies.** Production secrets live only in Secret Manager; CI authenticates to Google Cloud without a stored key; editors do not keep history of secret files; development keys are separate from production ones.
+- **Misuse is noticed within the hour.** Budget alerts at low thresholds, request-count alerts on paid APIs, Data Access audit logs, and GitHub secret scanning with push protection.
+- **Secrets never reach public JavaScript or images by accident.** The set of `NEXT_PUBLIC_*` variables is pinned by a test, and both build contexts exclude every `.env` file.
+
+**Done in this change.**
+- `.githooks/pre-commit` runs gitleaks v8.30.0 with `.gitleaks.toml` on staged changes and refuses the commit if gitleaks is missing; enabled per clone with `git config core.hooksPath .githooks`.
+- `frontend/.dockerignore` excludes `.env*` (except `.env.example`): Next.js reads every `.env*` file at build time, and the old list let `.env.production` through.
+- `tests/unit/test_secret_hygiene.py` pins the allowed `NEXT_PUBLIC_*` names in frontend sources and build files, checks both `.dockerignore` files, and checks the hook uses the CI rules.
+- GitHub: secret scanning, push protection, Dependabot alerts and Dependabot security updates turned on (generic-pattern scanning and validity checks need GitHub Advanced Security and stay off).
+- `docs/operations/secrets.md`: where secrets live, the safeguards, machine setup, and the leaked-key runbook.
+- A billing hard cap: a monthly budget on the billing account publishes to Pub/Sub, and the `billing-cap` Cloud Function (`security/billing-cap/`) detaches billing from every project once cost after credits reaches it. Armed on 2026-12-10 it fired at once, because the month already held the fraud charge, and took production down with every other project. Restoring billing was undone repeatedly by budget reports that had queued while billing was off, until the subscription was seeked past them; the runbook now spells out that order. Each decision now logs its cost and budget at WARNING (INFO never reached Cloud Logging, so the first outage had to be diagnosed without the figures).
+
+**Still to do** (tracked in this ADR until each lands): Gemini through Vertex AI in production; quotas and turning off unused paid APIs; referrer restriction on the Picker key; Workload Identity Federation for GitHub Actions in place of the stored service-account key, then deleting that key; least-privilege service accounts; request-count alerts; Data Access audit logs; per-user and per-workflow LLM spend caps from `llm_usage`; a review of external-invoke API keys; a full application security review.
+
+**Consequences.**
+- A commit containing a secret fails locally before it exists, and again in CI if the hook was skipped.
+- Every developer needs gitleaks installed; without it the hook refuses commits rather than silently skipping the check.
+- Adding a `NEXT_PUBLIC_*` variable now means editing the test's allow-list, which makes "this value will be public" an explicit, reviewed decision.
+- Account numbers, project IDs and amounts from the incident are deliberately not recorded in this public repository.
+
+**Related.** `docs/operations/secrets.md`; CI job "Secret scan (gitleaks)" and `.gitleaks.toml`.

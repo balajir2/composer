@@ -1,0 +1,14 @@
+#!/bin/sh
+# Refuses a commit that adds a secret (API key, token, private key...).
+# Same scanner and rules as CI's "Secret scan (gitleaks)" job: .gitleaks.toml.
+# Turn it on once per clone:  git config core.hooksPath .githooks
+# Setup and what to do when it fires: docs/operations/secrets.md
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so this commit cannot be checked for secrets." >&2
+  echo "Install gitleaks v8.30.0 (docs/operations/secrets.md), then commit again." >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel) || exit 1
+exec gitleaks git "$root" --pre-commit --staged --config "$root/.gitleaks.toml" --redact --verbose --no-banner --log-level warn

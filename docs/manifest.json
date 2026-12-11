@@ -143,6 +143,11 @@
           "file": "operations/scaling.md"
         },
         {
+          "slug": "operations/secrets",
+          "title": "Secrets and API keys",
+          "file": "operations/secrets.md"
+        },
+        {
           "slug": "operations/telemetry-monthly-maintenance",
           "title": "Monthly telemetry maintenance",
           "file": "operations/telemetry-monthly-maintenance.md"

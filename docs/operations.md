@@ -30,6 +30,7 @@ A completed deployment passes all of these smoke tests:
 
 ## Production operations
 
+- **[`operations/secrets.md`](operations/secrets.md)** — Where secrets live, the safeguards against leaks, developer-machine setup, and the runbook for a leaked or abused key.
 - **[`operations/incident-response.md`](operations/incident-response.md)** — Detect → Acknowledge → Triage → Mitigate → Resolve → Postmortem. The runbook for "production is broken right now."
 - **[`operations/disaster-recovery.md`](operations/disaster-recovery.md)** — Backups, restore procedures by failure class, the DR drill cadence.
 - **[`operations/observability.md`](operations/observability.md)** — What to look at: logs, metrics, traces. The reference for "I see X, what does it mean?"
