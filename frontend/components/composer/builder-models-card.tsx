@@ -41,8 +41,14 @@ export function BuilderModelsCard() {
     mutationFn: () =>
       adminUpdateBuilderModels({
         defaultModel,
-        // Default first, then the rest in catalog order.
-        allowedModels: [defaultModel, ...[...allowed].filter((m) => m !== defaultModel)],
+        // Default first, then the rest. Send only models this card shows: the
+        // saved list can hold a retired default that is no longer in the
+        // catalog, has no checkbox to untick, and would make the server
+        // refuse the whole save.
+        allowedModels: [
+          defaultModel,
+          ...[...allowed].filter((m) => m !== defaultModel && optionIds.has(m)),
+        ],
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-builder-models"] });
@@ -54,7 +60,8 @@ export function BuilderModelsCard() {
   const options = (catalog.data ?? [])
     .filter((m) => m.enabled)
     .map((m) => ({ id: `${m.provider}/${m.modelId}`, label: m.label }));
-  const defaultInCatalog = options.some((o) => o.id === defaultModel);
+  const optionIds = new Set(options.map((o) => o.id));
+  const defaultInCatalog = optionIds.has(defaultModel);
 
   function toggle(id: string) {
     setAllowed((prev) => {
