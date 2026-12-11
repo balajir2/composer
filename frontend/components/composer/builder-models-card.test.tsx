@@ -107,4 +107,25 @@ describe("BuilderModelsCard", () => {
       true
     );
   });
+
+  it("drops a retired default from the allow-list once a new default is picked", async () => {
+    // The server always lists the default as allowed, even one no longer in the
+    // catalog. It has no checkbox, so the admin cannot untick it; sending it
+    // back made the save fail with "Not enabled in the LLM model catalog".
+    adminGetBuilderModels.mockResolvedValue({
+      defaultModel: "anthropic/retired",
+      allowedModels: ["anthropic/retired"],
+    });
+    renderCard();
+
+    fireEvent.click(await screen.findByLabelText("Default openai/gpt-5"));
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() =>
+      expect(adminUpdateBuilderModels).toHaveBeenCalledWith({
+        defaultModel: "openai/gpt-5",
+        allowedModels: ["openai/gpt-5"],
+      })
+    );
+  });
 });
