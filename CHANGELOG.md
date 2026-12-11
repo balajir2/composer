@@ -11,7 +11,7 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 ### Fixed — pull-request CI no longer calls Anthropic, and the image scan picks up new Debian fixes (2026-12-11)
 
 - **Why:** every CI run since 2026-12-09 failed. `tests/integration/test_guardrails.py` calls the real Anthropic API but was never marked `live`, so it ran on every pull request and failed once the CI key was rotated after the key theft. Separately, Trivy found fixed Debian packages (glibc CVE-2026-136270, OpenSSL CVE-2026-107494 and CVE-2026-124709) that the cached upgrade layer had not picked up.
-- **What:** the guardrails test is now marked `live`, so it runs on the `live-provider-smoke.yml` schedule with the other provider tests. The Dockerfile's `SECURITY_REFRESH` is bumped to 2026-12-11 so the image build runs `apt-get upgrade` again.
+- **What:** the guardrails test is now marked `live`, so it runs on the `live-provider-smoke.yml` schedule with the other provider tests. The Dockerfile's `SECURITY_REFRESH` is bumped to 2026-12-11 so the image build runs `apt-get upgrade` again. The PR job no longer receives any provider API key; only the weekly live smoke reads them, and the app itself takes keys from the admin UI. orjson 3.11.8 (three advisories, no fixed release yet) has a time-boxed allowlist exception expiring 2027-01-15: its `dumps()` overflow is reachable only through LangSmith tracing, which is off by default and must stay off while the exception stands.
 
 ### Changed — assignees see "Open in Designer" on a workflow's Documents page (2026-12-03)
 
