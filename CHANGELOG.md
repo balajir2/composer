@@ -12,6 +12,7 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 - **Why:** a Gemini API key that had been in a developer's local `.env` was stolen and abused on 2026-12-09. It was never committed, baked into an image or shipped to the browser, so the path is unknown and every layer has to hold on its own. See ADR-0044.
 - **What:** a gitleaks pre-commit hook (`.githooks/pre-commit`, same rules as CI; enable with `git config core.hooksPath .githooks`); `frontend/.dockerignore` now excludes every `.env*` file, since Next.js would bake one into public JavaScript; `tests/unit/test_secret_hygiene.py` pins the allowed `NEXT_PUBLIC_*` variables and the `.env` exclusions; GitHub secret scanning, push protection and Dependabot security updates are on; new runbook `docs/operations/secrets.md`. Cloud-side work (keyless Gemini, quotas, alerts, keyless CI) follows in later changes.
+- **Billing hard cap:** `security/billing-cap/` is the Cloud Function behind the account's monthly budget; it detaches billing from every project when cost after credits reaches the budget, with `DRY_RUN` and `PROTECTED_PROJECTS` settings, and logs each decision's cost and budget at WARNING. `docs/operations/secrets.md` covers how it works and how to restore billing after it fires (discard the queued budget reports first, or re-linking is undone).
 
 ### Changed — assignees see "Open in Designer" on a workflow's Documents page (2026-12-03)
 
