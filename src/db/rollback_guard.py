@@ -12,7 +12,12 @@ The history comes from ``main`` as verified, which holds every revision ever
 released; the target commit's scripts give only its own head. Anything the
 guard cannot prove linear and complete (several heads, merges, branch points,
 duplicate or missing revisions, a target that is not an ancestor of the
-database revision, an unreadable or malformed ``CONTRACT_STEP``) refuses.
+database revision, an unreadable or malformed marker) refuses.
+
+Every revision after 0008 classifies itself with exactly one of
+``EXPAND_ONLY = True`` or ``CONTRACT_STEP = "..."`` (Q12), so "expand-only" is
+never inferred from a missing marker: an unclassified revision in between also
+refuses. 0001-0008 predate the rule (``GRANDFATHERED_REVISIONS``).
 """
 
 import ast
@@ -20,10 +25,27 @@ import re
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from alembic.script import Script, ScriptDirectory
 
 MIN_DESCRIPTION = 20
+
+# Written before every revision had to classify itself (Q12, ADR-0045). They may
+# omit both markers; 0006 declares CONTRACT_STEP. Every later revision must
+# declare exactly one of EXPAND_ONLY = True or CONTRACT_STEP. Never add to this.
+GRANDFATHERED_REVISIONS = frozenset(
+    {
+        "0001_baseline",
+        "0002_idempotency_per_user",
+        "0003_assignment_user_fks",
+        "0004_langgraph_saver_tables",
+        "0005_execution_attempts",
+        "0006_drop_legacy_tables",
+        "0007_llm_usage",
+        "0008_drop_workflow_id_idx",
+    }
+)
 _MAX_REPORTED = 200
 _UNSAFE = re.compile(r"[^\x20-\x7e]+")
 # Revision ids are echoed in refusals; anything else is refused, not printed.
@@ -52,55 +74,102 @@ def sanitize(text: str) -> str:
     return flat if len(flat) <= _MAX_REPORTED else flat[: _MAX_REPORTED - 3] + "..."
 
 
-def contract_step(source: str) -> str | None:
-    """The revision's CONTRACT_STEP description, or None when it declares none.
-
-    Valid: exactly one module-level ``CONTRACT_STEP = "<at least 20 characters>"``.
-    Any other binding of the name (anywhere in the module) is malformed.
-    """
+def _parse(source: str) -> ast.Module:
     try:
-        tree = ast.parse(source)
+        return ast.parse(source)
     except SyntaxError as exc:
         raise MalformedContractStep(f"the revision does not parse: {exc.msg}") from exc
-    valid: list[str] = []
-    for node in tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id == "CONTRACT_STEP"
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        ):
-            valid.append(node.value.value)
+
+
+def _marker(tree: ast.Module, name: str) -> ast.expr | None:
+    """The value bound to ``name`` by its one module-level ``name = <expr>``, or None if unbound.
+
+    Any other way of binding the name, anywhere in the module (a second
+    assignment, augmented or annotated assignment, ``del``, import, star import,
+    function or class name, match capture, attribute or ``globals()``-style
+    string reference) is malformed.
+    """
+    module_level: list[ast.expr] = [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == name
+    ]
     bindings = sum(
         1
         for node in ast.walk(tree)
-        if (
-            isinstance(node, ast.Name)
-            and node.id == "CONTRACT_STEP"
+        if (isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load))
+        or (isinstance(node, ast.alias) and (node.asname or node.name) in (name, "*"))
+        or (isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name == name)
+        or (isinstance(node, ast.MatchMapping) and node.rest == name)
+        or (
+            isinstance(node, ast.Attribute)
+            and node.attr == name
             and not isinstance(node.ctx, ast.Load)
         )
-        or (isinstance(node, ast.alias) and (node.asname or node.name) in ("CONTRACT_STEP", "*"))
-        or (isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name == "CONTRACT_STEP")
-        or (isinstance(node, ast.MatchMapping) and node.rest == "CONTRACT_STEP")
+        or (isinstance(node, ast.Constant) and node.value == name)
         or (
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            and node.name == "CONTRACT_STEP"
+            and node.name == name
         )
     )
     if bindings == 0:
         return None
-    if bindings != 1 or len(valid) != 1:
+    if bindings != 1 or len(module_level) != 1:
         raise MalformedContractStep(
-            "CONTRACT_STEP must be bound once, at module level, to a string literal"
+            f"{name} must be bound exactly once, at module level, to a literal"
         )
-    description = valid[0].strip()
+    return module_level[0]
+
+
+def contract_step(source: str) -> str | None:
+    """The revision's CONTRACT_STEP description, or None when it declares none.
+
+    Valid: exactly one module-level ``CONTRACT_STEP = "<at least 20 characters>"``.
+    """
+    value = _marker(_parse(source), "CONTRACT_STEP")
+    if value is None:
+        return None
+    if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+        raise MalformedContractStep("CONTRACT_STEP must be a string literal")
+    description = value.value.strip()
     if len(description) < MIN_DESCRIPTION:
         raise MalformedContractStep(
             f"CONTRACT_STEP must describe what is removed (at least {MIN_DESCRIPTION} characters)"
         )
     return description
+
+
+def expand_only(source: str) -> bool:
+    """True when the revision declares exactly ``EXPAND_ONLY = True`` at module level."""
+    value = _marker(_parse(source), "EXPAND_ONLY")
+    if value is None:
+        return False
+    if not (isinstance(value, ast.Constant) and value.value is True):
+        raise MalformedContractStep("EXPAND_ONLY must be the literal True")
+    return True
+
+
+@dataclass(frozen=True)
+class Classification:
+    kind: Literal["expand", "contract", "unclassified"]
+    description: str | None = None
+
+
+def classify(source: str) -> Classification:
+    """expand (EXPAND_ONLY = True), contract (CONTRACT_STEP), or unclassified (neither).
+
+    Declaring both is malformed.
+    """
+    description = contract_step(source)
+    expand = expand_only(source)
+    if expand and description is not None:
+        raise MalformedContractStep("a revision declares EXPAND_ONLY or CONTRACT_STEP, not both")
+    if description is not None:
+        return Classification("contract", description)
+    return Classification("expand") if expand else Classification("unclassified")
 
 
 def _revisions(script: ScriptDirectory, label: str) -> dict[str, Script]:
@@ -198,13 +267,18 @@ def check_rollback(
     for revision in between:
         path = Path(main_revisions[revision].path)
         try:
-            description = contract_step(path.read_text(encoding="utf-8"))
+            found = classify(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, MalformedContractStep) as exc:
             raise RollbackRefused(
                 f"revision {revision} cannot be checked: {sanitize(str(exc))}"
             ) from exc
-        if description is not None:
-            blockers.append(Blocker(revision, sanitize(description)))
+        if found.kind == "contract":
+            blockers.append(Blocker(revision, sanitize(found.description or "")))
+        elif found.kind == "unclassified" and revision not in GRANDFATHERED_REVISIONS:
+            raise RollbackRefused(
+                f"revision {revision} declares neither EXPAND_ONLY = True nor CONTRACT_STEP, "
+                "so it cannot be shown safe to roll back across"
+            )
     if blockers:
         listed = "; ".join(f"{b.revision} (CONTRACT_STEP: {b.description})" for b in blockers)
         raise RollbackRefused(

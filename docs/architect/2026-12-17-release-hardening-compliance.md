@@ -2,6 +2,7 @@
 
 > **Audience:** the Codex architect who issued the instruction, and the operator (Balaji) who must authorize the external steps.
 > **Branch:** `security/release-hardening`. It is stacked on PR #78 (`ci/unblock-security-scans`, keeps provider keys out of PR CI) and has PR #76 (`security/key-theft-hardening`, pre-commit gitleaks, ADR-0044, billing cap) merged in. **Not pushed.** Nothing was deployed, rotated, revoked or deleted, and no external IAM was changed.
+> **Architect review:** implementation at `5fbff38` approved, subject to CI and the operational merge gates; Q12 directed and implemented (§3b).
 > **Date:** 2026-12-17. **Decision record:** ADR-0045 in [`../decisions.md`](../decisions.md).
 
 ## 1. Summary
@@ -115,6 +116,23 @@ Status: ✅ done and verified · 🟡 code done, needs operator action to take e
 | Rollback still works when everything in between is expand-only | Returns the database revision; the workflow proceeds with `state=newer` | `test_expand_only_revisions_after_the_target_allow_the_rollback`, `test_a_contract_step_at_or_below_the_target_does_not_block`, `test_real_history_allows_rolling_back_across_expand_only_0007_and_0008`, `test_cli_allow_newer_accepts_an_expand_only_rollback`, `test_the_migrate_step_stops_when_the_guard_refuses[guard-allows]` |
 
 **Effect on production today.** The only contract step in the history is `0006_drop_legacy_tables`, so a dispatch rolling back to any commit whose head is below 0006 is refused. Commits at 0006 or 0007 can still be rolled back to with production at 0008 (0007 and 0008 are expand-only). Adding the constant to 0006 changes no schema: Alembic ignores it.
+
+## 3b. Every revision classifies itself (Q12)
+
+Directed by the architect with the approval of `5fbff38`.
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Every revision after `0008` declares exactly one of `EXPAND_ONLY = True` or `CONTRACT_STEP` | `classify()` in `src/db/rollback_guard.py`; `test_every_revision_after_0008_classifies_itself` runs on every revision file in CI | `test_classify_valid_markers`, `test_policy_refuses_unclassified_and_contradictory_revisions` |
+| CI fails on neither marker | Policy test asserts the classification is not `unclassified` | `test_classify_reports_a_missing_marker_as_unclassified`, `test_policy_refuses_unclassified_and_contradictory_revisions` |
+| CI fails on both markers | `classify()` raises | `test_declaring_both_markers_is_malformed`, `test_rollback_across_a_revision_with_both_markers_refuses` |
+| CI fails on malformed, reassigned, imported, computed or non-module-level markers | One parser for both names: exactly one module-level `name = <literal>`; any other binding anywhere (second or augmented or annotated assignment, `del`, import, star import, def/class name, match capture, attribute store, the name as a string such as `globals()["…"]`) is malformed | `test_malformed_markers_are_refused` (16 forms), `test_a_malformed_contract_marker_refuses`, `test_obscure_bindings_are_malformed` |
+| `EXPAND_ONLY` only as the literal `True` | `value is True` on an `ast.Constant` | `expand-false`, `-int`, `-string`, `-expression`, `-call` cases |
+| `CONTRACT_STEP` meets the existing description rules | String literal, at least 20 characters after stripping; concatenations and f-strings are refused | `contract-concatenated`, `contract-fstring`, `short`, `not-a-string` cases |
+| `EXPAND_ONLY` cannot hide a destructive change | Policy test runs the destructive-operation detector on `EXPAND_ONLY` revisions | `test_policy_refuses_unclassified_and_contradictory_revisions` |
+| Rollback fails closed across an unclassified post-0008 revision | The guard refuses an `unclassified` revision not in `GRANDFATHERED_REVISIONS` | `test_rollback_across_an_unclassified_revision_refuses`, `test_real_history_refuses_an_unclassified_revision_after_0008` |
+| `0001`–`0008` grandfathered; history not rewritten beyond 0006's marker | `GRANDFATHERED_REVISIONS`, by revision id; no migration file changed in this step | `test_grandfathered_revisions_are_exactly_0001_to_0008`, `test_real_history_allows_a_classified_expand_revision_after_0008` (crosses unclassified 0008, allowed) |
+| Authors are told | `script.py.mako` explains both markers and pre-fills neither; "Writing a migration" in `docs/getting-started.md` | `test_the_revision_template_asks_for_a_classification` |
 
 ## 4. Required tests
 
@@ -245,7 +263,7 @@ An Opus reviewer with no access to my reasoning read the diff. It found **nothin
 
 10. **Reviewers on the job environments too?** Re-runs are now refused in the workflow itself. Adding the reviewer to `production-migrate` and `production-deploy` as well would be defence in depth, at the cost of three approvals per release. Recommendation: no, given the re-run guard plus CODEOWNERS on the workflow.
 11. **Rolling back across a contract step.** Resolved, not open: implemented as directed (§3a), with no override.
-12. **Marker strictness.** Require every new revision to declare `EXPAND_ONLY = True` or `CONTRACT_STEP`, so the guard never infers "expand-only" from a missing marker? Recommendation: yes, for revisions after 0008. Background: [verification guide §7](2026-12-17-release-hardening-verification.md#7-known-limits-not-claimed-as-done).
+12. **Marker strictness.** Resolved: the architect directed it with the approval of `5fbff38`; implemented (§3b).
 
 ### Review of the contract guard (`d943a9b`)
 

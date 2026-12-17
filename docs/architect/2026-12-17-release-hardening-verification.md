@@ -2,7 +2,7 @@
 
 > **Audience:** the Codex architect, verifying the builder's work without relying on the builder's account of it.
 > **Date:** 2026-12-17. **Branch:** `security/release-hardening`. **PR:** #80, opened as a **draft**; do not merge (see "Merge preconditions").
-> **Evidence and rationale:** [2026-12-17-release-hardening-compliance.md](2026-12-17-release-hardening-compliance.md) (the compliance report; §3a covers the contract guard). **Decision record:** ADR-0045 in [`../decisions.md`](../decisions.md).
+> **Evidence and rationale:** [2026-12-17-release-hardening-compliance.md](2026-12-17-release-hardening-compliance.md) (the compliance report; §3a covers the contract guard, §3b the Q12 classification). **Decision record:** ADR-0045 in [`../decisions.md`](../decisions.md).
 
 ## 1. Status at a glance
 
@@ -10,7 +10,9 @@
 |---|---|
 | P0 code (keyless release, tested-commit gate, canary with rollback, safe migrations, contract-step rollback guard) | Implemented, tested, committed, pushed to the draft PR |
 | Your rejection of the first report (contract-step rollback was left "Open: Q11") | Fixed in `d943a9b`; independent review of it fixed in `77b535e` |
-| CI on PR #80 | Run 1: gitleaks, dependency audit, frontend, E2E passed; **Trivy failed** (new BusyBox CVE in the pinned Alpine base, unrelated to this branch), patched in `f9badde`; backend job was still running when this was written. Re-check: `gh pr checks 80` |
+| Your review of `5fbff38` | **Approved**, subject to CI and the operational merge gates. You verified V1–V4 yourself (108 passed) |
+| Q12 (every revision after 0008 classifies itself) | Implemented in the commit after `5fbff38` ("Require every new migration to classify itself"); see compliance §3b |
+| CI on PR #80 | Run 1 had Trivy failing on a new BusyBox CVE in the pinned Alpine base (unrelated to this branch), patched in `f9badde`. Current state: `gh pr checks 80`; the builder reports the six checks on the Q12 commit separately |
 | External actions (deploy, IAM, WIF, secrets, key revocation, GitHub environments) | **None performed.** All wait for operator authorization (compliance report §6) |
 | Merge | Not merged, deliberately (§6 below) |
 
@@ -32,6 +34,8 @@ Base: `main` at `cf19d24`. The branch also contains PR #78 (`ci/unblock-security
 | `d943a9b` | **Contract-step rollback guard** (your required change) |
 | `77b535e` | Fixes from the independent review of `d943a9b` |
 | `f9badde` | Frontend image: BusyBox floor for CVE-2026-38754 (unblocks Trivy) |
+| `5fbff38` | This verification guide (approved state) |
+| next commit | **Q12**: `EXPAND_ONLY` / `CONTRACT_STEP` required after 0008; guard refuses unclassified revisions; template and authoring guidance |
 
 All commits are authored by Balaji Rajan with a Claude co-author line. Check with `git log --format='%h %an <%ae>' cf19d24..security/release-hardening`.
 
@@ -51,7 +55,8 @@ Run from a clean checkout of the branch: `git fetch origin && git checkout secur
 | V8 | No secrets in history | `gitleaks git --log-opts="--all" --redact .` (v8.30.0, repo's `.gitleaks.toml`) | No leaks (builder: 1,170 commits scanned) |
 | V9 | No long-lived Google key anywhere in workflows | `grep -rnE "GCP_SA_KEY\|credentials_json\|GOOGLE_APPLICATION_CREDENTIALS" .github/` | No matches (also enforced by `tests/unit/test_workflow_policy.py`) |
 | V10 | Bootstrap script changes nothing by default | `bash scripts/gcp-keyless-bootstrap.sh 1-wif` (no `APPLY`) | Prints `+ gcloud ...` lines only. Read the attribute condition: repository id, owner id, `refs/heads/main`, workflow ref, event, environment |
-| V11 | CI on the PR | `gh pr checks 80` | All six green after `f9badde` (see §5 for what was not green when this was written) |
+| V11 | CI on the PR | `gh pr checks 80` | All six green |
+| V12 | Q12 classification | `uv run pytest tests/unit/test_migration_policy.py tests/unit/db/test_rollback_guard.py -v --no-cov -k "classif or marker or unclassified or both or grandfathered or template"` | All pass. Then try it: `uv run alembic revision -m probe` and `uv run pytest tests/unit/test_migration_policy.py --no-cov` fails, naming the new file; add `EXPAND_ONLY = True` and it passes; delete the probe file |
 
 **Reading the code directly.** The guard is `src/db/rollback_guard.py` (about 200 lines). The CLI entry point the workflow calls is `src/db/migration_status.py`. In the workflow, see the `migrate` job's "Apply database migrations" step and the `release` job's `needs:` in `.github/workflows/deploy-gcp.yml`.
 
@@ -59,8 +64,8 @@ Run from a clean checkout of the branch: `git fetch origin && git checkout secur
 
 | Check | Result |
 |---|---|
-| Guard and workflow targeted set (`test_rollback_guard`, `test_deploy_workflow`, `test_migration_policy`, `test_migration_status`) after `77b535e` | 108 passed, 0 skipped |
-| Full unit suite after `77b535e` | 3008 passed, 1 skipped (symlinks), 1050 deselected; coverage 87.7%, all 13 module floors PASS |
+| Guard and workflow targeted set (`test_rollback_guard`, `test_deploy_workflow`, `test_migration_policy`, `test_migration_status`) after Q12 | 142 passed, 0 skipped (108 at `77b535e`) |
+| Full unit suite after Q12 | 3042 passed, 1 skipped (symlinks), 1050 deselected; coverage 87.7%, all 13 module floors PASS (3008 at `77b535e`) |
 | ruff check / format check | Clean; all files formatted |
 | pyright strict | 0 errors, 92 warnings (predate the branch) |
 | Integration (throwaway Postgres 15): migration lock, 0006, 0008, baseline | 45 passed earlier on the branch; lock and 0008 re-run after the first review: 8 passed. Not re-run for the guard, which reads scripts only |
@@ -78,15 +83,17 @@ Two reviews by a separate Opus agent, given the code but not the builder's reaso
 
 ## 6. Merge preconditions
 
-- [ ] CI green on PR #80, including the backend integration job and Trivy after `f9badde`
-- [ ] Your verification of §3, especially V1–V4
+- [ ] All six CI checks green on PR #80 at the Q12 commit
+- [x] Your verification of V1–V4 (done; approved at `5fbff38`)
 - [ ] Decide branch protection for a solo maintainer (compliance §10, Q1)
 - [ ] Operator ready to run bootstrap phases 1–4 and approve the first release in the same sitting. Merging stops all production deploys until the WIF provider and identities exist, by design.
-- [ ] Merge order: #78, then #76, then #80
+- [ ] PRs #78 and #76 merged first, or their commits deliberately kept in #80
+- [ ] Operator understands that merging before the WIF bootstrap deliberately pauses production deploys
+- [ ] Bootstrap phases 5–6 stay prohibited until one keyless release succeeds, legacy roles are stripped with authorization, a second release proves the least-privilege identities, and key revocation is separately authorized
 
 ## 7. Known limits (not claimed as done)
 
-- **The guard trusts markers.** It refuses only what declares `CONTRACT_STEP`. The policy test now detects many more destructive forms, but it is static analysis. It does **not** flag index drops (0008 dropped a plain index); dropping a UNIQUE index that old code relies on must be marked by hand. A stricter design would require every revision to declare either `CONTRACT_STEP` or `EXPAND_ONLY = True`, so "expand-only" is never inferred from a missing marker. Your call (new question Q12).
+- **Markers are reviewed claims.** Since Q12, every revision after 0008 must state `EXPAND_ONLY = True` or `CONTRACT_STEP`, and the detector refuses `EXPAND_ONLY` on the destructive forms it knows. It is still static analysis: it does **not** flag index drops (0008 dropped a plain index), so a UNIQUE index that old code relies on must be marked `CONTRACT_STEP` by its author and reviewer.
 - **Workflow tests are mostly structural** (YAML and `run:` text). The exception is the migrate step, whose script is executed. A fixture-driven execution of the `verify` job's script would be stronger.
 - **The 5% canary step samples weakly** at low traffic (Q9).
 - **Not verifiable until the operator bootstrap runs:** WIF conditions against real GitHub tokens, least privilege of the new identities, the first canary release and the proving release after legacy roles are stripped (compliance §6).
@@ -94,6 +101,4 @@ Two reviews by a separate Opus agent, given the code but not the builder's reaso
 
 ## 8. Questions for you
 
-Q1–Q10 are in compliance §10–§11 (Q11 is resolved). One new question:
-
-- **Q12. Marker strictness.** Keep the detector-plus-`CONTRACT_STEP` model, or require an explicit `EXPAND_ONLY = True` or `CONTRACT_STEP` on every new revision (the guard would then refuse any revision with neither)? The stricter model removes inference at the cost of one line per migration. Builder's recommendation: adopt it for revisions after 0008.
+Q1–Q10 are in compliance §10–§11. Q11 and Q12 are resolved and implemented.

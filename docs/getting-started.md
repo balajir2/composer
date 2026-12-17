@@ -80,6 +80,24 @@ uv run python -m scripts.seed_templates
 
 Alembic is the only migration tool (Prisma is gone, so there is no `prisma migrate`). If your Postgres host is a pooled Neon endpoint, point `DATABASE_URL` at the direct (non-pooler) host when you run migrations. On an empty database, `alembic upgrade head` creates the whole schema; on an existing one it applies only the revisions it has not seen. `uv run alembic current` prints the revision the database is at. There is no client to generate and the backend needs no Node.js.
 
+### Writing a migration
+
+Schema changes go through Alembic revisions only: `uv run alembic revision -m "<what changed>"`. Production runs the new revision before the new code takes traffic, and the code already serving keeps running on the new schema, during the release and for good if the release rolls back. So every revision must say which kind it is, with exactly one module-level line (ADR-0045):
+
+```python
+EXPAND_ONLY = True
+```
+
+for a revision that only adds: tables, nullable columns or columns with a `server_default`, indexes. Or:
+
+```python
+CONTRACT_STEP = "drops users.legacy_name; unused since PR #123"
+```
+
+for one that drops, renames, retypes or tightens something (NOT NULL, a unique index old code relies on). Ship a contract step only in a release after the one whose code stopped using the old shape. Once it is applied, the release workflow refuses any rollback to code older than it.
+
+The new revision file explains both and fills in neither, so `tests/unit/test_migration_policy.py` fails until you choose. It also fails if you declare both, if the value is not a plain literal (`True`, or a string of at least 20 characters), or if you mark a revision that drops something as `EXPAND_ONLY`. Revisions `0001`–`0008` predate the rule and carry no marker, except `0006`, which is a `CONTRACT_STEP`.
+
 ## 4. Run both servers
 
 The fastest path on Windows is the dev launcher — it opens two PowerShell windows (backend + frontend), validates the backend port is free, and confirms `frontend\.env.local` points at it:

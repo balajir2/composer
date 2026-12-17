@@ -16,6 +16,15 @@ NOT NULL, is a contract step. It must say so with a module-level constant
 
 so the reviewer checks that the release which stopped using it is already in
 production. Never ship a contract step in the same release as the code change.
+
+Every revision after 0008 must classify itself with exactly one of
+
+    EXPAND_ONLY = True
+    CONTRACT_STEP = "<what is removed>; unused since <release / PR / ADR>"
+
+(Q12). A missing marker fails here, so "expand-only" is always a reviewed
+claim, never an inference; the detector below still refuses EXPAND_ONLY on a
+revision that drops or reshapes something.
 The same marker makes the release refuse any rollback to code older than the
 revision (src/db/rollback_guard.py), so it is parsed by that module, and a
 malformed marker fails here before it can reach a release.
@@ -27,7 +36,12 @@ from pathlib import Path
 
 import pytest
 
-from src.db.rollback_guard import MalformedContractStep, contract_step
+from src.db.rollback_guard import (
+    GRANDFATHERED_REVISIONS,
+    MalformedContractStep,
+    classify,
+    contract_step,
+)
 
 VERSIONS = Path(__file__).resolve().parents[2] / "src/db/migrations/versions"
 REVISIONS = sorted(p for p in VERSIONS.glob("*.py") if not p.name.startswith("_"))
@@ -122,6 +136,67 @@ def declares_contract_step(source: str) -> bool:
 def test_contract_markers_are_well_formed(path: Path) -> None:
     # A malformed marker would make every rollback across this revision fail closed.
     contract_step(path.read_text(encoding="utf-8"))
+
+
+def _revision_id(path: Path) -> str:
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        target = node.target if isinstance(node, ast.AnnAssign) else None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+        if (
+            isinstance(target, ast.Name)
+            and target.id == "revision"
+            and isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
+        ):
+            return value.value
+    raise AssertionError(f"{path.name} has no literal revision id")
+
+
+@pytest.mark.parametrize("path", REVISIONS, ids=lambda p: p.name)
+def test_every_revision_after_0008_classifies_itself(path: Path) -> None:
+    source = path.read_text(encoding="utf-8")
+    found = classify(source)  # malformed, or both markers: raises
+    if _revision_id(path) in GRANDFATHERED_REVISIONS:
+        return
+    assert found.kind != "unclassified", (
+        f"{path.name} must declare exactly one of EXPAND_ONLY = True or "
+        'CONTRACT_STEP = "<what is removed>; unused since <release>" (ADR-0045, Q12).'
+    )
+    if found.kind == "expand":
+        assert not destructive_operations(source), (
+            f"{path.name} declares EXPAND_ONLY but {destructive_operations(source)}; "
+            "that is a contract step: declare CONTRACT_STEP instead."
+        )
+
+
+def test_policy_refuses_unclassified_and_contradictory_revisions(tmp_path: Path) -> None:
+    def check(body: str) -> None:
+        path = tmp_path / "0009_x.py"
+        path.write_text(
+            f"revision = '0009_x'\n{body}\ndef upgrade():\n    op.drop_column('t', 'c')\n",
+            encoding="utf-8",
+        )
+        test_every_revision_after_0008_classifies_itself(path)
+
+    with pytest.raises(AssertionError, match="must declare exactly one"):
+        check("")
+    with pytest.raises(AssertionError, match="declares EXPAND_ONLY but"):
+        check("EXPAND_ONLY = True")
+    with pytest.raises(MalformedContractStep):
+        check('EXPAND_ONLY = True\nCONTRACT_STEP = "drops t.c; unused since PR #90"')
+    check('CONTRACT_STEP = "drops t.c; unused since PR #90"')
+
+
+def test_the_revision_template_asks_for_a_classification() -> None:
+    template = (VERSIONS.parent / "script.py.mako").read_text(encoding="utf-8")
+    assert "EXPAND_ONLY = True" in template
+    assert "CONTRACT_STEP" in template
+    # It must not pre-fill a marker: an unclassified new revision fails CI until decided.
+    assert not [
+        line for line in template.splitlines() if line.startswith(("EXPAND_ONLY", "CONTRACT_STEP"))
+    ]
 
 
 def test_0006_is_a_declared_contract_step() -> None:

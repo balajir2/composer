@@ -12,15 +12,18 @@ from alembic.script import ScriptDirectory
 
 from src.db import migration_status
 from src.db.rollback_guard import (
+    GRANDFATHERED_REVISIONS,
     MalformedContractStep,
     RollbackRefused,
     check_rollback,
+    classify,
     contract_step,
     sanitize,
 )
 
 REPO_VERSIONS = migration_status.ROOT / "src" / "db" / "migrations" / "versions"
 CONTRACT = 'CONTRACT_STEP = "drops users.legacy; unused since PR #90"\n'
+EXPAND = "EXPAND_ONLY = True\n"
 
 # (revision, down_revision, extra module source)
 Rev = tuple[str, str | tuple[str, ...] | None, str]
@@ -45,7 +48,8 @@ def _write(directory: Path, revisions: list[Rev]) -> ScriptDirectory:
 
 def _linear(names: list[str], extras: dict[str, str] | None = None) -> list[Rev]:
     extras = extras or {}
-    return [(n, names[i - 1] if i else None, extras.get(n, "")) for i, n in enumerate(names)]
+    # Unless a test says otherwise, every synthetic revision classifies itself (Q12).
+    return [(n, names[i - 1] if i else None, extras.get(n, EXPAND)) for i, n in enumerate(names)]
 
 
 def _pair(
@@ -422,7 +426,7 @@ def test_the_cli_reads_main_history_from_this_checkout() -> None:
 
 
 def test_library_deprecation_warnings_do_not_block_a_rollback(tmp_path: Path) -> None:
-    noisy = "import warnings\nwarnings.warn('old api', DeprecationWarning)\n"
+    noisy = EXPAND + "import warnings\nwarnings.warn('old api', DeprecationWarning)\n"
     main, target = _pair(tmp_path, _linear(["r1", "r2"], {"r2": noisy}), _linear(["r1"]))
 
     assert check_rollback(main, target, ("r2",)) == "r2"
@@ -444,3 +448,126 @@ def test_cli_state_output_is_one_safe_line(
     assert code == 1
     assert out.count("\n") == 1
     assert "::" not in out
+
+
+# --- Q12: every revision after 0008 classifies itself ------------------------------------
+
+
+def test_classify_valid_markers() -> None:
+    assert classify(EXPAND).kind == "expand"
+    contract = classify(CONTRACT)
+    assert contract.kind == "contract"
+    assert contract.description == "drops users.legacy; unused since PR #90"
+
+
+def test_classify_reports_a_missing_marker_as_unclassified() -> None:
+    assert classify("x = 1\n").kind == "unclassified"
+
+
+def test_declaring_both_markers_is_malformed() -> None:
+    with pytest.raises(MalformedContractStep, match="not both"):
+        classify(EXPAND + CONTRACT)
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "EXPAND_ONLY = False\n",
+        "EXPAND_ONLY = 1\n",
+        'EXPAND_ONLY = "True"\n',
+        "EXPAND_ONLY = not False\n",
+        "EXPAND_ONLY = bool(1)\n",
+        "EXPAND_ONLY: bool = True\n",
+        "EXPAND_ONLY = True\nEXPAND_ONLY = True\n",
+        "EXPAND_ONLY = True\nEXPAND_ONLY |= False\n",
+        "def f():\n    EXPAND_ONLY = True\n",
+        "from os import sep as EXPAND_ONLY\n",
+        "EXPAND_ONLY = True\ndel EXPAND_ONLY\n",
+        "globals()['EXPAND_ONLY'] = True\n",
+        "import sys\nsys.modules[__name__].EXPAND_ONLY = True\n",
+        'CONTRACT_STEP = "drops users.legacy; " + "unused since PR #90"\n',
+        'CONTRACT_STEP = f"drops users.legacy; unused since PR {90}"\n',
+        "globals()['CONTRACT_STEP'] = 'drops users.legacy; unused since PR #90'\n",
+    ],
+    ids=[
+        "expand-false",
+        "expand-int",
+        "expand-string",
+        "expand-expression",
+        "expand-call",
+        "expand-annotated",
+        "expand-twice",
+        "expand-augmented",
+        "expand-not-module-level",
+        "expand-imported",
+        "expand-deleted",
+        "expand-globals",
+        "expand-setattr",
+        "contract-concatenated",
+        "contract-fstring",
+        "contract-globals",
+    ],
+)
+def test_malformed_markers_are_refused(marker: str) -> None:
+    with pytest.raises(MalformedContractStep):
+        classify(marker)
+
+
+def test_rollback_across_an_unclassified_revision_refuses(tmp_path: Path) -> None:
+    main, target = _pair(
+        tmp_path, _linear(["r1", "r2", "r3", "r4"], {"r3": ""}), _linear(["r1", "r2"])
+    )
+
+    with pytest.raises(
+        RollbackRefused, match="r3 declares neither EXPAND_ONLY = True nor CONTRACT_STEP"
+    ):
+        check_rollback(main, target, ("r4",))
+
+
+def test_rollback_across_a_revision_with_both_markers_refuses(tmp_path: Path) -> None:
+    main, target = _pair(
+        tmp_path, _linear(["r1", "r2"], {"r2": EXPAND + CONTRACT}), _linear(["r1"])
+    )
+
+    with pytest.raises(RollbackRefused, match="r2 cannot be checked: a revision declares"):
+        check_rollback(main, target, ("r2",))
+
+
+def _real_plus(tmp_path: Path, extra: str) -> ScriptDirectory:
+    """The repository's revisions plus a synthetic 0009 after the current head."""
+    versions = tmp_path / "main" / "versions"
+    versions.mkdir(parents=True)
+    for path in sorted(REPO_VERSIONS.glob("0*.py")):
+        shutil.copy(path, versions / path.name)
+    head = _repo().get_current_head()
+    (versions / "0009_next.py").write_text(
+        f"revision = '0009_next'\ndown_revision = {head!r}\nbranch_labels = None\n"
+        f"depends_on = None\n{extra}\ndef upgrade():\n    pass\n\ndef downgrade():\n    pass\n",
+        encoding="utf-8",
+    )
+    return ScriptDirectory(str(tmp_path / "main"))
+
+
+def test_real_history_refuses_an_unclassified_revision_after_0008(tmp_path: Path) -> None:
+    main = _real_plus(tmp_path, "")
+    target = _target_up_to(tmp_path / "target", "0008")
+
+    with pytest.raises(RollbackRefused, match="0009_next declares neither"):
+        check_rollback(main, target, ("0009_next",))
+
+
+def test_real_history_allows_a_classified_expand_revision_after_0008(tmp_path: Path) -> None:
+    main = _real_plus(tmp_path, EXPAND)
+    target = _target_up_to(tmp_path / "target", "0007")
+
+    # Crosses grandfathered 0008 (unclassified, allowed) and classified 0009.
+    assert check_rollback(main, target, ("0009_next",)) == "0009_next"
+
+
+def test_grandfathered_revisions_are_exactly_0001_to_0008() -> None:
+    ids = {
+        rev.revision
+        for rev in _repo().walk_revisions()
+        if rev.revision[:4].isdigit() and int(rev.revision[:4]) <= 8
+    }
+    assert ids == GRANDFATHERED_REVISIONS
