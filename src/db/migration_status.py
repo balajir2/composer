@@ -6,9 +6,12 @@
 
 A forward release upgrades, then requires `at-head` before any traffic moves.
 A manual rollback deploys an older commit whose code does not know the newest
-revision: `newer`. That is safe only because migrations are expand-only, and
-the release workflow allows it for manual dispatches alone, never upgrading or
-downgrading the database in that case.
+revision: `newer`. The release workflow allows that for manual dispatches
+alone, never upgrading or downgrading the database, and `--allow-newer` always
+runs the contract guard (src/db/rollback_guard.py) against main's history
+(this checkout's alembic.ini): a rollback across a CONTRACT_STEP revision, or
+over a history the guard cannot prove linear, is refused. There is no flag to
+skip it.
 """
 
 import argparse
@@ -23,8 +26,11 @@ from sqlalchemy.engine import Connection
 
 from src.config import get_settings
 from src.db.engine import build_engine, connect_with_retry
+from src.db.rollback_guard import RollbackRefused, check_rollback
 
 ROOT = Path(__file__).resolve().parents[2]
+# Main's scripts, as verified: the only history that knows every released revision.
+HISTORY_INI = ROOT / "alembic.ini"
 
 
 def code_heads(ini: Path = ROOT / "alembic.ini") -> tuple[str, ...]:
@@ -72,7 +78,11 @@ async def database_heads() -> tuple[str, ...]:
         await engine.dispose()
 
 
-def main(argv: list[str] | None = None) -> int:
+def _script(ini: Path) -> ScriptDirectory:
+    return ScriptDirectory.from_config(Config(str(ini)))
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m src.db.migration_status")
     parser.add_argument(
         "--ini",
@@ -83,10 +93,16 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--state", action="store_true", help="print behind | at-head | newer")
     mode.add_argument(
-        "--allow-newer", action="store_true", help="also accept a database newer than the code"
+        "--allow-newer",
+        action="store_true",
+        help="also accept a database newer than the code, unless that crosses a contract step",
     )
-    args = parser.parse_args(argv)
-    script = ScriptDirectory.from_config(Config(str(args.ini)))
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    script = _script(args.ini)
     if sys.platform == "win32":
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
             db = runner.run(database_heads())
@@ -97,7 +113,12 @@ def main(argv: list[str] | None = None) -> int:
         print(result)
         return 1 if result.startswith("invalid:") else 0
     if args.allow_newer and state(db, script) == "newer":
-        print(db[0])
+        try:
+            revision = check_rollback(_script(HISTORY_INI), script, db)
+        except RollbackRefused as refused:
+            print(f"::error::Rollback refused: {refused}", file=sys.stderr)
+            return 1
+        print(revision)
         return 0
     problem = compare(db, tuple(script.get_heads()))
     if problem:

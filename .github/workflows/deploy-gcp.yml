@@ -374,10 +374,14 @@ jobs:
       # workflow before any revision is deployed. Nothing downgrades production.
       #
       # A manual dispatch of an older commit (rollback) meets a database that
-      # newer code already expanded: this code does not know that revision
-      # (state "newer"). Expand-only migrations make that safe, so a dispatch
-      # deploys onto it without touching the schema. An automatic release never
-      # accepts it.
+      # newer code already migrated: this code does not know that revision
+      # (state "newer"). An automatic release never accepts it. For a dispatch,
+      # --allow-newer always runs the contract guard (src/db/rollback_guard.py)
+      # against main's history, from this root checkout: it refuses if any
+      # revision between the commit's head and the database declares
+      # CONTRACT_STEP, or if the history is not provably linear. There is no
+      # override. Refusal fails this job, so release never starts: no candidate
+      # is deployed and no traffic moves. Nothing upgrades or downgrades here.
       - name: Apply database migrations
         id: status
         env:
@@ -415,7 +419,7 @@ jobs:
                 exit 1
               fi
               revision=$(uv run python -m src.db.migration_status --ini "$ini" --allow-newer)
-              echo "::warning::Rollback onto a newer schema ($revision); migrations skipped, nothing downgraded."
+              echo "::warning::Rollback onto a newer schema ($revision): no contract step crossed; migrations skipped, nothing downgraded."
               ;;
             *)
               echo "::error::Database state: $state"

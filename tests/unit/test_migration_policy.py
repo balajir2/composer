@@ -16,6 +16,9 @@ NOT NULL, is a contract step. It must say so with a module-level constant
 
 so the reviewer checks that the release which stopped using it is already in
 production. Never ship a contract step in the same release as the code change.
+The same marker makes the release refuse any rollback to code older than the
+revision (src/db/rollback_guard.py), so it is parsed by that module, and a
+malformed marker fails here before it can reach a release.
 """
 
 import ast
@@ -24,15 +27,15 @@ from pathlib import Path
 
 import pytest
 
+from src.db.rollback_guard import MalformedContractStep, contract_step
+
 VERSIONS = Path(__file__).resolve().parents[2] / "src/db/migrations/versions"
 REVISIONS = sorted(p for p in VERSIONS.glob("*.py") if not p.name.startswith("_"))
 
-# Written before this policy and reviewed 2026-12-17: 0006 dropped the
-# Prisma-era tables, which no released code had used since phase 6 (PR #58),
-# so it already was a contract step shipped after the code change. Every
-# other existing revision passes the check. New revisions never get an entry
-# here; they declare CONTRACT_STEP instead.
-REVIEWED_BEFORE_POLICY = {"0006_drop_legacy_tables.py"}
+# Revisions exempt from the check. Empty, and new revisions never get an entry:
+# they declare CONTRACT_STEP instead. 0006 (written before the policy) declares
+# it too, because the rollback guard relies on the marker.
+REVIEWED_BEFORE_POLICY: set[str] = set()
 
 _DESTRUCTIVE_OPS = {"drop_table", "drop_column", "drop_constraint", "rename_table"}
 _DESTRUCTIVE_SQL = re.compile(
@@ -87,15 +90,22 @@ def destructive_operations(source: str) -> list[str]:
 
 
 def declares_contract_step(source: str) -> bool:
-    for node in ast.parse(source).body:
-        if (
-            isinstance(node, ast.Assign)
-            and any(isinstance(t, ast.Name) and t.id == "CONTRACT_STEP" for t in node.targets)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        ):
-            return len(node.value.value.strip()) >= 20
-    return False
+    try:
+        return contract_step(source) is not None
+    except MalformedContractStep:
+        return False
+
+
+@pytest.mark.parametrize("path", REVISIONS, ids=lambda p: p.name)
+def test_contract_markers_are_well_formed(path: Path) -> None:
+    # A malformed marker would make every rollback across this revision fail closed.
+    contract_step(path.read_text(encoding="utf-8"))
+
+
+def test_0006_is_a_declared_contract_step() -> None:
+    source = (VERSIONS / "0006_drop_legacy_tables.py").read_text(encoding="utf-8")
+    assert destructive_operations(source)
+    assert declares_contract_step(source)
 
 
 @pytest.mark.parametrize("path", REVISIONS, ids=lambda p: p.name)

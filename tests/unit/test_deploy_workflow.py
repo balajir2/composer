@@ -5,9 +5,14 @@ digest that was scanned, only after approval, with migrations first and an
 automatic rollback, and with no long-lived Google credential.
 """
 
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -233,6 +238,107 @@ def test_only_a_manual_rollback_may_meet_a_newer_schema() -> None:
     # Anything other than behind / at-head / newer fails the release.
     assert "Database state: $state" in run
     assert JOBS["migrate"]["outputs"]["db_revision"] == "${{ steps.status.outputs.revision }}"
+
+
+def test_the_contract_guard_runs_before_any_deployment() -> None:
+    # The guard lives inside --allow-newer, in the migrate job. release needs
+    # migrate and has no job condition, so a refusal means release never starts:
+    # no candidate revision, no traffic change.
+    assert "migrate" in _needs("release")
+    assert "if" not in JOBS["release"]
+    assert "continue-on-error" not in JOBS["migrate"]
+    for step in _steps("migrate"):
+        assert "continue-on-error" not in step, step.get("name")
+    run = _step("migrate", "Apply database migrations")["run"]
+    assert run.lstrip().startswith("set -euo pipefail")
+    assert run.index("--allow-newer") < run.index('echo "revision=$revision" >> "$GITHUB_OUTPUT"')
+    # Run from the root checkout (main), so the guard reads main's history.
+    newer = run[run.index("newer)") : run.index(";;", run.index("newer)"))]
+    assert "cd target" not in newer
+
+
+def test_the_workflow_cannot_bypass_the_contract_guard() -> None:
+    # One way onto a newer schema, through the guard; nothing to switch it off.
+    assert CODE.count("--allow-newer") == 1
+    assert set(DOC["on"]["workflow_dispatch"]["inputs"]) == {"sha"}
+    for needle in ("rollback_guard", "--skip", "--force", "--no-", "CONTRACT_STEP", "HISTORY_INI"):
+        assert needle not in CODE, needle
+    run = _step("migrate", "Apply database migrations")["run"]
+    newer = run[run.index("newer)") : run.index(";;", run.index("newer)"))]
+    assert "||" not in newer
+    assert (
+        'revision=$(uv run python -m src.db.migration_status --ini "$ini" --allow-newer)' in newer
+    )
+
+
+def _bash() -> str | None:
+    if sys.platform == "win32":
+        # Git for Windows' bash; System32's bash.exe is WSL, with other paths.
+        git = shutil.which("git")
+        if git is None:
+            return None
+        for parent in Path(git).resolve().parents:  # git.exe sits in cmd/ or mingw64/bin/
+            if (parent / "bin" / "bash.exe").exists():
+                return str(parent / "bin" / "bash.exe")
+        return None
+    return shutil.which("bash")
+
+
+@pytest.mark.parametrize("guard_passes", [False, True], ids=["guard-refuses", "guard-allows"])
+def test_the_migrate_step_stops_when_the_guard_refuses(tmp_path: Path, guard_passes: bool) -> None:
+    """Run the step's real script with stub tools: a refusal must fail the step and write no revision."""
+    bash = _bash()
+    if bash is None:
+        pytest.skip("bash unavailable")
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    (tmp_path / "target").mkdir()
+    guard = (
+        "echo r9; exit 0"
+        if guard_passes
+        else 'echo "::error::Rollback refused: r9 (CONTRACT_STEP: x)" >&2; exit 1'
+    )
+    scripts = {
+        "uv": f"""case "$*" in
+  "sync --frozen") exit 0 ;;
+  *--state*) echo newer ;;
+  *--allow-newer*) {guard} ;;
+  *) echo "unexpected uv $*" >&2; exit 3 ;;
+esac""",
+        "python3": 'echo "composer-database-migrator-url 1"',
+        "gcloud": 'echo "postgresql://u:p@ep-direct.example/db"',
+    }
+    for name, body in scripts.items():
+        (stubs / name).write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8", newline="\n")
+        (stubs / name).chmod(0o755)
+    out, summary = tmp_path / "output", tmp_path / "summary"
+    script = tmp_path / "step.sh"
+    script.write_text(
+        _step("migrate", "Apply database migrations")["run"],
+        encoding="utf-8",
+        newline="\n",
+    )
+    env = {
+        **os.environ,
+        # Stubs first; bash converts a Windows PATH itself.
+        "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+        "EVENT": "workflow_dispatch",
+        "PROJECT_ID": "p",
+        "GITHUB_OUTPUT": out.as_posix(),
+        "GITHUB_STEP_SUMMARY": summary.as_posix(),
+    }
+    result = subprocess.run(  # fixed interpreter, test-owned script
+        [bash, script.name], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60
+    )
+    written = out.read_text(encoding="utf-8") if out.exists() else ""
+    if guard_passes:
+        assert result.returncode == 0, result.stderr
+        assert "revision=r9" in written
+        assert "state=newer" in written
+    else:
+        assert result.returncode != 0
+        assert "Rollback refused" in result.stderr
+        assert "revision=" not in written
 
 
 def test_release_is_one_declarative_step_with_no_service_mutation() -> None:

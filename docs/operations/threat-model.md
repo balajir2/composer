@@ -69,6 +69,7 @@ Each row names what an attacker wants, how they would try, what stops them, and 
 |---|---|---|
 | Concurrent or runaway migrations | Advisory lock with bounded wait; `lock_timeout` and `statement_timeout`; one release at a time | |
 | A migration breaking the serving revision | Expand/contract policy test; migrations run before traffic moves; failure leaves the old revision serving; production is never downgraded | Policy is static analysis; data backfills need review |
+| A rollback deploying code that needs what a contract step removed | The contract guard walks `main`'s history between the target's head and the database revision and refuses before deploying if any revision declares `CONTRACT_STEP`, or if the history is not provably linear; no override | Relies on contract steps being marked; the policy test enforces the marker for the destructive operations it detects |
 | Credential reuse between app and migrations | App uses the pooled endpoint secret; migrator reads a separate direct-endpoint secret only it can access | Both may still be the same Neon role until a DDL-owner role is split out |
 
 ### 7. Third-party providers

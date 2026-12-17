@@ -36,6 +36,13 @@ down_revision: str | None = "0005_execution_attempts"
 branch_labels: str | tuple[str, ...] | None = None
 depends_on: str | tuple[str, ...] | None = None
 
+# Release metadata only (no effect on the schema): the release's rollback guard
+# refuses to deploy code older than this revision onto a database past it.
+CONTRACT_STEP = (
+    "drops langgraph_checkpoints, langgraph_checkpoint_writes and _prisma_migrations; "
+    "unused since SQLAlchemy migration phase 6 (PR #58), but images before phase 7 read them"
+)
+
 COPY_TOOL_REF = "6ce5495"  # last commit with `composer checkpoints copy`
 ACTIVE_STATUSES = ("queued", "running", "waiting_approval")
 SHOWN = 20

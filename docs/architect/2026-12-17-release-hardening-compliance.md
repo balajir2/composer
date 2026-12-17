@@ -10,11 +10,12 @@ The code side of every P0 item is implemented and tested. Its production effect 
 
 The P1 items are partly done. §5 lists what is done, what is not, and why.
 
-Three defects were found and fixed along the way. The first was in my own first draft; the other two were in existing docs and design:
+Four defects were found and fixed along the way. The first and fourth were in my own work; the other two were in existing docs and design:
 
 1. **Public-URL readiness probe during canary.** Old revisions return `/ready` 503 once the schema moves past them, so probing `/ready` on the shared public URL would have rolled back every release that migrated. Fix: observe with `/health` plus the authenticated reads, and keep strict `/ready` on the candidate tag URL only (commit `534ceff`).
 2. **Manual rollback across a migration.** An older commit does not know the newest Alembic revision, so `alembic upgrade head` and the head check would have failed. Fix: classify the database as behind, at-head or newer. A newer database is accepted only for a manual dispatch, and its candidate's `schema: mismatch` is accepted only with that proof.
 3. **`ENCRYPTION_KEY` generation in four live docs** (`openssl rand -hex 32`). A key made that way decodes to 48 bytes and the backend refuses to start. Corrected to `openssl rand -base64 32`.
+4. **Rollback across a contract step was allowed.** My first submission left this as an open question (Q11) while the workflow accepted every manual rollback onto a newer database. That was a known unsafe path, and the architect rightly rejected the report. It was worse than open: `0006_drop_legacy_tables` really is a contract step (images before phase 7 read the tables it drops), but it was exempted from the policy test without a marker, so a marker-based check would have missed it. Fix: the contract guard (§3a) and a `CONTRACT_STEP` on 0006.
 
 ## 2. Plan as executed (commits)
 
@@ -28,6 +29,8 @@ Three defects were found and fixed along the way. The first was in my own first 
 | `4c9174e` | Release workflow rewrite (workflow_run gate, keyless WIF, build-once by digest, approval, per-job identities); CI timeouts, permissions, detector self-test, secrets canary; live-provider environment; workflow policy tests |
 | `9124dd4` | CODEOWNERS; phased keyless bootstrap script |
 | `534ceff` | Canary observation and rollback across expand-only migrations (defects 1–2 above) |
+| `2ff47f9`, `346b0ab` | Independent-review fixes (§11) and their docs |
+| the commit after `346b0ab` | Contract-step rollback guard (§3a, defect 4) |
 | `3c4558f` | ADR-0045, runbooks, rotation checklist, threat model, CHANGELOG; doc fix (defect 3) |
 
 ## 3. Evidence table
@@ -93,10 +96,25 @@ Status: ✅ done and verified · 🟡 code done, needs operator action to take e
 | 2 | Dedicated migrator identity | 🟡 | `composer-migrator` reads only its secret | workflow test | Phase 2–3; separate Neon DDL role (Q4) |
 | 3 | Advisory lock | ✅ (existed) | `env.py` | **Integration, run locally on Postgres 15:** two concurrent `upgrade head` both exit 0 and apply once; a blocked migrator gives up with "lock timeout" |
 | 4 | `lock_timeout`, `statement_timeout` | ✅ | `env.py` (120 s lock wait, 10 s DDL lock, 10 min statement; validated `-x` overrides) | injection attempt via `-x` refused (integration) |
-| 5–6 | Expand/contract; no destructive change with the first release that stops using it | ✅ (static) | `test_migration_policy.py` (`CONTRACT_STEP` required) | 12 tests; 0006 grandfathered with reason |
+| 5–6 | Expand/contract; no destructive change with the first release that stops using it | ✅ (static) | `test_migration_policy.py` (`CONTRACT_STEP` required) | Policy tests plus a well-formedness check on every revision's marker; the exemption list is now empty (0006 declares `CONTRACT_STEP`) |
 | 7 | Alembic current == head before promotion | ✅ | `migration_status` (behind / at-head / newer) | 12 unit tests; CLI checked against a real database, including a simulated newer revision |
 | 8 | Failed migration leaves old revision serving | ✅ | migrate runs before any deploy | job-order test |
 | 9 | No automatic production downgrade | ✅ | no `alembic downgrade` anywhere in the workflow | workflow test |
+
+## 3a. Contract-step rollback guard
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Target head and database revision, from the verified `main` checkout | The `migrate` job runs `python -m src.db.migration_status --ini target/alembic.ini --allow-newer` from the root (`main`, `config_sha`) checkout. The target head comes from the target's scripts, the database revision from Alembic's version table, the history from `main`'s `alembic.ini` (`HISTORY_INI`) | `test_the_contract_guard_runs_before_any_deployment` (runs from root, not `target`) |
+| Walk the ordered revisions between them | `check_rollback` follows `down_revision` from the database revision to the target head in `main`'s history, then checks oldest first | `test_a_contract_revision_among_several_intervening_revisions_refuses` |
+| Refuse if any intervening revision declares a valid module-level `CONTRACT_STEP` | `contract_step()` parses the source (AST, never imported): exactly one module-level binding to a string literal of at least 20 characters. The policy test uses the same parser | `test_one_intervening_contract_revision_refuses`, `test_the_contract_revision_being_the_database_revision_refuses`, `test_real_history_refuses_rolling_back_across_0006` |
+| Fail closed on unknown, malformed, branched, ambiguous or unreachable history | Refuses: more than one head (`main` or target), merges, branch points, `depends_on`, cycles, missing parents and duplicate revisions (Alembic warnings raised as errors), a database revision or target head unknown to `main`, a target history that differs from `main`'s below its head, a target that is not an ancestor of the database revision, a database not at exactly one revision, and a marker that is malformed, unparseable or bound anywhere else | `test_a_malformed_contract_marker_refuses` (6 forms), `test_a_missing_parent_revision_refuses`, `test_a_duplicated_revision_refuses`, `test_a_branched_history_with_two_heads_refuses`, `test_a_merge_between_target_and_database_refuses`, `test_a_target_with_several_heads_refuses`, `test_a_database_not_at_exactly_one_revision_refuses` (2), `test_a_database_revision_unknown_to_main_refuses`, `test_a_target_head_unknown_to_main_refuses`, `test_a_target_newer_than_the_database_is_not_an_ancestor`, `test_a_target_whose_history_differs_from_main_refuses`, `test_cli_allow_newer_fails_closed_on_a_malformed_history` |
+| Fail before any candidate deployment or traffic change | Refusal exits 1 inside `migrate` (under `set -euo pipefail`); `release` needs `migrate` and has no job condition; no `continue-on-error` | `test_the_contract_guard_runs_before_any_deployment`; `test_the_migrate_step_stops_when_the_guard_refuses[guard-refuses]` runs the step's real script under bash with stub tools: the step fails and writes no `revision` output |
+| Report the blocking revision and a sanitized description | `::error::Rollback refused: … <revision> (CONTRACT_STEP: <description>)`; descriptions are reduced to one printable line, `::` and `%` neutralised against workflow-command injection, at most 200 characters | `test_cli_allow_newer_refuses_a_contract_rollback`, `test_the_reported_description_is_sanitized`, `test_sanitize_bounds_length_and_strips_control_characters` |
+| No override flag | The CLI accepts only `--ini`, `--state`, `--allow-newer`; the guard is inside `--allow-newer`; the workflow uses `--allow-newer` once, with no `||` fallback and no input besides `sha` | `test_cli_has_no_option_to_skip_the_guard`, `test_the_workflow_cannot_bypass_the_contract_guard` |
+| Rollback still works when everything in between is expand-only | Returns the database revision; the workflow proceeds with `state=newer` | `test_expand_only_revisions_after_the_target_allow_the_rollback`, `test_a_contract_step_at_or_below_the_target_does_not_block`, `test_real_history_allows_rolling_back_across_expand_only_0007_and_0008`, `test_cli_allow_newer_accepts_an_expand_only_rollback`, `test_the_migrate_step_stops_when_the_guard_refuses[guard-allows]` |
+
+**Effect on production today.** The only contract step in the history is `0006_drop_legacy_tables`, so a dispatch rolling back to any commit whose head is below 0006 is refused. Commits at 0006 or 0007 can still be rolled back to with production at 0008 (0007 and 0008 are expand-only). Adding the constant to 0006 changes no schema: Alembic ignores it.
 
 ## 4. Required tests
 
@@ -172,12 +190,13 @@ Status: ✅ done and verified · 🟡 code done, needs operator action to take e
 
 | Check | Result |
 |---|---|
-| `pytest -m "not integration"` (full unit suite, after every review fix) | 2945 passed, 1 skipped (symlinks), coverage 87.5%, all 13 module floors PASS |
+| `pytest -m "not integration"` (full unit suite, with the contract guard) | 2989 passed, 1 skipped (symlinks), 1050 deselected; `tests.coverage_floors`: overall 87.7%, 13 module floors PASS |
+| Contract guard targeted set (`test_rollback_guard`, `test_deploy_workflow`, `test_migration_policy`, `test_migration_status`) | 89 passed, 0 skipped (both bash-executed step tests ran, under Git for Windows bash) |
 | New and changed unit tests (release, workflow policy, deploy workflow, migration status, migration policy) | 280 passed |
 | Migration policy + config validation + secret hygiene | 12 + 28 + 5 passed |
-| Integration on Postgres 15 (throwaway container): migration lock, 0006, 0008, baseline | 45 passed; re-run after the review fixes (lock + 0008, incl. the unknown `-x` key test): 8 passed |
+| Integration on Postgres 15 (throwaway container): migration lock, 0006, 0008, baseline | 45 passed; re-run after the review fixes (lock + 0008, incl. the unknown `-x` key test): 8 passed. Not re-run for the contract guard: it needs no database (the guard reads scripts; the database revision is an input), and 0006 gained only a module constant Alembic ignores |
 | `ruff check src tests` | All checks passed |
-| `ruff format --check src tests` | 682 files already formatted |
+| `ruff format --check src tests` | 684 files already formatted |
 | `pyright src tests` (strict) | 0 errors (92 warnings that predate this branch) |
 | `scripts/check_doc_links.py` | All links resolve |
 | Full integration suite | **Not run locally**; runs in CI on push |
@@ -217,7 +236,7 @@ An Opus reviewer with no access to my reasoning read the diff. It found **nothin
 | — | `DATABASE_URL` exported before `uv sync`; doc dates recorded after auth | Valid | Fixed (tests) |
 | — | Unknown `-x` keys ignored; runbook implied the workflow passes `-x` | Valid | Fixed: unknown keys refused (integration test); runbook corrected |
 | — | Policy misses `alter_column(type_=…)` | Valid | Fixed. Non-concurrent index creation is a lock concern, not compatibility: left |
-| — | `newer` cannot detect a rollback across an applied contract step | Valid | Open: Q11 |
+| — | `newer` cannot detect a rollback across an applied contract step | Valid | Fixed: contract guard, §3a (first submitted as an open question; the architect required the fix) |
 | — | 5% step samples the candidate weakly | Valid | Open: Q9 |
 | — | Workflow tests match substrings of `run:` text | Valid | Open: executing the verify script against fixture events would be stronger; noted as a limitation |
 | — | `provenance: mode=max` records build args | Valid | Documented; only the public Picker key is passed |
@@ -225,4 +244,4 @@ An Opus reviewer with no access to my reasoning read the diff. It found **nothin
 ### Further questions raised by the review
 
 10. **Reviewers on the job environments too?** Re-runs are now refused in the workflow itself. Adding the reviewer to `production-migrate` and `production-deploy` as well would be defence in depth, at the cost of three approvals per release. Recommendation: no, given the re-run guard plus CODEOWNERS on the workflow.
-11. **Rolling back across a contract step.** If a `CONTRACT_STEP` revision has been applied, older code may need what it dropped. Should the migrate job refuse a `newer` rollback when any revision newer than the target declares `CONTRACT_STEP`? That needs the newer scripts, which `main` has. Recommendation: yes; a small follow-up.
+11. **Rolling back across a contract step.** Resolved, not open: implemented as directed (§3a), with no override.
