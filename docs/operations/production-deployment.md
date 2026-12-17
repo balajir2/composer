@@ -46,7 +46,7 @@ Walk through [postgres-setup.md](postgres-setup.md). The end state:
 
 Releases are serialised: the workflow's `concurrency` group (`deploy-gcp-production`, no cancellation) makes a later run wait for the running release rather than run alongside it. A newer pending run replaces an older pending one, and the release skips a commit that is no longer the head of `main`.
 
-If `alembic upgrade head` fails, fix the cause and re-run the workflow: the step is idempotent, and each revision runs in one transaction, so a failed revision leaves nothing half-applied. Rolling back a Cloud Run revision needs no database action (see [Rollback](#rollback)).
+If `alembic upgrade head` fails, fix the cause and dispatch the release again: the step is idempotent, and each revision runs in one transaction, so a failed revision leaves nothing half-applied. Rolling back a Cloud Run revision needs no database action (see [Rollback](#rollback)).
 
 **The image does not contain `alembic.ini`** (the Dockerfile copies only `pyproject.toml`, `uv.lock`, `README.md` and `src/`), so the `alembic` CLI cannot run inside the container, for example through `gcloud run jobs execute` or a shell in the instance. Migrations run only from a repository checkout: the deploy workflow's checkout, or yours.
 
@@ -362,7 +362,9 @@ The release runs from this commit's checkout, so the code, the migration and the
 
 ### Approving a release
 
-Open the workflow run (Actions → Deploy to production). The `approve` job shows the commit and the backend and frontend image digests; the `build` job has the Trivy reports as the `release-trivy-reports` artifact. Check that the commit is the one you expect and the scan is clean, then use Review deployments → `production` → Approve. Rejecting stops the release before anything touches the database. The approval times out; re-run or dispatch again if it lapses.
+Open the workflow run (Actions → Deploy to production). The `build` job's summary ("Up for approval") shows the commit the images were built from, the `main` commit the release configuration comes from, and the scanned backend and frontend digests; its Trivy reports are the `release-trivy-reports` artifact. Check that the commit is the one you expect and the scan is clean, then use Review deployments → `production` → Approve. Rejecting stops the release before anything touches the database. The approval times out; dispatch again if it lapses.
+
+**Re-runs are refused.** `migrate` and `release` fail on any re-run attempt, because re-running one job would reuse an earlier run's approval and outputs. Every release, including a retry, is a new dispatch with the commit SHA, through verification and approval again.
 
 ### What the release does
 
@@ -387,14 +389,14 @@ Any failure after the first revision is deployed (a failed deploy, a wrong diges
 
 The previous revision serves on the new schema throughout a release and after a rollback, so every migration must be backward compatible: add columns and tables, do not remove or rename what the running revision uses. `tests/unit/test_migration_policy.py` refuses a destructive upgrade unless the revision declares `CONTRACT_STEP = "<what is removed>; unused since <release>"`; ship the contract step in a later release, after no running revision needs the old shape. **Production is never downgraded.** `alembic downgrade` stays a development tool; a bad migration is fixed forward with a new revision, or in the worst case recovered by point-in-time restore ([disaster-recovery.md](disaster-recovery.md)).
 
-`src/db/migrations/env.py` takes an advisory lock so two migrations cannot run at once, and bounds the run: it waits at most 120 s for the lock (`advisory_lock_wait`), sets `lock_timeout` to 10 s for the DDL and `statement_timeout` to 10 min. A failure there stops the release safely; re-run the workflow. To change a limit for one run, pass `alembic -x key=value`, for example `-x statement_timeout=30min`.
+`src/db/migrations/env.py` takes an advisory lock so two migrations cannot run at once, and bounds the run: it waits at most 120 s for the lock (`advisory_lock_wait`), sets `lock_timeout` to 10 s for the DDL and `statement_timeout` to 10 min. A failure there stops the release safely; dispatch it again. The workflow does not pass overrides: a migration known to need longer is run by hand first, through the migrator's direct endpoint, with `alembic -x key=value upgrade head` (for example `-x statement_timeout=30min`). An unknown key is refused, so a typo cannot silently keep the default.
 
 ## Rollback
 
 Prefer rollback over forward-fix during an incident, then investigate calmly. In order of preference:
 
 1. **Automatic.** A release that fails restores the previous revisions by itself. Check the release summary shows `rolled_back`.
-2. **Dispatch an older tested commit.** Actions → Deploy to production → Run workflow, with the full 40-character SHA of an earlier commit on `main` that passed CI. It goes through the same verification, build, approval, migrate, canary and checks, and leaves a release record. This is the normal manual rollback (see the note on the database below).
+2. **Dispatch an older tested commit.** Actions → Deploy to production → Run workflow, with the full 40-character SHA of an earlier commit on `main` that passed CI. It goes through the same verification, build, approval, migrate, canary and checks, and leaves a release record. This is the normal manual rollback (see the note on the database below). Only the **images** come from the older commit: the release configuration (`deploy/cloudrun/*.toml`, pinned secret versions, CORS origins) and the release tooling come from `main` as verified, so a rollback never brings back a rotated (possibly leaked) secret version. If the older code needs a setting `main` has since removed, its candidate fails its checks and nothing changes.
 3. **Break-glass: move traffic by hand.** When Actions or WIF is unavailable:
 
    ```bash
@@ -412,7 +414,7 @@ Prefer rollback over forward-fix during an incident, then investigate calmly. In
 
 - **Rolled back cleanly** (`rolled_back`): production is on the old revisions at 100%. Read the failure row, fix, and release again. A candidate revision and its `c-<sha12>` tag may linger; they carry no traffic and the next release for that commit reuses the tag.
 - **Traffic is split** (a run was cancelled or killed mid-shift, or `rollback_failed`): the next release refuses with "traffic is split". Look at `gcloud run services describe <service> --region=us-central1 --format='yaml(status.traffic)'`, decide which revision should serve, and set it with `update-traffic --to-revisions=<rev>=100` for **each** service. Then dispatch a release. Do not delete the candidate before you have read its conditions in the evidence or `gcloud run revisions describe`.
-- **Migration job failed:** nothing was deployed. Fix and re-run; the upgrade is idempotent and each revision runs in one transaction. Locks that time out (10 s) mean a writer held a table: re-run.
+- **Migration job failed:** nothing was deployed. Fix and dispatch again; the upgrade is idempotent and each revision runs in one transaction. Locks that time out (10 s) mean a writer held a table: dispatch again.
 - **Approval or build failed:** nothing was deployed or changed.
 
 ### Break-glass access

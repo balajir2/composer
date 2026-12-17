@@ -34,9 +34,9 @@ Each row names what an attacker wants, how they would try, what stops them, and 
 |---|---|---|
 | Deploying code that did not pass CI | Release starts only from a successful CI run for a push to this repository's main, re-verified in the job; manual runs need a SHA on main with a successful push CI run | |
 | Deploying a different commit or image than the one tested and scanned | Every job checks out the verified SHA; images built once and passed on by digest; Trivy scans the pushed digest; release refuses tags and checks the revision's image digest | |
-| A stolen long-lived deploy key | No JSON keys: GitHub OIDC through Workload Identity Federation. The provider accepts only this repository's id, refs/heads/main, the deploy workflow file, workflow_run or dispatch, and the three job environments | The old `composer-deployer` JSON key and `GCP_SA_KEY` stay live until the first keyless release succeeds (bootstrap phase 5) |
+| A stolen long-lived deploy key | No JSON keys: GitHub OIDC through Workload Identity Federation. The provider accepts only this repository's id, refs/heads/main, the deploy workflow file, workflow_run or dispatch, and the three job environments; each identity is bound to repository id plus environment | The old `composer-deployer` JSON key and `GCP_SA_KEY` stay live until the first keyless release succeeds (bootstrap phase 5) |
 | One compromised job doing everything | Separate identities per job: builder (push to one repository), migrator (one secret), deployer (two services, act as two runtime accounts); each bound to its own environment | |
-| Unreviewed release | `production` environment with a required reviewer before migrate and release | One maintainer approves their own releases |
+| Unreviewed release | `production` environment with a required reviewer before migrate and release; the approver sees the scanned digests first; `migrate` and `release` refuse re-run attempts, so an earlier approval cannot be reused | One maintainer approves their own releases; the job environments carry no reviewer of their own |
 | Secrets in logs or artifacts | Masked values; release evidence holds names and revisions only; E2E canary fails CI if a test secret appears in logs, Playwright output or the client bundle | |
 
 ### 3. Registry (Artifact Registry)
@@ -51,7 +51,7 @@ Each row names what an attacker wants, how they would try, what stops them, and 
 | Threat | Controls | Open |
 |---|---|---|
 | Over-privileged identities | Deployer holds `run.developer` on two services and `actAs` on two runtime accounts; no project roles | Old broad roles stay until bootstrap phase 6; App Engine default account holds `roles/editor` |
-| Configuration drift by hand | Every revision is created whole from `deploy/cloudrun/*.toml` (reviewed, CODEOWNERS); secrets pinned to versions | Settings outside those files (probes, ingress, IAM) are not yet declarative |
+| Configuration drift by hand | Every revision is created whole from `deploy/cloudrun/*.toml` (reviewed, CODEOWNERS); secrets pinned to versions; a release refuses when the live service has settings the config does not list; rollbacks use current config, so rotated secret versions never return | Settings outside those files (probes, ingress, IAM) are not yet declarative |
 | Runaway spend | Billing hard cap (budget, Pub/Sub, function that unlinks billing); provider-side quotas | Cap acts hours late; no in-app kill switch for provider calls yet |
 
 ### 5. Runtime (Cloud Run)
