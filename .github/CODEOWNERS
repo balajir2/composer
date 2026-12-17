@@ -1,0 +1,36 @@
+# Changes here can weaken security or reach production, so they need the code
+# owner's approval even when another reviewer has approved (ADR-0045).
+# Enforced by branch protection on main ("Require review from Code Owners").
+
+# CI/CD, release tooling and the configuration every production revision uses
+/.github/                         @balajir2
+/deploy/                          @balajir2
+/src/release/                     @balajir2
+/scripts/gcp-*                    @balajir2
+Dockerfile                        @balajir2
+/frontend/Dockerfile              @balajir2
+.dockerignore                     @balajir2
+
+# Secret scanning, vulnerability exceptions, hooks, billing cap
+/.gitleaks.toml                   @balajir2
+/.trivyignore.yaml                @balajir2
+/.githooks/                       @balajir2
+/security/                        @balajir2
+
+# Database schema: expand/contract policy (tests/unit/test_migration_policy.py)
+/src/db/migrations/               @balajir2
+
+# Authentication, authorization, secrets and configuration
+/src/security/                    @balajir2
+/src/config.py                    @balajir2
+/src/config_validation.py         @balajir2
+/src/api/auth_*.py                @balajir2
+/src/api/internal.py              @balajir2
+/src/api/api_keys.py              @balajir2
+/src/api/admin_*.py               @balajir2
+/src/api/users.py                 @balajir2
+/frontend/auth.ts                 @balajir2
+/frontend/proxy.ts                @balajir2
+/frontend/app/api/auth/           @balajir2
+/frontend/lib/security-headers.*  @balajir2
+/frontend/next.config.mjs         @balajir2
