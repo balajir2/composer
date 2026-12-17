@@ -1,66 +1,199 @@
-"""Guards on the production deploy workflow."""
+"""Guards on the production release workflow (ADR-0045).
+
+The release must deploy only the commit that passed CI, only by the image
+digest that was scanned, only after approval, with migrations first and an
+automatic rollback, and with no long-lived Google credential.
+"""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/deploy-gcp.yml"
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github/workflows/deploy-gcp.yml"
+TEXT = WORKFLOW.read_text(encoding="utf-8")
+DOC = cast("dict[str, Any]", yaml.load(TEXT, Loader=yaml.BaseLoader))
+# Executable content only: comments may explain what the workflow never does.
+CODE = "\n".join(ln for ln in TEXT.splitlines() if not ln.lstrip().startswith("#"))
+JOBS = cast("dict[str, dict[str, Any]]", DOC["jobs"])
 
 
-def test_production_deploys_are_serialised_and_never_cancelled() -> None:
-    doc = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-
-    concurrency = doc["concurrency"]
-
-    assert concurrency["group"] == "deploy-gcp-production"
-    # Cancelling a deploy mid-migration is worse than queueing the next one.
-    assert concurrency["cancel-in-progress"] == "false"
+def _steps(job: str) -> list[dict[str, Any]]:
+    return cast("list[dict[str, Any]]", JOBS[job]["steps"])
 
 
-def _backend_steps() -> list[dict[str, Any]]:
-    doc = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    return next(
-        j["steps"]
-        for j in doc["jobs"].values()
-        if any(s.get("name") == "Apply database migrations" for s in j["steps"])
-    )
+def _step(job: str, name: str) -> dict[str, Any]:
+    return next(s for s in _steps(job) if s.get("name") == name)
 
 
-def test_migrations_run_before_the_deploy_without_override_or_guard() -> None:
-    steps = _backend_steps()
-    names = [s.get("name") for s in steps]
-    migrate = steps[names.index("Apply database migrations")]
-    lines = [ln.strip() for ln in migrate["run"].splitlines() if not ln.strip().startswith("#")]
+def _needs(job: str) -> set[str]:
+    needs = JOBS[job].get("needs", [])
+    return {needs} if isinstance(needs, str) else set(cast("list[str]", needs))
 
-    assert lines.index("uv sync --frozen") < lines.index("uv run alembic upgrade head")
-    assert lines.index("uv run alembic upgrade head") < lines.index("uv run alembic current")
-    # Phase 7: the old-table guard is gone; revision 0006 performs that check itself.
-    assert not any("composer checkpoints" in ln for ln in lines)
-    assert not any("prisma" in ln for ln in lines)
-    assert names.index("Apply database migrations") < names.index("Deploy to Cloud Run")
-    # Fail closed: no tolerated failure, no `|| true` on the migration commands.
+
+def test_releases_are_serialised_and_never_cancelled() -> None:
+    assert DOC["concurrency"]["group"] == "deploy-gcp-production"
+    # Cancelling mid-migration or mid-traffic-shift is worse than queueing.
+    assert DOC["concurrency"]["cancel-in-progress"] == "false"
+
+
+def test_runs_only_after_ci_or_by_manual_dispatch() -> None:
+    on = cast("dict[str, Any]", DOC["on"])
+    assert set(on) == {"workflow_run", "workflow_dispatch"}
+    run = on["workflow_run"]
+    assert run["workflows"] == ["CI"]
+    assert run["types"] == ["completed"]
+    assert run["branches"] == ["main"]
+    assert on["workflow_dispatch"]["inputs"]["sha"]["required"] == "true"
+
+
+def test_default_token_has_no_permissions() -> None:
+    assert DOC["permissions"] == {}
+
+
+def test_verify_rejects_failed_fork_and_non_push_runs() -> None:
+    cond = JOBS["verify"]["if"]
+    assert "github.event.workflow_run.conclusion == 'success'" in cond
+    assert "github.event.workflow_run.event == 'push'" in cond
+    assert "head_repository.full_name == github.repository" in cond
+    run = _step("verify", "Verify commit, branch and CI result")["run"]
+    # Checked again inside the step, plus branch, triggering workflow and freshness.
+    for check in (
+        '[ "$RUN_CONCLUSION" = "success" ]',
+        '[ "$RUN_EVENT" = "push" ]',
+        '[ "$RUN_BRANCH" = "main" ]',
+        '[ "$RUN_REPO" = "$REPO" ]',
+        '[ "$RUN_PATH" = ".github/workflows/ci.yml" ]',
+        'if [ "$sha" != "$head" ]',
+    ):
+        assert check in run, check
+
+
+def test_manual_dispatch_requires_a_tested_commit_on_main() -> None:
+    run = _step("verify", "Verify commit, branch and CI result")["run"]
+    assert '[ "$REF" = "refs/heads/main" ]' in run
+    assert "^[0-9a-f]{40}$" in run
+    assert 'git merge-base --is-ancestor "$sha" "$head"' in run
+    assert "workflows/ci.yml/runs?head_sha=$sha&event=push&status=success" in run
+
+
+def test_every_later_job_checks_out_the_verified_commit() -> None:
+    for job in ("build", "migrate", "release"):
+        assert "verify" in _needs(job), job
+        checkout = next(s for s in _steps(job) if s.get("uses", "").startswith("actions/checkout@"))
+        assert checkout["with"]["ref"] == "${{ needs.verify.outputs.sha }}", job
+        assert checkout["with"]["persist-credentials"] == "false", job
+
+
+def test_job_order_build_approve_migrate_release() -> None:
+    assert _needs("build") == {"verify"}
+    assert JOBS["build"]["if"] == "needs.verify.outputs.deploy == 'true'"
+    assert {"verify", "build"} <= _needs("approve")
+    assert {"verify", "approve"} <= _needs("migrate")
+    assert {"verify", "build", "migrate"} <= _needs("release")
+
+
+def test_each_cloud_job_has_its_own_environment_and_identity() -> None:
+    expected = {
+        "build": ("production-build", "BUILDER_SA"),
+        "migrate": ("production-migrate", "MIGRATOR_SA"),
+        "release": ("production-deploy", "DEPLOYER_SA"),
+    }
+    for job, (environment, sa) in expected.items():
+        assert JOBS[job]["environment"] == environment
+        assert JOBS[job]["permissions"] == {"contents": "read", "id-token": "write"}
+        auth = [
+            s for s in _steps(job) if s.get("uses", "").startswith("google-github-actions/auth@")
+        ]
+        assert len(auth) == 1, job
+        assert auth[0]["with"]["workload_identity_provider"] == "${{ env.WIF_PROVIDER }}"
+        assert auth[0]["with"]["service_account"] == f"${{{{ env.{sa} }}}}"
+    # The approval gate holds no credentials at all.
+    assert JOBS["approve"]["environment"] == "production"
+    assert JOBS["approve"]["permissions"] == {}
+    assert JOBS["verify"]["permissions"] == {"contents": "read", "actions": "read"}
+    identities = {DOC["env"][k] for k in ("BUILDER_SA", "MIGRATOR_SA", "DEPLOYER_SA")}
+    assert len(identities) == 3
+
+
+def test_images_are_built_once_without_mutable_tags() -> None:
+    assert ":latest" not in CODE
+    for name in ("Build and push backend image", "Build and push frontend image"):
+        step = _step("build", name)
+        assert step["with"]["tags"].endswith(":${{ needs.verify.outputs.sha }}")
+        assert "\n" not in step["with"]["tags"].strip()
+        assert step["with"]["sbom"] == "true"
+        assert step["with"]["provenance"] == "mode=max"
+    # Only the build job builds; nothing later can rebuild a different image.
+    builders = [
+        job
+        for job, spec in JOBS.items()
+        for s in cast("list[dict[str, Any]]", spec.get("steps", []))
+        if s.get("uses", "").startswith("docker/build-push-action@")
+    ]
+    assert set(builders) == {"build"}
+
+
+def test_the_scanned_digest_is_the_deployed_digest() -> None:
+    refs = _step("build", "Record image digests")["run"]
+    assert "backend@${BACKEND_DIGEST}" in refs
+    assert "^sha256:[0-9a-f]{64}$" in refs
+    scan = _step("build", "Scan the pushed digests (Trivy)")
+    assert scan["env"]["BACKEND"] == "${{ steps.refs.outputs.backend }}"
+    assert scan["env"]["FRONTEND"] == "${{ steps.refs.outputs.frontend }}"
+    assert "--exit-code 1" in scan["run"]
+    release = _step("release", "Release")
+    assert release["env"]["BACKEND_IMAGE"] == "${{ needs.build.outputs.backend_image }}"
+    assert release["env"]["FRONTEND_IMAGE"] == "${{ needs.build.outputs.frontend_image }}"
+
+
+def test_migration_uses_the_direct_endpoint_and_checks_head() -> None:
+    migrate = _step("migrate", "Apply database migrations")
+    run = migrate["run"]
+    assert "migrator-secret deploy/cloudrun/backend.toml" in run
+    assert 'gcloud secrets versions access "$version"' in run
+    assert "versions access latest" not in CODE
+    assert "*-pooler.*)" in run
+    assert "uv run alembic upgrade head" in run
+    assert "downgrade" not in CODE
     assert "continue-on-error" not in migrate
-    assert not any("||" in ln for ln in lines if "alembic" in ln)
-    assert "if" not in migrate
+    assert int(migrate["env"]["DB_CONNECT_TIMEOUT_SECONDS"]) >= 10
+    status = _step("migrate", "Confirm the database is at the code's head")
+    assert "python -m src.db.migration_status" in status["run"]
 
 
-def test_migration_step_tolerates_a_neon_cold_start() -> None:
-    # Alembic is the deploy's first connection to Neon; a 3 s attempt
-    # with no retry can fail while the compute wakes up.
-    step = next(s for s in _backend_steps() if s.get("name") == "Apply database migrations")
-    env = step["env"]
-    assert int(env["DB_CONNECT_TIMEOUT_SECONDS"]) >= 10
+def test_release_is_one_declarative_step_with_no_service_mutation() -> None:
+    # Partial configuration must never take traffic: no follow-up updates.
+    assert "services update " not in CODE
+    assert "--update-env-vars" not in CODE
+    assert "gcloud run deploy" not in CODE  # only src/release/cloudrun.py deploys
+    run = _step("release", "Release")["run"]
+    assert "python3 -m src.release.cloudrun release" in run
+    assert "deploy/cloudrun/backend.toml" in run
+    assert "deploy/cloudrun/frontend.toml" in run
+    check = _step("release", "Validate service configuration")["run"]
+    assert "src.release.cloudrun check" in check
 
 
-def test_migration_step_uses_direct_host_and_rejects_empty_url() -> None:
-    step = next(s for s in _backend_steps() if s.get("name") == "Apply database migrations")
-    run = str(step["run"])
-    assert r"sed 's/-pooler\././'" in run
-    assert 'if [ -z "$DATABASE_URL" ]; then' in run
-    assert "exit 1" in run
+def test_release_evidence_is_always_recorded() -> None:
+    summary = _step("release", "Release summary")
+    assert summary["if"] == "always()"
+    for field in ("Commit", "Database revision", "Actor", "Workflow run", "rollback target"):
+        assert field in summary["run"], field
+    keep = _step("release", "Keep release evidence")
+    assert keep["if"] == "always()"
+    assert keep["with"]["path"] == "release-evidence.json"
 
 
-def test_ready_smoke_test_runs_after_the_deploy() -> None:
-    names = [s.get("name") for s in _backend_steps()]
-    assert names.index("Smoke test /ready") > names.index("Deploy to Cloud Run")
+def test_smoke_credentials_come_from_the_deploy_environment() -> None:
+    env = _step("release", "Release")["env"]
+    assert env["SMOKE_PASSWORD"] == "${{ secrets.PRODUCTION_SMOKE_PASSWORD }}"
+    assert env["SMOKE_EMAIL"] == "${{ vars.PRODUCTION_SMOKE_EMAIL }}"
+    # The only secrets this workflow reads.
+    import re
+
+    assert set(re.findall(r"secrets\.([A-Z0-9_]+)", TEXT)) == {
+        "GOOGLE_PICKER_API_KEY",
+        "PRODUCTION_SMOKE_PASSWORD",
+    }

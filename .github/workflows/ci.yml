@@ -9,10 +9,20 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request supersedes the old run. Runs for main
+# are never cancelled: deploy-gcp.yml releases a commit only after its run
+# completes successfully.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint-typecheck-test:
     name: Lint, typecheck, and test
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
 
     services:
       postgres:
@@ -90,6 +100,9 @@ jobs:
   frontend:
     name: Frontend (format, types, unit tests, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend
@@ -132,6 +145,9 @@ jobs:
   dependency-audit:
     name: Dependency audit (pip-audit + npm audit)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,11 +195,44 @@ jobs:
   secret-scan:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout (full history)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # Proves the rules still catch a real-looking credential with this repo's
+      # config (allowlist included), so a too-broad allowlist entry cannot turn
+      # the scan below into a silent pass. The secrets are generated here, at
+      # random, and never written into the repository.
+      - name: Detector self-test (synthetic secrets must fail)
+        run: |
+          set -euo pipefail
+          probe="$RUNNER_TEMP/gitleaks-probe"
+          mkdir -p "$probe"
+          python3 - "$probe/leak.env" <<'PY'
+          import secrets, string, sys
+          b32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+          alnum = string.ascii_letters + string.digits
+          aws = "AKIA" + "".join(secrets.choice(b32) for _ in range(16))
+          gh = "ghp_" + "".join(secrets.choice(alnum) for _ in range(36))
+          with open(sys.argv[1], "w") as fh:
+              fh.write(f"AWS_ACCESS_KEY_ID={aws}\nGITHUB_TOKEN={gh}\n")
+          PY
+          set +e
+          docker run --rm -v "$probe:/probe" -v "$PWD/.gitleaks.toml:/cfg.toml:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.0@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 \
+            dir /probe --config /cfg.toml --redact --no-banner --exit-code 1
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "::error::gitleaks did not flag synthetic secrets (exit $code); the rules or allowlist are broken."
+            exit 1
+          fi
+          echo "gitleaks flagged the synthetic secrets as expected."
 
       # Pinned by digest; rules + the reviewed placeholder allowlist live in
       # .gitleaks.toml. Scans every commit, so a secret that was committed and
@@ -211,6 +260,9 @@ jobs:
   container-scan:
     name: Container scan (Trivy)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -288,6 +340,8 @@ jobs:
     # Playwright) once the supported-OS list includes it.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
 
     services:
       postgres:
@@ -388,6 +442,24 @@ jobs:
           CI: "true"
           PW_BASE_URL: http://localhost:3000
         run: npx playwright test e2e/auth.spec.ts e2e/security-headers.spec.ts e2e/builder-race.spec.ts e2e/docs.spec.ts e2e/shell.spec.ts
+
+      # The secrets above are throwaway values, so they double as canaries: none
+      # may appear in server logs, Playwright output, or the public JavaScript.
+      - name: No secret values in logs, artifacts or the client bundle
+        if: always()
+        env:
+          NEXTAUTH_SECRET: ci-e2e-smoke-only-not-a-real-secret-0123456789
+        run: |
+          set -uo pipefail
+          paths=("$RUNNER_TEMP/uvicorn.log" "$RUNNER_TEMP/next.log" frontend/playwright-report frontend/test-results frontend/.next/static)
+          found=0
+          for value in "$JWT_SECRET" "$ENCRYPTION_KEY" "$NEXTAUTH_SECRET"; do
+            if grep -rqF -- "$value" "${paths[@]}" 2>/dev/null; then
+              echo "::error::a test secret value was found in logs, artifacts or the client bundle"
+              found=1
+            fi
+          done
+          exit "$found"
 
       - name: Upload Playwright artifacts and server logs
         if: failure()
