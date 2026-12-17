@@ -361,3 +361,86 @@ def test_cli_has_no_option_to_skip_the_guard() -> None:
     assert options == {"-h", "--help", "--ini", "--state", "--allow-newer"}
     with pytest.raises(SystemExit):
         migration_status.build_parser().parse_args(["--allow-newer", "--skip-contract-check"])
+
+
+# --- review findings (d943a9b) ---------------------------------------------------------
+
+
+def test_a_hostile_database_revision_id_is_refused_without_echoing_it(tmp_path: Path) -> None:
+    main, target = _pair(tmp_path, _linear(["r1", "r2"]), _linear(["r1"]))
+
+    with pytest.raises(RollbackRefused) as refused:
+        check_rollback(main, target, ("x\n::warning::pwn %0A",))
+
+    message = str(refused.value)
+    assert "pwn" not in message
+    assert "\n" not in message
+
+
+def test_a_hostile_revision_id_in_the_history_is_refused(tmp_path: Path) -> None:
+    main, target = _pair(tmp_path, _linear(["r1", "r-2"]), _linear(["r1"]))
+
+    with pytest.raises(RollbackRefused, match=r"malformed|not \[A-Za-z0-9_\]"):
+        check_rollback(main, target, ("r1",))
+
+
+def test_sanitize_leaves_no_workflow_command_separator() -> None:
+    assert "::" not in sanitize("a:::error::b::::c")
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "from os.path import *\n",
+        "match 1:\n    case CONTRACT_STEP:\n        pass\n",
+    ],
+    ids=["star-import", "match-capture"],
+)
+def test_obscure_bindings_are_malformed(marker: str) -> None:
+    with pytest.raises(MalformedContractStep):
+        contract_step(marker)
+
+
+def test_cli_refuses_cleanly_when_the_target_history_is_broken(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # state() builds the target's revision map first; the guard must still see the
+    # missing parent as a refusal, not escape with a traceback.
+    target_revs: list[Rev] = [("r1", None, ""), ("r3", "r2", "")]
+    code = _run_cli(monkeypatch, tmp_path, _linear(["r1", "r2", "r3", "r4"]), target_revs, ("r4",))
+
+    assert code == 1
+    err = capsys.readouterr().err
+    assert err == "::error::the code's Alembic revision history cannot be loaded\n"
+
+
+def test_the_cli_reads_main_history_from_this_checkout() -> None:
+    assert migration_status.HISTORY_INI == migration_status.ROOT / "alembic.ini"
+    # %(here)s keeps the history independent of the working directory.
+    ini = migration_status.HISTORY_INI.read_text(encoding="utf-8")
+    assert "script_location = %(here)s/src/db/migrations" in ini
+
+
+def test_library_deprecation_warnings_do_not_block_a_rollback(tmp_path: Path) -> None:
+    noisy = "import warnings\nwarnings.warn('old api', DeprecationWarning)\n"
+    main, target = _pair(tmp_path, _linear(["r1", "r2"], {"r2": noisy}), _linear(["r1"]))
+
+    assert check_rollback(main, target, ("r2",)) == "r2"
+
+
+def test_cli_state_output_is_one_safe_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The workflow echoes --state into "::error::Database state: $state".
+    target = _write(tmp_path / "target", _linear(["r1"]))
+
+    async def database_heads() -> tuple[str, ...]:
+        return ("a\n::warning::pwn", "b")
+
+    monkeypatch.setattr(migration_status, "database_heads", database_heads)
+    code = migration_status.main(["--ini", str(_ini(tmp_path / "target", target)), "--state"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert out.count("\n") == 1
+    assert "::" not in out

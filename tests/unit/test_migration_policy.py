@@ -39,15 +39,37 @@ REVIEWED_BEFORE_POLICY: set[str] = set()
 
 _DESTRUCTIVE_OPS = {"drop_table", "drop_column", "drop_constraint", "rename_table"}
 _DESTRUCTIVE_SQL = re.compile(
-    r"\b(DROP\s+(TABLE|COLUMN|SCHEMA|TYPE)|RENAME\s+(TO|COLUMN)|SET\s+NOT\s+NULL|TRUNCATE)\b",
+    r"\b(DROP\s+(TABLE|COLUMN|SCHEMA|TYPE|CONSTRAINT|VIEW|MATERIALIZED\s+VIEW|FUNCTION|SEQUENCE)"
+    r"|RENAME\s+(TO|COLUMN|CONSTRAINT)|SET\s+NOT\s+NULL|TRUNCATE"
+    r"|ALTER\s+COLUMN\s+\S+\s+(SET\s+DATA\s+)?TYPE)\b",
     re.IGNORECASE,
 )
 
 
-def _upgrade(tree: ast.Module) -> ast.FunctionDef | None:
-    return next(
-        (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "upgrade"), None
-    )
+def _docstrings(tree: ast.Module) -> set[int]:
+    """ids of module, function and class docstring nodes: prose, not SQL."""
+    owners: list[ast.AST] = [tree]
+    owners += [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    ]
+    found: set[int] = set()
+    for owner in owners:
+        body = getattr(owner, "body", [])
+        if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+            found.add(id(body[0].value))
+    return found
+
+
+def _upgrade_side(tree: ast.Module) -> list[ast.AST]:
+    """Everything except downgrade(): helpers upgrade() calls and module-level SQL count too."""
+    skip: set[int] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "downgrade":
+            skip |= {id(n) for n in ast.walk(node)}
+    skip |= _docstrings(tree)
+    return [n for n in ast.walk(tree) if id(n) not in skip]
 
 
 def _kw(call: ast.Call, name: str) -> ast.expr | None:
@@ -59,13 +81,13 @@ def _is_false(node: ast.expr | None) -> bool:
 
 
 def destructive_operations(source: str) -> list[str]:
-    """What in upgrade() could break the revision that is still serving."""
-    tree = ast.parse(source)
-    func = _upgrade(tree)
-    if func is None:
-        return []
+    """What on the upgrade side could break the revision that is still serving.
+
+    Index drops are not flagged (0008 dropped a plain index). Dropping a UNIQUE
+    index that old code relies on (ON CONFLICT) is a contract step: mark it.
+    """
     found: list[str] = []
-    for node in ast.walk(func):
+    for node in _upgrade_side(ast.parse(source)):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             attr = node.func.attr
             if attr in _DESTRUCTIVE_OPS:
@@ -142,6 +164,41 @@ def upgrade():
     assert "op.alter_column(type_=...)" in found
     assert "op.add_column(NOT NULL without server_default)" in found
     assert any(f.startswith("SQL") for f in found)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "ALTER TABLE t DROP CONSTRAINT t_fk",
+        "ALTER TABLE t ALTER COLUMN c TYPE bigint",
+        "ALTER TABLE t ALTER COLUMN c SET DATA TYPE bigint",
+        "DROP VIEW v",
+        "DROP MATERIALIZED VIEW v",
+        "DROP FUNCTION f()",
+        "DROP SEQUENCE s",
+        "ALTER TABLE t RENAME CONSTRAINT a TO b",
+    ],
+)
+def test_detector_flags_raw_contract_sql(sql: str) -> None:
+    assert destructive_operations(f"def upgrade():\n    op.execute({sql!r})\n")
+
+
+def test_detector_looks_into_helpers_and_module_constants() -> None:
+    helper = "def _drop():\n    op.drop_table('t')\n\ndef upgrade():\n    _drop()\n"
+    constant = "SQL = 'DROP TABLE t'\n\ndef upgrade():\n    op.execute(SQL)\n"
+    assert "op.drop_table" in destructive_operations(helper)
+    assert destructive_operations(constant)
+
+
+def test_detector_ignores_downgrade_and_docstrings() -> None:
+    src = (
+        '"""Notes: DROP TABLE happens only in downgrade."""\n'
+        "def upgrade():\n"
+        '    """Adds t; DROP TABLE is the downgrade."""\n'
+        "    op.create_table('t')\n\n"
+        "def downgrade():\n    op.drop_table('t')\n"
+    )
+    assert destructive_operations(src) == []
 
 
 def test_detector_allows_expand_operations() -> None:

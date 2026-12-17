@@ -26,7 +26,7 @@ from sqlalchemy.engine import Connection
 
 from src.config import get_settings
 from src.db.engine import build_engine, connect_with_retry
-from src.db.rollback_guard import RollbackRefused, check_rollback
+from src.db.rollback_guard import RollbackRefused, check_rollback, sanitize
 
 ROOT = Path(__file__).resolve().parents[2]
 # Main's scripts, as verified: the only history that knows every released revision.
@@ -50,7 +50,11 @@ def compare(db_heads: tuple[str, ...], heads: tuple[str, ...]) -> str | None:
 
 def state(db_heads: tuple[str, ...], script: ScriptDirectory) -> str:
     """behind | at-head | newer | invalid:<why>."""
-    heads = tuple(script.get_heads())
+    try:
+        heads = tuple(script.get_heads())
+        known = {rev.revision for rev in script.walk_revisions()}
+    except Exception:  # a history Alembic cannot load is not a state to act on
+        return "invalid:the code's Alembic revision history cannot be loaded"
     if len(heads) != 1:
         return f"invalid:the code has {len(heads)} Alembic heads"
     if len(db_heads) != 1:
@@ -58,7 +62,6 @@ def state(db_heads: tuple[str, ...], script: ScriptDirectory) -> str:
     current = db_heads[0]
     if current == heads[0]:
         return "at-head"
-    known = {rev.revision for rev in script.walk_revisions()}
     # Not in this code's history: written by newer code (a rollback target is older).
     return "behind" if current in known else "newer"
 
@@ -108,15 +111,21 @@ def main(argv: list[str] | None = None) -> int:
             db = runner.run(database_heads())
     else:
         db = asyncio.run(database_heads())
+    current = state(db, script)
     if args.state:
-        result = state(db, script)
-        print(result)
-        return 1 if result.startswith("invalid:") else 0
-    if args.allow_newer and state(db, script) == "newer":
+        # The workflow echoes this into an ::error:: line: one safe line only.
+        print(sanitize(current))
+        return 1 if current.startswith("invalid:") else 0
+    if current.startswith("invalid:"):
+        print(f"::error::{sanitize(current.removeprefix('invalid:'))}", file=sys.stderr)
+        return 1
+    if args.allow_newer and current == "newer":
         try:
-            revision = check_rollback(_script(HISTORY_INI), script, db)
+            # Fresh script directories: state() already built the target's revision
+            # map outside the guard's warning handling.
+            revision = check_rollback(_script(HISTORY_INI), _script(args.ini), db)
         except RollbackRefused as refused:
-            print(f"::error::Rollback refused: {refused}", file=sys.stderr)
+            print(f"::error::Rollback refused: {sanitize(str(refused))}", file=sys.stderr)
             return 1
         print(revision)
         return 0

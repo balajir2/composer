@@ -26,6 +26,8 @@ from alembic.script import Script, ScriptDirectory
 MIN_DESCRIPTION = 20
 _MAX_REPORTED = 200
 _UNSAFE = re.compile(r"[^\x20-\x7e]+")
+# Revision ids are echoed in refusals; anything else is refused, not printed.
+_REVISION_ID = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 
 
 class RollbackRefused(Exception):
@@ -44,8 +46,9 @@ class Blocker:
 
 def sanitize(text: str) -> str:
     """One printable line, no GitHub workflow-command syntax, bounded length."""
-    flat = " ".join(_UNSAFE.sub(" ", text).split())
-    flat = flat.replace("::", ": :").replace("%", "%25")
+    flat = " ".join(_UNSAFE.sub(" ", text).split()).replace("%", "%25")
+    while "::" in flat:
+        flat = flat.replace("::", ": :")
     return flat if len(flat) <= _MAX_REPORTED else flat[: _MAX_REPORTED - 3] + "..."
 
 
@@ -78,7 +81,9 @@ def contract_step(source: str) -> str | None:
             and node.id == "CONTRACT_STEP"
             and not isinstance(node.ctx, ast.Load)
         )
-        or (isinstance(node, ast.alias) and (node.asname or node.name) == "CONTRACT_STEP")
+        or (isinstance(node, ast.alias) and (node.asname or node.name) in ("CONTRACT_STEP", "*"))
+        or (isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name == "CONTRACT_STEP")
+        or (isinstance(node, ast.MatchMapping) and node.rest == "CONTRACT_STEP")
         or (
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
             and node.name == "CONTRACT_STEP"
@@ -102,7 +107,9 @@ def _revisions(script: ScriptDirectory, label: str) -> dict[str, Script]:
     """Every revision, loaded with Alembic's warnings (duplicates, missing parents) as errors."""
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("error")
+            # Alembic reports duplicate revisions and missing parents as UserWarning.
+            # Other categories (deprecations from libraries) do not block a rollback.
+            warnings.simplefilter("error", UserWarning)
             revisions = {rev.revision: rev for rev in script.walk_revisions()}
             heads = tuple(script.get_heads())
     except Exception as exc:  # any failure to read the history refuses
@@ -111,6 +118,11 @@ def _revisions(script: ScriptDirectory, label: str) -> dict[str, Script]:
         ) from exc
     if len(heads) != 1:
         raise RollbackRefused(f"{label} revision history has {len(heads)} heads; it must be linear")
+    odd = sorted(r for r in revisions if not _REVISION_ID.fullmatch(r))
+    if odd:
+        raise RollbackRefused(
+            f"{label} revision history has {len(odd)} revision id(s) that are not [A-Za-z0-9_]"
+        )
     return revisions
 
 
@@ -150,6 +162,10 @@ def check_rollback(
     ``history`` is main's script directory; ``target`` the rollback commit's.
     Raises RollbackRefused otherwise, before anything is deployed.
     """
+    if any(not _REVISION_ID.fullmatch(h) for h in db_heads):
+        raise RollbackRefused(
+            "the database's alembic_version holds a revision id that is not [A-Za-z0-9_]"
+        )
     if len(db_heads) != 1:
         raise RollbackRefused(
             f"the database is at {sorted(db_heads) or 'no revision'}; expected one revision"
