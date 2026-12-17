@@ -1,0 +1,31 @@
+# Production frontend revision, applied whole by every release (ADR-0045).
+# See backend.toml for the rules. NEXT_PUBLIC_* values are baked in at build
+# time (deploy-gcp.yml) and are public by definition, so they are not here.
+
+[service]
+name = "composer-frontend"
+project = "composer-497608"
+region = "us-central1"
+# Dedicated runtime identity: reads only composer-nextauth-secret.
+service_account = "composer-frontend-runtime@composer-497608.iam.gserviceaccount.com"
+cpu = "1"
+memory = "512Mi"
+timeout_seconds = 60
+concurrency = 80
+min_instances = 0
+max_instances = 3
+port = 8080
+cpu_boost = true
+cpu_throttling = true
+
+[smoke]
+kind = "frontend"
+ready_path = "/login"
+
+[env]
+NODE_ENV = "production"
+NEXTAUTH_URL = "https://www.flowcomposer.online"
+AUTH_TRUST_HOST = "true"
+
+[secrets]
+NEXTAUTH_SECRET = "composer-nextauth-secret:1"

@@ -1,0 +1,64 @@
+# Production backend revision, applied whole by every release (ADR-0045).
+#
+# The deploy creates each revision from this file in ONE `gcloud run deploy`
+# (--env-vars-file and --set-secrets replace everything), so nothing configured
+# by hand on the service survives a release. Change production config here, in
+# a reviewed pull request.
+#
+# No secret values in this file. [secrets] maps an env var to a Secret Manager
+# secret pinned to a version number; rotating a secret means adding a version
+# and changing the number here (docs/operations/secrets.md, "Rotation").
+# Checked by src/release/config.py and tests/unit/release/test_service_configs.py.
+
+[service]
+name = "composer-backend"
+project = "composer-497608"
+region = "us-central1"
+# Dedicated runtime identity: reads only the secrets below, enqueues Cloud
+# Tasks, and can mint tokens only as composer-tasks. No deploy or IAM rights.
+service_account = "composer-backend-runtime@composer-497608.iam.gserviceaccount.com"
+cpu = "1"
+memory = "1Gi"
+timeout_seconds = 3600       # long workflows; Cloud Run's maximum
+concurrency = 80
+min_instances = 0
+max_instances = 3
+port = 8080
+cpu_boost = true
+# Throttled outside requests: the in-process sweeper is off in production
+# (Cloud Scheduler calls /internal/sweep), see ADR-0033 addendum.
+cpu_throttling = true
+
+[smoke]
+kind = "backend"
+ready_path = "/ready"
+
+[env]
+ENVIRONMENT = "production"
+COMPOSER_DEPLOYMENT_MODE = "standalone"
+LOG_LEVEL = "INFO"
+EXECUTION_STUCK_AFTER_SECONDS = "900"
+EXECUTION_SWEEPER_INTERVAL_SECONDS = "0"
+BACKEND_PUBLIC_URL = "https://api.flowcomposer.online"
+FRONTEND_URL = "https://www.flowcomposer.online"
+COMPOSER_FRONTEND_ORIGINS = "https://composer-frontend-f6widbv5va-uc.a.run.app,https://www.flowcomposer.online"
+GCP_PROJECT_ID = "composer-497608"
+GCP_REGION = "us-central1"
+CLOUD_TASKS_SERVICE_ACCOUNT = "composer-tasks@composer-497608.iam.gserviceaccount.com"
+
+[secrets]
+# DATABASE_URL is Neon's POOLED endpoint (-pooler host) for application traffic.
+DATABASE_URL = "composer-database-url:1"
+JWT_SECRET = "composer-jwt-secret:1"
+ENCRYPTION_KEY = "composer-encryption-key:2"
+TAVILY_API_KEY = "composer-tavily-key:1"
+FIRECRAWL_API_KEY = "composer-firecrawl-key:1"
+GOOGLE_OAUTH_CLIENT_ID = "composer-google-oauth-client-id:1"
+GOOGLE_OAUTH_CLIENT_SECRET = "composer-google-oauth-client-secret:1"
+GOOGLE_PICKER_API_KEY = "composer-google-picker-key:1"
+
+[migrator]
+# Neon's DIRECT endpoint (no -pooler), read only by the migrator identity:
+# Alembic's advisory lock and DDL need a real session, which PgBouncer
+# transaction pooling does not give.
+secret = "composer-database-migrator-url:1"
