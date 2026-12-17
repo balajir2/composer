@@ -11,12 +11,11 @@ node_modules/
 .next/
 out/
 
-# Local environment / secrets (Vercel-style files live here in dev)
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+# Local environment / secrets. Next.js reads every .env* file at build time and
+# bakes NEXT_PUBLIC_* values into public JavaScript, so none may enter the build
+# context; the deploy passes the public build args explicitly.
+.env*
+!.env.example
 
 # Test artefacts
 coverage/
