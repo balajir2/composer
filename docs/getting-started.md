@@ -41,7 +41,7 @@ DATABASE_URL=postgresql://user:pass@ep-xxx.region.aws.neon.tech/composer
 JWT_SECRET=<run: openssl rand -hex 32>
 
 # Encryption — pick any 32-char hex string
-ENCRYPTION_KEY=<run: openssl rand -hex 32>
+ENCRYPTION_KEY=<run: openssl rand -base64 32>
 
 # At least one LLM provider
 ANTHROPIC_API_KEY=sk-ant-...

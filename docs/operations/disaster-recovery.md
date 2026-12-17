@@ -150,7 +150,7 @@ This is the one that hurts. **The Postgres backup contains encrypted blobs that 
 
 1. **Confirm the key is actually gone.** Check every place it could be: secret store, password manager, deployment-specific encrypted notes, the original engineer who set it up. Sometimes "lost" is "the new admin doesn't know where the previous admin filed it."
 2. **If the key is truly lost**: the encrypted secrets (LLM API keys, MCP OAuth tokens) cannot be recovered. The application can still run — non-encrypted data (workflows, users, executions) is fine — but customers will need to re-add their LLM keys + re-complete OAuth flows for MCP servers.
-3. **Generate a new key.** `openssl rand -hex 32`. Store it in the secret store with multiple redundant copies + a documented restoration test.
+3. **Generate a new key.** `openssl rand -base64 32` (the key is base64 of exactly 32 bytes; a hex string is rejected at startup). Store it in the secret store with multiple redundant copies + a documented restoration test.
 4. **Set the new key as `ENCRYPTION_KEY`.** Restart the backend.
 5. **Notify customers.** They will see "no LLM keys configured" on their Admin → Models & keys → API keys page; they need to re-add. Same for MCP OAuth.
 6. **Schedule the postmortem** — this should never happen again. The action item is "encryption key has been tested for restoration at least once."

@@ -1,7 +1,7 @@
 # Secrets and API keys
 
 > **Audience:** anyone who develops, deploys or operates Composer.
-> **Companion docs:** [configuration-reference.md](configuration-reference.md) (every variable), [llm-keys.md](llm-keys.md) (LLM keys in the Admin UI), [incident-response.md](incident-response.md) (the general incident lifecycle). Decision record: ADR-0044 in [`../decisions.md`](../decisions.md).
+> **Companion docs:** [configuration-reference.md](configuration-reference.md) (every variable), [llm-keys.md](llm-keys.md) (LLM keys in the Admin UI), [incident-response.md](incident-response.md) (the general incident lifecycle). Decision records: ADR-0044 and ADR-0045 in [`../decisions.md`](../decisions.md).
 
 On 2026-12-09 a Google AI Studio (Gemini) API key that had been kept in a developer's local `.env` was stolen and used by someone else until the key was deleted. It was never committed to git and never shipped in an image or the frontend bundle, so the leak path is unknown. This page is the set of rules and safeguards that followed. They assume any key can leak, so each one aims to make a stolen key worth little, keep few copies of it, and make misuse obvious within the hour.
 
@@ -9,10 +9,13 @@ On 2026-12-09 a Google AI Studio (Gemini) API key that had been kept in a develo
 
 | Where | What goes there | Rules |
 |---|---|---|
-| **Google Secret Manager** (production project) | Every production secret: database URL, JWT, NextAuth and encryption keys, provider keys | Read by the Cloud Run runtime service account only. Never copied into an image, a build argument or a Cloud Run plain environment variable. |
+| **Google Secret Manager** (production project) | Every production secret: database URL, JWT, NextAuth and encryption keys, provider keys | Read by the dedicated Cloud Run runtime service accounts (`composer-backend-runtime`, `composer-frontend-runtime`), each only its own secrets, pinned by version number in `deploy/cloudrun/*.toml`. Never copied into an image, a build argument or a Cloud Run plain environment variable. |
 | **Postgres `llm_api_keys`** (AES-256-GCM) | LLM provider keys set in Admin → Models & keys | See [llm-keys.md](llm-keys.md). |
-| **GitHub Actions secrets** | Only what CI and the deploy workflow need | One key per purpose; never the same value as production. |
+| **GitHub environment secrets** | `live-providers`: the provider keys for the live smoke tests (main only). `production-deploy`: the release smoke account's password. No Google credential anywhere: deploys use OIDC and Workload Identity Federation (ADR-0045) | One key per purpose; never the same value as production; low-quota keys for tests. |
+| **GitHub repository secrets** | Nothing that pull-request CI or a fork-reachable workflow could read. The old provider keys still stored here are to be moved to `live-providers` and deleted from the repository level, and `GCP_SA_KEY` is to be deleted | Pull-request CI gets no provider key. |
 | **Local `.env` / `frontend/.env.local`** | Development keys only | Gitignored. Use keys made for local development, with low quotas, never production values. Prefer loading them when a command runs (Secret Manager or a password manager CLI) over leaving them in the file. |
+
+The `production` environment is the approval gate and holds no secrets. Protect `main` and the environments: a secret that a workflow on any branch can read is not protected.
 
 **Never put a secret in a `NEXT_PUBLIC_*` variable.** Next.js bakes those into public JavaScript. The only exception is the Google Picker key, which is public by design; it must be restricted to the Picker API *and* to Composer's own website addresses (HTTP referrer restriction), so it is useless elsewhere.
 
@@ -85,3 +88,69 @@ It prints the rule, file and line, with the secret redacted.
 5. **Look for the path:** git history (`gitleaks git . --log-opts="--all"`), container images, the frontend bundle, CI logs, issues and pull requests, editor history, synced folders, chat tools.
 6. **Ask the provider for a credit.** Google Cloud billing support handles fraudulent usage from compromised credentials; include the project, the key's ID, when it was revoked and the usage graph.
 7. **Record it** in the CHANGELOG and, when a safeguard changes, in `docs/decisions.md`. Keep account numbers, project IDs and amounts out of this public repository.
+
+## Credential inventory and rotation
+
+Inventory as of 2026-12-17, from metadata only (names, versions, dates; no values). Project and account identifiers are in the repository's deploy files, not here.
+
+### Credential classes
+
+| Class | Owner / where it lives | Environment | Consumers | Rotate | Validate | Revoke |
+|---|---|---|---|---|---|---|
+| Deploy identity (`composer-deployer`, builder, migrator) | Google IAM, **no key** after bootstrap phase 5 (the old JSON key dates from 2026-05-27 and is stored as GitHub secret `GCP_SA_KEY`) | `production-build`, `production-migrate`, `production-deploy` | `deploy-gcp.yml` jobs, one identity each | Nothing to rotate once keyless; cut over with the bootstrap script, then delete the key | One keyless release succeeds end to end | Disable the WIF provider, or remove the one environment binding; delete any user-managed key |
+| Runtime identities (`composer-backend-runtime`, `composer-frontend-runtime`) | Google IAM | Cloud Run | The two services | Not applicable (no keys). Today both services still run as the default compute account, which holds Editor, project-wide Secret Accessor and Cloud Tasks enqueuer, until a release runs on the new identities and bootstrap phase 6 strips it | `gcloud run services describe` shows the new `serviceAccountName` | Remove a role or secret binding |
+| Neon database password | Neon console; Secret Manager `composer-database-url` (pooled, v1) and `composer-database-migrator-url` (direct) | Production | Backend (pooled), migrator job (direct) | Reset the role's password in Neon, add a version to both secrets, bump both pins | `/ready` is 200, a release's `migrate` job connects | Reset the password (old URLs stop working at once) |
+| `JWT_SECRET` | Secret Manager `composer-jwt-secret` (v1, never rotated) | Production | Backend | After the provider keys | Sign-in works; the old tokens are rejected | Disable the old version after the new one serves |
+| `NEXTAUTH_SECRET` | Secret Manager `composer-nextauth-secret` (v1, never rotated) | Production | Frontend | With `JWT_SECRET` | Sign-in works | Disable the old version |
+| `ENCRYPTION_KEY` | Secret Manager `composer-encryption-key` (v1 and v2 both **enabled**; production pins v2) | Production | Backend: everything encrypted at rest | Only with a re-encryption plan (below) | Admin → Models & keys **Test**; an MCP connection test | Disable v1 only after you have shown nothing in the database still needs it |
+| Google OAuth client | Secret Manager `composer-google-oauth-client-id` and `-client-secret` (v1) | Production | Backend (Drive file triggers) | Create a new client secret in the Google console, add a version, bump the pin | A Drive connection round trip | Delete the old client secret in Google |
+| Provider and tool keys used by the app | Secret Manager `composer-tavily-key`, `composer-firecrawl-key`, `composer-google-picker-key` (all v1); LLM provider keys in Postgres `llm_api_keys` (Admin → Models & keys) | Production | Backend | Per key at the provider, then add the version / set the key in the Admin UI | The tool or model **Test** or **Verify** button | Delete the key at the provider |
+| Provider keys in GitHub (CI) | Repository secrets `ANTHROPIC_API_KEY` (updated 2026-12-11), `BROWSERLESS_API_KEY`, `FIRECRAWL_API_KEY`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `LANGCHAIN_API_KEY`, `OPENAI_API_KEY`, `SERPER_API_KEY`, `TAVILY_API_KEY` (all 2026-04-20 except the first), `GOOGLE_PICKER_API_KEY` (2026-07-18) | Currently repository level; to move to `live-providers` | Live provider smoke only; pull-request CI gets none | Create a new, low-quota key per provider; load it into `live-providers`; delete the repository copy | The live smoke run passes | Delete the key at the provider |
+| Release smoke account | App user (non-admin); `PRODUCTION_SMOKE_EMAIL` variable and `PRODUCTION_SMOKE_PASSWORD` secret | `production-deploy` | `src.release.cloudrun` | Change the password in the app and in the environment secret | The next release's login check | Deactivate the user |
+| Other GCP identities | `composer-tasks` (Cloud Tasks / Scheduler OIDC; holds an `enqueuer` role it does not need), App Engine default account (Editor), billing-cap account (unrelated) | Production | Cloud Tasks, Scheduler | Not applicable (no keys) | n/a | Remove the extra roles |
+
+GitHub repository variables `CLOUD_TASKS_SERVICE_ACCOUNT`, `COMPOSER_API_URL` and `COMPOSER_FRONTEND_URL` are not secrets.
+
+**`GOOGLE_API_KEY` in GitHub (2026-04-20) predates the 2026-12-09 theft.** Treat it as compromised: delete it at Google first, make a new restricted key, and do not reuse the old value anywhere. The other April keys sat in the same store for the same period; rotate them too, even though nothing points at them.
+
+### Rotation means a new version, a pinned number and a release
+
+For every Secret Manager secret:
+
+1. Add a new version: `gcloud secrets versions add <secret> --data-file=-` (from stdin or a file you delete straight after; never on a command line).
+2. Open a pull request that changes the pinned number in `deploy/cloudrun/backend.toml` or `frontend.toml` (for example `composer-jwt-secret:1` to `:2`). Releases never use `latest`, so nothing changes until this is merged and released.
+3. Release (approve), then validate with the check in the table above.
+4. **Disable** the old version (`gcloud secrets versions disable`). It can be re-enabled if something was missed.
+5. After a quiet period, **destroy** it (`gcloud secrets versions destroy`). Destroyed versions are gone.
+
+The migrator reads `composer-database-migrator-url`, pinned in the `[migrator]` table of `backend.toml`; its pin moves the same way.
+
+### Order
+
+1. **Revoke what leaked first** (see the next section), before anything else: spend and access stop only when the credential does.
+2. **Deploy credential.** Run the keyless bootstrap ([gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#step-5--keyless-deploys-github-actions)), let a release succeed, then phases 5 and 6. This removes `GCP_SA_KEY` and the Editor-level runtime account.
+3. **Provider and tool keys**, starting with `GOOGLE_API_KEY`, then the rest of the April set, then the Secret Manager ones. Move live-test keys into `live-providers` and delete the repository copies.
+4. **Neon password.** Reset it, add versions to `composer-database-url` and `composer-database-migrator-url`, bump both pins, release.
+5. **Google OAuth client secret.** Existing Drive connections keep working with the new secret; check one.
+6. **`JWT_SECRET` and `NEXTAUTH_SECRET`**, together, at a quiet time. Rotating `JWT_SECRET` invalidates every session and every issued token: all users must sign in again, and clients holding a JWT fail until they do. Rotating `NEXTAUTH_SECRET` signs everyone out of the frontend. Tell users first. Signed links in emailed approve/reject messages that use the same secret also stop working. Check there is no emergency sign-in path left on: `ENVIRONMENT` must stay `production`.
+7. **`ENCRYPTION_KEY`**, last, and only with the plan below.
+
+### `ENCRYPTION_KEY` needs a re-encryption plan
+
+Do **not** just add a version and bump the pin. The app reads exactly one key (`src/security/encryption.py`: AES-256-GCM, the stored value is `base64(nonce || ciphertext || tag)` with no key id), so data written under the old key fails to decrypt under the new one. Everything below stays unreadable until it is re-encrypted:
+
+- `llm_api_keys.encrypted_key` (provider keys set in the Admin UI)
+- MCP server and OAuth records: `encrypted_access_token`, `encrypted_refresh_token`, sensitive custom-header values and the OAuth `clientSecret` (stored with the `enc:v1:` marker inside JSON)
+- Cloud-storage (Google Drive) OAuth `encrypted_access_token` and `encrypted_refresh_token`
+- Jira API tokens stored in workflow node definitions (marker-prefixed, inside the workflow JSON)
+
+A plan has to contain:
+
+1. **A written inventory** of every place above (grep for `encrypt(` and the marker prefixes in `src/`), checked against the schema at the time, since a new feature may have added one.
+2. **A tested restore path first**: a Neon point-in-time restore point or branch taken immediately before, and the old key version kept enabled throughout.
+3. **A re-encryption job** that holds both the old and the new key, decrypts each value with the old key and writes it back encrypted with the new one, in one transaction per table, with a dry run that only counts rows the old key can decrypt, and a verify pass that decrypts every row with the new key. This job does not exist in the repository today; write it as a reviewed script before the day, with tests on synthetic data. Inline JSON values need the marker handling the app uses.
+4. **A write freeze**: while the job runs, nothing may write encrypted values with the old key. Rows written after the job read them would be lost to the new key; plan a short window (or deploy the new key's revision first so new writes already use it, then migrate old rows).
+5. **The order:** add the new `composer-encryption-key` version; run the re-encryption; bump `ENCRYPTION_KEY` in `backend.toml` by pull request; release; verify (Admin → Models & keys **Test**, an MCP connection test, a Drive round trip); disable the old version; destroy it after a quiet period.
+6. **Fallback for a small data set:** it can be simpler to switch keys and re-enter the few LLM keys and re-authorise the MCP and Drive connections. Say so in the plan and count what would be lost.
+
+Open question for the operator: `composer-encryption-key` has two enabled versions and production pins v2. Establish whether any stored value was still written under v1 before disabling it; until you can show nothing needs v1, leave it enabled.

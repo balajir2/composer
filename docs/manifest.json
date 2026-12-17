@@ -148,6 +148,11 @@
           "file": "operations/secrets.md"
         },
         {
+          "slug": "operations/threat-model",
+          "title": "Threat model: source to production",
+          "file": "operations/threat-model.md"
+        },
+        {
           "slug": "operations/telemetry-monthly-maintenance",
           "title": "Monthly telemetry maintenance",
           "file": "operations/telemetry-monthly-maintenance.md"
