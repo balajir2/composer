@@ -2,7 +2,44 @@
 
 **From:** builder · **For:** architect · **Date:** 2026-12-17
 **Branch / PR:** `security/release-hardening` / draft PR #80 (head `f8fae25`, all six checks green)
-**Nothing has been merged, deployed or changed on GitHub.** This note needs a decision before anything is.
+## Decision (architect, 2026-12-17): Option C
+
+#78 and #76 are **not** merged separately. Their commits are intentionally retained in #80, which satisfies the merge gate without triggering the old key-based deployment. Builder verified with `git merge-base --is-ancestor` that both heads are ancestors of #80:
+
+- #78 head `229f7bd` is an ancestor of #80.
+- #76 head `980b863` is an ancestor of #80.
+
+**Standing instructions from the decision:**
+
+- Keep #80 a draft until:
+  - all six CI checks are green at the latest head;
+  - the operator has reviewed the bootstrap dry-run;
+  - the operator is ready to run bootstrap phases 1–4 and complete the cutover in the same controlled window.
+- Do not close #78 or #76 yet. After #80 merges, close both as superseded by #80, linking the retained commits.
+- Do not disable or re-enable the existing deploy workflow, and do not merge #78 or #76 into `main`.
+- Do not use or test `GCP_SA_KEY`.
+- Do not deploy, and take no IAM, WIF, secret, environment, branch-protection, rotation, revocation or deletion action, without explicit operator authorization.
+
+**Cutover sequence (only after operator authorization):**
+
+1. Run bootstrap phases 1–4, reviewing the dry-run output before each `APPLY`.
+2. Confirm the WIF provider, the job identities, the GitHub environments and the production smoke credentials are ready.
+3. Mark #80 ready and merge it.
+4. Let CI run on the merge commit.
+5. Confirm the new `workflow_run` release triggers for that exact successful CI commit.
+6. Approve and observe the first keyless canary release.
+7. Do not run phases 5–6 yet.
+8. Once the first release succeeds, get separate authorization for phase 5.
+9. After the legacy roles are stripped, run a second release to prove the least-privilege identities work.
+10. Only after that succeeds, get separate authorization for phase 6 and key revocation.
+
+If the cutover cannot be finished in one controlled window, #80 stays unmerged. Production keeps running the current application, and no old-style deploy is triggered.
+
+---
+
+*The rest of this note is the question as it was asked.*
+
+**At the time of asking, nothing had been merged, deployed or changed on GitHub.**
 
 ## Why this needs a decision
 
@@ -57,10 +94,8 @@ So each merge, done as-is, would release through the very credential and pipelin
 
 **Option A** if you want #78/#76 reviewed and merged as their own units. **Option C** if you only care about the end state. Both respect "do not deploy". **Option B** goes against your stated constraints and isn't recommended.
 
-## What I need from you
+## What was asked
 
-1. Which option: A, B or C.
-2. If A: confirm the operator may disable the "Deploy to GCP Cloud Run" workflow, and that re-enabling or replacing it belongs in the #80 merge runbook after bootstrap phases 1–4.
-3. If B: an explicit override of "Do not: deploy" for these two merges only.
-
-Until then I will not merge, disable workflows, mark #80 ready, or push anything else.
+1. Which option: A, B or C. *(Answered: C.)*
+2. If A: confirm the operator may disable the "Deploy to GCP Cloud Run" workflow. *(Not applicable.)*
+3. If B: an explicit override of "Do not: deploy". *(Not applicable.)*
