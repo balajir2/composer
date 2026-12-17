@@ -245,3 +245,8 @@ An Opus reviewer with no access to my reasoning read the diff. It found **nothin
 
 10. **Reviewers on the job environments too?** Re-runs are now refused in the workflow itself. Adding the reviewer to `production-migrate` and `production-deploy` as well would be defence in depth, at the cost of three approvals per release. Recommendation: no, given the re-run guard plus CODEOWNERS on the workflow.
 11. **Rolling back across a contract step.** Resolved, not open: implemented as directed (§3a), with no override.
+12. **Marker strictness.** Require every new revision to declare `EXPAND_ONLY = True` or `CONTRACT_STEP`, so the guard never infers "expand-only" from a missing marker? Recommendation: yes, for revisions after 0008. Background: [verification guide §7](2026-12-17-release-hardening-verification.md#7-known-limits-not-claimed-as-done).
+
+### Review of the contract guard (`d943a9b`)
+
+A second independent review found nothing critical; two important and five minor findings, all fixed in `77b535e` with regression tests. Details, and the commands to verify everything independently: [2026-12-17-release-hardening-verification.md](2026-12-17-release-hardening-verification.md).
