@@ -31,7 +31,11 @@ cpu_throttling = true
 
 [smoke]
 kind = "backend"
+# Candidate (tag URL, only the new revision): strict readiness incl. schema.
 ready_path = "/ready"
+# Public URL during 5%/25%: old and new revisions share it, and the old one's
+# /ready is 503 once the schema moved on. Liveness + authenticated reads instead.
+live_path = "/health"
 
 [env]
 ENVIRONMENT = "production"

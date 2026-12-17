@@ -3,7 +3,10 @@
 import re
 from pathlib import Path
 
-from src.db.migration_status import ROOT, code_heads, compare
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+from src.db.migration_status import ROOT, code_heads, compare, state
 
 VERSIONS = ROOT / "src" / "db" / "migrations" / "versions"
 
@@ -63,3 +66,29 @@ def test_code_heads_is_the_single_latest_revision() -> None:
 
     assert heads == (_latest_revision_file().stem,)
     assert compare(heads, heads) is None
+
+
+# ── state(): forward releases vs manual rollbacks (ADR-0045) ──────────
+
+
+def _script() -> ScriptDirectory:
+    return ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
+
+
+def test_state_at_head() -> None:
+    assert state(code_heads(), _script()) == "at-head"
+
+
+def test_state_behind_when_the_database_is_an_older_revision_of_this_code() -> None:
+    files = sorted(p.stem for p in VERSIONS.glob("*.py") if re.match(r"^\d{4}_", p.name))
+    assert state((files[-2],), _script()) == "behind"
+
+
+def test_state_newer_when_the_database_revision_is_unknown_to_this_code() -> None:
+    # A rollback deploys older code onto a schema newer code already expanded.
+    assert state(("0099_from_a_later_release",), _script()) == "newer"
+
+
+def test_state_invalid_without_exactly_one_database_revision() -> None:
+    assert state((), _script()).startswith("invalid:")
+    assert state(("a", "b"), _script()).startswith("invalid:")

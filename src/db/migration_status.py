@@ -1,12 +1,13 @@
-"""Confirm the database is at exactly the code's Alembic head (ADR-0045).
+"""Where the database stands against the code's Alembic head (ADR-0045).
 
-The deploy runs this after `alembic upgrade head` and before any traffic moves:
+    python -m src.db.migration_status            # exit 1 unless at the head
+    python -m src.db.migration_status --state    # print behind | at-head | newer
 
-    python -m src.db.migration_status
-
-It prints the database revision (recorded in the release summary) and exits 1
-when the database is behind, ahead of, or branched away from the code's single
-head, or when the code itself has more than one head.
+A forward release upgrades, then requires `at-head` before any traffic moves.
+A manual rollback deploys an older commit whose code does not know the newest
+revision: `newer`. That is safe only because migrations are expand-only, and
+the release workflow allows it for manual dispatches alone, never upgrading or
+downgrading the database in that case.
 """
 
 import asyncio
@@ -39,6 +40,21 @@ def compare(db_heads: tuple[str, ...], heads: tuple[str, ...]) -> str | None:
     return None
 
 
+def state(db_heads: tuple[str, ...], script: ScriptDirectory) -> str:
+    """behind | at-head | newer | invalid:<why>."""
+    heads = tuple(script.get_heads())
+    if len(heads) != 1:
+        return f"invalid:the code has {len(heads)} Alembic heads"
+    if len(db_heads) != 1:
+        return f"invalid:the database is at {sorted(db_heads) or 'no revision'}"
+    current = db_heads[0]
+    if current == heads[0]:
+        return "at-head"
+    known = {rev.revision for rev in script.walk_revisions()}
+    # Not in this code's history: written by newer code (a rollback target is older).
+    return "behind" if current in known else "newer"
+
+
 def _current(connection: Connection) -> tuple[str, ...]:
     return tuple(MigrationContext.configure(connection).get_current_heads())
 
@@ -54,12 +70,21 @@ async def database_heads() -> tuple[str, ...]:
         await engine.dispose()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
     if sys.platform == "win32":
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
             db = runner.run(database_heads())
     else:
         db = asyncio.run(database_heads())
+    if args == ["--state"]:
+        result = state(db, ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))))
+        print(result)
+        return 1 if result.startswith("invalid:") else 0
+    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
+    if args == ["--allow-newer"] and state(db, script) == "newer":
+        print(db[0])
+        return 0
     problem = compare(db, code_heads())
     if problem:
         print(f"::error::{problem}", file=sys.stderr)

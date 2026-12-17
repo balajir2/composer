@@ -40,7 +40,8 @@ class SmokeConfig:
     """What the release checks against a candidate before it gets traffic."""
 
     kind: str  # "backend" or "frontend"
-    ready_path: str = "/ready"
+    ready_path: str = "/ready"  # candidate only: strict readiness
+    live_path: str = "/ready"  # public URL while traffic is split: must hold for old AND new
 
 
 @dataclass(frozen=True)
@@ -180,6 +181,7 @@ def load(path: Path) -> ServiceConfig:
         smoke=SmokeConfig(
             kind=str(smoke_raw.get("kind", "")),  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
             ready_path=str(smoke_raw.get("ready_path", "/ready")),  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
+            live_path=str(smoke_raw.get("live_path", "/ready")),  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
         ),
         env=_str_map(data.get("env", {}), f"{where} [env]"),
         secrets=_str_map(data.get("secrets", {}), f"{where} [secrets]"),

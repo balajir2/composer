@@ -261,16 +261,27 @@ class Releaser:
 
     # ── Smoke checks ───────────────────────────────────────────────────
 
-    def _wait_ready(self, cfg: ServiceConfig, base: str) -> None:
-        url = base.rstrip("/") + cfg.smoke.ready_path
+    @staticmethod
+    def _ready_on_newer_schema(code: int, raw: bytes) -> bool:
+        """/ready's 503 for older code on a newer, expand-only schema (a rollback)."""
+        if code != 503:
+            return False
+        try:
+            components = json.loads(raw).get("components", {})
+        except (ValueError, AttributeError):
+            return False
+        return components == {"database": "ready", "schema": "mismatch", "runtime": "ready"}
+
+    def _wait_ok(self, cfg: ServiceConfig, base: str, path: str, *, schema_ahead: bool) -> None:
+        url = base.rstrip("/") + path
         last = 0
         for attempt in range(self._ready_attempts):
-            last, _, _ = self._http("GET", url, {}, None)
-            if last == 200:
+            last, _, raw = self._http("GET", url, {}, None)
+            if last == 200 or (schema_ahead and self._ready_on_newer_schema(last, raw)):
                 return
             if attempt + 1 < self._ready_attempts:
                 self._sleep(5)
-        raise ReleaseError(f"{cfg.name}: {cfg.smoke.ready_path} returned {last}, expected 200")
+        raise ReleaseError(f"{cfg.name}: {path} returned {last}, expected 200")
 
     def _backend_login(self, base: str, creds: SmokeCredentials) -> str:
         body = json.dumps({"email": creds.email, "password": creds.password}).encode()
@@ -310,9 +321,21 @@ class Releaser:
         if "content-security-policy" not in headers:
             raise ReleaseError("frontend /login is missing its Content-Security-Policy header")
 
-    def smoke(self, cfg: ServiceConfig, base: str, creds: SmokeCredentials | None) -> str | None:
-        """Full check; returns a backend token to reuse while observing."""
-        self._wait_ready(cfg, base)
+    def smoke(
+        self,
+        cfg: ServiceConfig,
+        base: str,
+        creds: SmokeCredentials | None,
+        *,
+        schema_ahead: bool = False,
+    ) -> str | None:
+        """Full check of a candidate (its tag URL reaches only that revision).
+
+        Returns a backend token to reuse while observing. ``schema_ahead`` is
+        set only when the migrate job proved the database is newer than this
+        code (a manual rollback); readiness then accepts its schema mismatch.
+        """
+        self._wait_ok(cfg, base, cfg.smoke.ready_path, schema_ahead=schema_ahead)
         if cfg.smoke.kind == "backend":
             if creds is None:
                 raise ReleaseError("backend smoke needs the production smoke account")
@@ -325,10 +348,16 @@ class Releaser:
     def observe(
         self, cfg: ServiceConfig, base: str, creds: SmokeCredentials | None, token: str | None
     ) -> None:
-        """Probe the public URL for the observation window; any failure aborts."""
+        """Probe the public URL for the observation window; any failure aborts.
+
+        The public URL splits requests between the candidate and the previous
+        revision, and the previous revision's /ready is truthfully 503 once the
+        schema has moved past it. So this probes liveness plus real reads,
+        which BOTH revisions must pass on the expand-only schema.
+        """
         probes = max(1, int(self._observe_seconds // self._probe_interval))
         for i in range(probes):
-            self._wait_ready(cfg, base)
+            self._wait_ok(cfg, base, cfg.smoke.live_path, schema_ahead=False)
             if cfg.smoke.kind == "backend":
                 assert creds is not None and token is not None
                 self._backend_reads(base, token, creds)
@@ -346,6 +375,7 @@ class Releaser:
         commit_sha: str,
         creds: SmokeCredentials | None,
         steps: Sequence[int] = DEFAULT_STEPS,
+        schema_ahead: bool = False,
     ) -> Evidence:
         if not steps or steps[-1] != 100 or list(steps) != sorted(set(steps)):
             raise ReleaseError(f"traffic steps {list(steps)} must increase and end at 100")
@@ -363,7 +393,9 @@ class Releaser:
                 rec.candidate_revision, rec.candidate_url = self.deploy_candidate(
                     cfg, rec.image, tag
                 )
-                tokens[cfg.name] = self.smoke(cfg, rec.candidate_url, creds)
+                tokens[cfg.name] = self.smoke(
+                    cfg, rec.candidate_url, creds, schema_ahead=schema_ahead
+                )
             for cfg, rec in records:
                 assert rec.previous_revision and rec.candidate_revision
                 public = self.public_url(cfg)
@@ -427,6 +459,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     rel.add_argument("--evidence", type=Path)
     rel.add_argument("--observe-seconds", type=float, default=120.0)
     rel.add_argument("--steps", default=",".join(str(s) for s in DEFAULT_STEPS))
+    rel.add_argument(
+        "--schema-ahead",
+        action="store_true",
+        help="the migrate job proved the database is newer than this code (manual rollback)",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "check":
@@ -459,6 +496,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             commit_sha=args.commit,
             creds=creds,
             steps=steps,
+            schema_ahead=bool(args.schema_ahead),
         )
     except ReleaseError as exc:
         failed = releaser.last_evidence or Evidence(commit_sha=args.commit, outcome="not_started")

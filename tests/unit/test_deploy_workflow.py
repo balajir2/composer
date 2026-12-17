@@ -156,11 +156,26 @@ def test_migration_uses_the_direct_endpoint_and_checks_head() -> None:
     assert "versions access latest" not in CODE
     assert "*-pooler.*)" in run
     assert "uv run alembic upgrade head" in run
-    assert "downgrade" not in CODE
+    assert "alembic downgrade" not in CODE
     assert "continue-on-error" not in migrate
     assert int(migrate["env"]["DB_CONNECT_TIMEOUT_SECONDS"]) >= 10
-    status = _step("migrate", "Confirm the database is at the code's head")
-    assert "python -m src.db.migration_status" in status["run"]
+    # Forward releases upgrade and must then sit exactly at the code's head.
+    assert "state=$(uv run python -m src.db.migration_status --state)" in run
+    assert "behind|at-head)" in run
+    assert "revision=$(uv run python -m src.db.migration_status)" in run
+    assert migrate["id"] == "status"
+
+
+def test_only_a_manual_rollback_may_meet_a_newer_schema() -> None:
+    run = _step("migrate", "Apply database migrations")["run"]
+    newer = run[run.index("newer)") : run.index(";;", run.index("newer)"))]
+    assert 'if [ "$EVENT" != "workflow_dispatch" ]' in newer
+    assert "exit 1" in newer
+    assert "--allow-newer" in newer
+    assert "alembic upgrade" not in newer
+    # Anything other than behind / at-head / newer fails the release.
+    assert "Database state: $state" in run
+    assert JOBS["migrate"]["outputs"]["db_revision"] == "${{ steps.status.outputs.revision }}"
 
 
 def test_release_is_one_declarative_step_with_no_service_mutation() -> None:
@@ -197,3 +212,10 @@ def test_smoke_credentials_come_from_the_deploy_environment() -> None:
         "GOOGLE_PICKER_API_KEY",
         "PRODUCTION_SMOKE_PASSWORD",
     }
+
+
+def test_schema_ahead_is_passed_only_from_the_migrate_jobs_proof() -> None:
+    assert JOBS["migrate"]["outputs"]["db_state"] == "${{ steps.status.outputs.state }}"
+    release = _step("release", "Release")
+    assert release["env"]["DB_STATE"] == "${{ needs.migrate.outputs.db_state }}"
+    assert 'if [ "$DB_STATE" = "newer" ]; then schema_ahead=(--schema-ahead); fi' in release["run"]

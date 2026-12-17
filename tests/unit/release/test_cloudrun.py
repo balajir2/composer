@@ -178,7 +178,7 @@ class FakeHttp:
                 return answer
         path = url.split(".run.app", 1)[1]
         if "composer-backend" in url:
-            if (method, path) == ("GET", "/ready"):
+            if (method, path) in {("GET", "/ready"), ("GET", "/health")}:
                 return 200, {}, b"{}"
             if (method, path) == ("POST", "/auth/login"):
                 return 200, {}, json.dumps({"accessToken": "tok"}).encode()
@@ -325,9 +325,13 @@ def test_happy_path_records_evidence_and_observes_the_public_url(rig: Rig) -> No
         assert svc.traffic_steps_completed == [5, 25, 100]
         assert svc.restored is False
         assert svc.restore_error is None
-    # observe_seconds / probe_interval = 3 readiness probes at each of 3 steps.
-    ready = [r for r in rig.http.requests if r[:2] == ("GET", _public(rig.backend.name) + "/ready")]
-    assert len(ready) == 9
+    # observe_seconds / probe_interval = 3 liveness probes at each of 3 steps. The
+    # public URL is never asked for /ready: the previous revision shares it and
+    # its /ready is 503 once the schema has moved past it.
+    public = _public(rig.backend.name)
+    live = [r for r in rig.http.requests if r[:2] == ("GET", public + "/health")]
+    assert len(live) == 9
+    assert not [r for r in rig.http.requests if r[:2] == ("GET", public + "/ready")]
 
 
 # ── 2 / 11 / 12. smoke failures give the candidate no traffic ──────────
@@ -675,3 +679,73 @@ def test_cli_release_without_smoke_credentials_fails_before_touching_gcloud(
 
     assert code == 1
     assert "SMOKE_EMAIL and SMOKE_PASSWORD are required" in capsys.readouterr().err
+
+
+# ── public /ready vs candidate /ready (expand-only schema) ─────────────
+
+_MISMATCH = json.dumps(
+    {
+        "status": "not_ready",
+        "components": {"database": "ready", "schema": "mismatch", "runtime": "ready"},
+    }
+).encode()
+
+
+def _public_ready_is_503(method: str, url: str) -> Response | None:
+    # The previous revision behind the public URL after a migration.
+    if method == "GET" and "---" not in url and url.endswith("/ready"):
+        return 503, {}, _MISMATCH
+    return None
+
+
+def test_old_revision_ready_503_on_the_public_url_does_not_fail_a_release(rig: Rig) -> None:
+    rig.http.override = _public_ready_is_503
+
+    assert rig.release().outcome == "promoted"
+
+
+def _candidate_schema_mismatch(method: str, url: str) -> Response | None:
+    if method == "GET" and "---" in url and url.endswith("/ready"):
+        return 503, {}, _MISMATCH
+    return None
+
+
+def test_candidate_schema_mismatch_fails_a_normal_release(rig: Rig) -> None:
+    rig.http.override = _candidate_schema_mismatch
+
+    with pytest.raises(ReleaseError, match="/ready returned 503"):
+        rig.release()
+    assert rig.candidate_traffic() == []
+    rig.assert_restored()
+
+
+def test_candidate_schema_mismatch_is_accepted_only_for_a_proven_newer_schema(rig: Rig) -> None:
+    rig.http.override = _candidate_schema_mismatch
+
+    evidence = rig.releaser.release(rig.targets, commit_sha=COMMIT, creds=CREDS, schema_ahead=True)
+
+    assert evidence.outcome == "promoted"
+
+
+@pytest.mark.parametrize(
+    "components",
+    [
+        {"database": "unavailable", "schema": "unknown", "runtime": "ready"},
+        {"database": "ready", "schema": "mismatch", "runtime": "initializing"},
+        {"database": "ready", "schema": "mismatch", "runtime": "draining"},
+    ],
+)
+def test_schema_ahead_never_excuses_an_unhealthy_candidate(
+    rig: Rig, components: dict[str, str]
+) -> None:
+    body = json.dumps({"status": "not_ready", "components": components}).encode()
+
+    def unhealthy(method: str, url: str) -> Response | None:
+        if method == "GET" and "---" in url and url.endswith("/ready"):
+            return 503, {}, body
+        return None
+
+    rig.http.override = unhealthy
+    with pytest.raises(ReleaseError, match="/ready returned 503"):
+        rig.releaser.release(rig.targets, commit_sha=COMMIT, creds=CREDS, schema_ahead=True)
+    assert rig.candidate_traffic() == []

@@ -296,6 +296,7 @@ jobs:
       id-token: write
     outputs:
       db_revision: ${{ steps.status.outputs.revision }}
+      db_state: ${{ steps.status.outputs.state }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -321,18 +322,23 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      - name: Install locked dependencies
-        run: uv sync --frozen
-
       # Migrations must be backward compatible: the previous revision keeps
       # serving on the new schema until the release finishes, and keeps serving
       # if it fails. tests/unit/test_migration_policy.py refuses a destructive
       # revision that is not marked as a contract step. A failure here stops the
       # workflow before any revision is deployed. Nothing downgrades production.
+      #
+      # A manual dispatch of an older commit (rollback) meets a database that
+      # newer code already expanded: this code does not know that revision
+      # (state "newer"). Expand-only migrations make that safe, so a dispatch
+      # deploys onto it without touching the schema. An automatic release never
+      # accepts it.
       - name: Apply database migrations
+        id: status
         env:
           # Alembic is the first connection to Neon; allow a cold start (env.py floors it at 15 s).
           DB_CONNECT_TIMEOUT_SECONDS: "15"
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           read -r secret version < <(python3 -m src.release.cloudrun migrator-secret deploy/cloudrun/backend.toml)
@@ -346,23 +352,31 @@ jobs:
             *-pooler.*) echo "::error::$secret must be Neon's direct endpoint, not -pooler."; exit 1 ;;
           esac
           export DATABASE_URL
-          # Alembic is the only migration tool. env.py holds an advisory lock and
-          # sets lock_timeout/statement_timeout for the whole upgrade.
-          uv run alembic upgrade head
-
-      - name: Confirm the database is at the code's head
-        id: status
-        env:
-          DB_CONNECT_TIMEOUT_SECONDS: "15"
-        run: |
-          set -euo pipefail
-          read -r secret version < <(python3 -m src.release.cloudrun migrator-secret deploy/cloudrun/backend.toml)
-          DATABASE_URL="$(gcloud secrets versions access "$version" --secret="$secret" --project="$PROJECT_ID")"
-          echo "::add-mask::$DATABASE_URL"
-          export DATABASE_URL
-          revision=$(uv run python -m src.db.migration_status)
+          uv sync --frozen
+          state=$(uv run python -m src.db.migration_status --state)
+          case "$state" in
+            behind|at-head)
+              # Alembic is the only migration tool. env.py holds an advisory lock and
+              # sets lock_timeout/statement_timeout for the whole upgrade.
+              uv run alembic upgrade head
+              revision=$(uv run python -m src.db.migration_status)
+              ;;
+            newer)
+              if [ "$EVENT" != "workflow_dispatch" ]; then
+                echo "::error::The database is at a revision this commit does not know; only a manual rollback may deploy onto it."
+                exit 1
+              fi
+              revision=$(uv run python -m src.db.migration_status --allow-newer)
+              echo "::warning::Rollback onto a newer schema ($revision); migrations skipped, nothing downgraded."
+              ;;
+            *)
+              echo "::error::Database state: $state"
+              exit 1
+              ;;
+          esac
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "Database at Alembic revision \`$revision\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "Database at Alembic revision \`$revision\` (state before release: $state)" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Release to Cloud Run (canary, rollback on failure)
@@ -412,8 +426,13 @@ jobs:
           SHA: ${{ needs.verify.outputs.sha }}
           BACKEND_IMAGE: ${{ needs.build.outputs.backend_image }}
           FRONTEND_IMAGE: ${{ needs.build.outputs.frontend_image }}
+          DB_STATE: ${{ needs.migrate.outputs.db_state }}
         run: |
-          python3 -m src.release.cloudrun release \
+          # Only a manual rollback onto a newer, expand-only schema (proved by the
+          # migrate job) lets the candidate's /ready report a schema mismatch.
+          schema_ahead=()
+          if [ "$DB_STATE" = "newer" ]; then schema_ahead=(--schema-ahead); fi
+          python3 -m src.release.cloudrun release "${schema_ahead[@]}" \
             --commit "$SHA" \
             --backend-config deploy/cloudrun/backend.toml --backend-image "$BACKEND_IMAGE" \
             --frontend-config deploy/cloudrun/frontend.toml --frontend-image "$FRONTEND_IMAGE" \
