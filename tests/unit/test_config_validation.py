@@ -146,3 +146,44 @@ def test_invalid_execution_timing_blocks_app_creation(
     monkeypatch.setattr(main_module, "get_settings", lambda: settings)
     with pytest.raises(ProductionConfigError, match="EXECUTION_MAX_RUNTIME_SECONDS"):
         main_module.create_app()
+
+
+# ── Hosted fail-closed (ADR-0045) ─────────────────────────────────────
+# ENVIRONMENT defaults to development, which disables every check above. On
+# Cloud Run (K_SERVICE is always set there) a missing or wrong ENVIRONMENT
+# must stop the revision from starting rather than serve with dev defaults.
+
+
+@pytest.mark.parametrize("environment", ["development", "staging", ""])
+def test_cloud_run_without_production_environment_refuses_to_start(environment: str) -> None:
+    with pytest.raises(ProductionConfigError, match="K_SERVICE"):
+        validate_production_config(
+            _settings(environment=environment), environ={"K_SERVICE": "composer-backend"}
+        )
+
+
+def test_cloud_run_with_production_environment_runs_the_production_checks() -> None:
+    validate_production_config(_settings(), environ={"K_SERVICE": "composer-backend"})
+    with pytest.raises(ProductionConfigError, match="JWT_SECRET"):
+        validate_production_config(
+            _settings(jwt_secret="dev-only-not-for-production"),
+            environ={"K_SERVICE": "composer-backend"},
+        )
+
+
+def test_local_development_without_k_service_still_starts() -> None:
+    validate_production_config(
+        _settings(
+            environment="development",
+            backend_public_url="http://localhost:8000",
+            jwt_secret="dev-only-not-for-production",
+            encryption_key="",
+        ),
+        environ={},
+    )
+
+
+def test_process_environment_is_used_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("K_SERVICE", "composer-backend")
+    with pytest.raises(ProductionConfigError, match="K_SERVICE"):
+        validate_production_config(_settings(environment="development"))
