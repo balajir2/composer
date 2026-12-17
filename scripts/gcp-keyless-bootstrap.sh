@@ -16,8 +16,9 @@
 #   3-secrets       migrator secret (Neon DIRECT endpoint), read from stdin
 #   4-github        GitHub environments, smoke account variable/secret
 #   -- merge the PR, let one release succeed end to end, then: --
-#   5-revoke-key    delete composer-deployer's JSON key(s) and GCP_SA_KEY
-#   6-strip-legacy  remove the broad roles left on old identities
+#   5-strip-legacy  remove the broad roles left on old identities
+#   -- release again: this one proves the narrow roles are enough, then: --
+#   6-revoke-key    delete composer-deployer's JSON key(s) and GCP_SA_KEY
 #
 # Nothing here prints a secret value. Phase 3 reads the value from stdin.
 
@@ -61,8 +62,10 @@ run() {
   if [ "${APPLY:-0}" = "1" ]; then "$@"; fi
 }
 
-# GitHub environment -> the only principal allowed to impersonate one identity.
-env_principal() { echo "principalSet://iam.googleapis.com/$POOL_PATH/attribute.environment/$1"; }
+# (repository id, GitHub environment) -> the only principal allowed to
+# impersonate one identity. Binding on the environment name alone would let a
+# provider added to this pool later, for another repository, match it too.
+env_principal() { echo "principalSet://iam.googleapis.com/$POOL_PATH/attribute.repo_environment/$REPO_ID:$1"; }
 
 phase_1_wif() {
   run gcloud iam workload-identity-pools create "$POOL" --project="$PROJECT_ID" \
@@ -77,7 +80,7 @@ phase_1_wif() {
     --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" \
     --display-name="composer deploy workflow" \
     --issuer-uri="https://token.actions.githubusercontent.com" \
-    --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref,attribute.environment=assertion.environment,attribute.event_name=assertion.event_name" \
+    --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref,attribute.environment=assertion.environment,attribute.event_name=assertion.event_name,attribute.repo_environment=assertion.repository_id + ':' + assertion.environment" \
     --attribute-condition="assertion.repository_id=='$REPO_ID' && assertion.repository_owner_id=='$REPO_OWNER_ID' && assertion.ref=='refs/heads/main' && assertion.workflow_ref=='$WORKFLOW_REF' && assertion.event_name in ['workflow_run','workflow_dispatch'] && assertion.environment in ['production-build','production-migrate','production-deploy']"
 }
 
@@ -112,6 +115,14 @@ phase_2_identities() {
     run gcloud iam service-accounts add-iam-policy-binding "$rt" --project="$PROJECT_ID" \
       --role=roles/iam.serviceAccountUser --member="serviceAccount:$DEPLOYER"
   done
+  # Read-only: `gcloud run revisions describe` (digest check, diagnostics) is
+  # checked at project/location level, not on the service.
+  run gcloud projects add-iam-policy-binding "$PROJECT_ID" --condition=None \
+    --role=roles/run.viewer --member="serviceAccount:$DEPLOYER"
+  # Deploying an image reference requires the deployer to read it, too.
+  run gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" \
+    --project="$PROJECT_ID" --location="$REGION" \
+    --role=roles/artifactregistry.reader --member="serviceAccount:$DEPLOYER"
 
   # Backend runtime: its own secrets, enqueue on the one queue, mint the task
   # OIDC token as composer-tasks (actAs), write logs and metrics.
@@ -177,8 +188,9 @@ JSON
   echo "gh secret delete <NAME> (repository level) — see docs/operations/secrets.md."
 }
 
-phase_5_revoke_key() {
-  # Only after a keyless release has succeeded end to end.
+phase_6_revoke_key() {
+  # Only after a keyless release has succeeded with the legacy roles removed
+  # (phase 5), which proves the narrow roles alone are enough.
   local keys
   keys=$(gcloud iam service-accounts keys list --iam-account="$DEPLOYER" --project="$PROJECT_ID" \
     --managed-by=user --format='value(name.basename())')
@@ -189,7 +201,7 @@ phase_5_revoke_key() {
   run gh secret delete GCP_SA_KEY --repo "$REPO"
 }
 
-phase_6_strip_legacy() {
+phase_5_strip_legacy() {
   # The deployer's old project-wide roles (it deploys through service-level
   # run.developer and per-SA actAs from phase 2 now).
   for role in roles/run.admin roles/iam.serviceAccountUser roles/secretmanager.secretAccessor roles/artifactregistry.writer; do
@@ -214,7 +226,7 @@ case "${1:-}" in
   2-identities) phase_2_identities ;;
   3-secrets) phase_3_secrets ;;
   4-github) phase_4_github ;;
-  5-revoke-key) phase_5_revoke_key ;;
-  6-strip-legacy) phase_6_strip_legacy ;;
+  5-strip-legacy) phase_5_strip_legacy ;;
+  6-revoke-key) phase_6_revoke_key ;;
   *) sed -n '2,22p' "$0"; exit 2 ;;
 esac

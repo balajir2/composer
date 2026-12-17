@@ -56,6 +56,8 @@ class ServiceState:
     latest: str
     tags: dict[str, str] = field(default_factory=lambda: {})  # tag -> candidate revision
     image: str = ""
+    live_env: list[str] = field(default_factory=lambda: [])  # env names on the live service
+    noop_deploy: bool = False  # a deploy that creates no new revision
 
 
 class FakeGcloud:
@@ -111,11 +113,16 @@ class FakeGcloud:
                 }
             )
         return {
+            "spec": {
+                "template": {
+                    "spec": {"containers": [{"env": [{"name": n} for n in state.live_env]}]}
+                }
+            },
             "status": {
                 "url": _public(name),
                 "latestCreatedRevisionName": state.latest,
                 "traffic": traffic,
-            }
+            },
         }
 
     def _deploy(self, argv: list[str]) -> None:
@@ -130,7 +137,8 @@ class FakeGcloud:
         tag = _flag(argv, "--tag=")
         assert image is not None and tag is not None
         state.image = image
-        state.latest = _cand(name)
+        if not state.noop_deploy:
+            state.latest = _cand(name)
         state.tags[tag] = state.latest
 
     def _revision(self, revision: str) -> dict[str, object]:
@@ -227,6 +235,16 @@ class Rig:
     def candidate_traffic(self) -> list[tuple[str, dict[str, int]]]:
         """Every traffic call that gave a candidate revision a percentage."""
         return [(n, s) for n, s in self.gcloud.traffic_calls if _cand(n) in s]
+
+    def assert_failed_candidates_untagged(self) -> None:
+        """After a rollback, no failed candidate stays reachable through its tag URL."""
+        evidence = self.evidence()
+        expected = [
+            (s.service, TAG) for s in evidence.services if s.candidate_revision and s.restored
+        ]
+        assert self.gcloud.remove_tag_calls == expected
+        for name, _ in expected:
+            assert self.gcloud.states[name].tags == {}
 
     def assert_restored(self) -> None:
         for cfg in (self.backend, self.frontend):
@@ -390,7 +408,7 @@ def test_a_candidate_failing_its_smoke_test_never_receives_traffic(
     # The only traffic calls are the restore to the recorded revision at 100%.
     assert {n for n, _ in rig.gcloud.traffic_calls} == {rig.backend.name, rig.frontend.name}
     assert all(s == {_prev(n): 100} for n, s in rig.gcloud.traffic_calls)
-    assert rig.gcloud.remove_tag_calls == []
+    rig.assert_failed_candidates_untagged()
     rig.assert_restored()
     evidence = rig.evidence()
     assert evidence.outcome == "rolled_back"
@@ -474,7 +492,7 @@ def test_frontend_failure_after_the_backend_was_promoted_restores_the_backend(
     assert by_name[backend].traffic_steps_completed == [5, 25, 100]
     assert by_name[frontend].traffic_steps_completed == []
     assert by_name[backend].restored and by_name[frontend].restored
-    assert rig.gcloud.remove_tag_calls == []
+    rig.assert_failed_candidates_untagged()
 
 
 # ── 5 / 6 / 7. gates before and after deploy ───────────────────────────
@@ -748,4 +766,51 @@ def test_schema_ahead_never_excuses_an_unhealthy_candidate(
     rig.http.override = unhealthy
     with pytest.raises(ReleaseError, match="/ready returned 503"):
         rig.releaser.release(rig.targets, commit_sha=COMMIT, creds=CREDS, schema_ahead=True)
+    assert rig.candidate_traffic() == []
+
+
+# ── review follow-ups: drift, interruption, no new revision ───────────
+
+
+def test_live_settings_missing_from_the_config_stop_the_release(rig: Rig) -> None:
+    backend = rig.gcloud.states[rig.backend.name]
+    backend.live_env = [*rig.backend.env, *rig.backend.secrets, "RESEND_API_KEY"]
+
+    with pytest.raises(ReleaseError, match=r"RESEND_API_KEY"):
+        rig.release()
+    assert rig.gcloud.deploy_args == {}
+    assert rig.candidate_traffic() == []
+
+
+def test_retired_live_settings_may_be_dropped(rig: Rig) -> None:
+    backend = rig.gcloud.states[rig.backend.name]
+    backend.live_env = [*rig.backend.env, *rig.backend.secrets, *rig.backend.retire_env]
+    assert rig.backend.retire_env  # backend.toml retires the hand-set markers
+
+    assert rig.release().outcome == "promoted"
+
+
+def test_an_interrupted_release_restores_traffic(rig: Rig) -> None:
+    calls = 0
+
+    def interrupt_mid_canary(method: str, url: str) -> Response | None:
+        nonlocal calls
+        if url == _public(rig.backend.name) + "/health":
+            calls += 1
+            if calls == 2:  # during the 5% step
+                raise KeyboardInterrupt
+        return None
+
+    rig.http.override = interrupt_mid_canary
+    with pytest.raises(ReleaseError, match="KeyboardInterrupt"):
+        rig.release()
+    rig.assert_restored()
+    assert rig.evidence().outcome == "rolled_back"
+
+
+def test_a_deploy_that_made_no_new_revision_is_refused(rig: Rig) -> None:
+    rig.gcloud.states[rig.backend.name].noop_deploy = True
+
+    with pytest.raises(ReleaseError, match="no new revision"):
+        rig.release()
     assert rig.candidate_traffic() == []

@@ -61,6 +61,10 @@ GOOGLE_OAUTH_CLIENT_ID = "composer-google-oauth-client-id:1"
 GOOGLE_OAUTH_CLIENT_SECRET = "composer-google-oauth-client-secret:1"
 GOOGLE_PICKER_API_KEY = "composer-google-picker-key:1"
 
+[retire]
+# Set on the live service by hand, read by no code; the first release drops them.
+env = ["_ENCRYPTION_KEY_ROTATED_AT", "_KEYS_REENTERED_AT"]
+
 [migrator]
 # Neon's DIRECT endpoint (no -pooler), read only by the migrator identity:
 # Alembic's advisory lock and DDL need a real session, which PgBouncer

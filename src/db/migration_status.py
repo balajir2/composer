@@ -2,6 +2,7 @@
 
     python -m src.db.migration_status            # exit 1 unless at the head
     python -m src.db.migration_status --state    # print behind | at-head | newer
+    ... --ini target/alembic.ini                 # classify against another checkout's scripts
 
 A forward release upgrades, then requires `at-head` before any traffic moves.
 A manual rollback deploys an older commit whose code does not know the newest
@@ -10,6 +11,7 @@ the release workflow allows it for manual dispatches alone, never upgrading or
 downgrading the database in that case.
 """
 
+import argparse
 import asyncio
 import sys
 from pathlib import Path
@@ -71,21 +73,33 @@ async def database_heads() -> tuple[str, ...]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
+    parser = argparse.ArgumentParser(prog="python -m src.db.migration_status")
+    parser.add_argument(
+        "--ini",
+        type=Path,
+        default=ROOT / "alembic.ini",
+        help="alembic.ini of the code being released (its scripts define the head)",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--state", action="store_true", help="print behind | at-head | newer")
+    mode.add_argument(
+        "--allow-newer", action="store_true", help="also accept a database newer than the code"
+    )
+    args = parser.parse_args(argv)
+    script = ScriptDirectory.from_config(Config(str(args.ini)))
     if sys.platform == "win32":
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
             db = runner.run(database_heads())
     else:
         db = asyncio.run(database_heads())
-    if args == ["--state"]:
-        result = state(db, ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))))
+    if args.state:
+        result = state(db, script)
         print(result)
         return 1 if result.startswith("invalid:") else 0
-    script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    if args == ["--allow-newer"] and state(db, script) == "newer":
+    if args.allow_newer and state(db, script) == "newer":
         print(db[0])
         return 0
-    problem = compare(db, code_heads())
+    problem = compare(db, tuple(script.get_heads()))
     if problem:
         print(f"::error::{problem}", file=sys.stderr)
         return 1

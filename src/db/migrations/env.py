@@ -77,7 +77,8 @@ def _migration_timeouts() -> dict[str, str]:
     merged = dict(MIGRATION_TIMEOUT_DEFAULTS)
     for key, value in overrides.items():
         if key not in merged:
-            continue
+            # A typo (statement-timeout) must not silently keep the default.
+            raise ValueError(f"unknown -x {key!r}; expected one of {sorted(merged)}")
         if not _TIMEOUT_VALUE.match(value):
             raise ValueError(f"-x {key}={value!r} is not a duration such as 10s or 5min")
         merged[key] = value

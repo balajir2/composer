@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import tomllib
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -63,6 +63,8 @@ class ServiceConfig:
     env: dict[str, str] = field(default_factory=lambda: {})
     secrets: dict[str, str] = field(default_factory=lambda: {})
     migrator_secret: str | None = None
+    # Live env/secret names the release may drop (see Releaser.unmanaged_settings).
+    retire_env: tuple[str, ...] = ()
 
     def deploy_flags(self) -> list[str]:
         """Every gcloud flag that defines the revision, apart from image and env file."""
@@ -112,6 +114,21 @@ def _str_map(raw: object, where: str) -> dict[str, str]:
             raise ConfigError(f"{where}: every entry must be a string")
         out[k] = v
     return out
+
+
+def _retire(raw: object, where: str) -> tuple[str, ...]:
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where} must be a table")
+    table = cast("dict[str, object]", raw)
+    names = table.get("env", [])
+    if not isinstance(names, list):
+        raise ConfigError(f"{where} env must be a list of names")
+    out: list[str] = []
+    for n in names:  # pyright: ignore[reportUnknownVariableType]
+        if not isinstance(n, str):
+            raise ConfigError(f"{where} env must be a list of names")
+        out.append(n)
+    return tuple(out)
 
 
 def validate(cfg: ServiceConfig) -> None:
@@ -186,6 +203,7 @@ def load(path: Path) -> ServiceConfig:
         env=_str_map(data.get("env", {}), f"{where} [env]"),
         secrets=_str_map(data.get("secrets", {}), f"{where} [secrets]"),
         migrator_secret=migrator_secret,
+        retire_env=_retire(data.get("retire", {}), f"{where} [retire]"),
     )
     validate(cfg)
     return cfg

@@ -72,6 +72,8 @@ def destructive_operations(source: str) -> list[str]:
                     found.append("op.alter_column(new_column_name=...)")
                 if _is_false(_kw(node, "nullable")):
                     found.append("op.alter_column(nullable=False)")
+                if _kw(node, "type_") is not None:
+                    found.append("op.alter_column(type_=...)")
             elif attr == "add_column":
                 # A NOT NULL column with no default breaks inserts from the old code.
                 for col in (a for a in node.args if isinstance(a, ast.Call)):
@@ -119,6 +121,7 @@ def upgrade():
     op.drop_column("users", "legacy")
     op.alter_column("users", "name", new_column_name="full_name")
     op.alter_column("users", "email", nullable=False)
+    op.alter_column("users", "age", type_=sa.Text())
     op.add_column("users", sa.Column("tier", sa.Text(), nullable=False))
     op.execute("ALTER TABLE users RENAME TO people")
 """
@@ -126,6 +129,7 @@ def upgrade():
     assert "op.drop_column" in found
     assert "op.alter_column(new_column_name=...)" in found
     assert "op.alter_column(nullable=False)" in found
+    assert "op.alter_column(type_=...)" in found
     assert "op.add_column(NOT NULL without server_default)" in found
     assert any(f.startswith("SQL") for f in found)
 

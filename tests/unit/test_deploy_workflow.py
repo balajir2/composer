@@ -78,12 +78,69 @@ def test_manual_dispatch_requires_a_tested_commit_on_main() -> None:
     assert "workflows/ci.yml/runs?head_sha=$sha&event=push&status=success" in run
 
 
-def test_every_later_job_checks_out_the_verified_commit() -> None:
+def _checkouts(job: str) -> list[dict[str, Any]]:
+    return [s for s in _steps(job) if s.get("uses", "").startswith("actions/checkout@")]
+
+
+def test_images_and_migrations_come_from_the_verified_commit() -> None:
+    sha = "${{ needs.verify.outputs.sha }}"
+    (build,) = _checkouts("build")
+    assert build["with"]["ref"] == sha
+    target = next(c for c in _checkouts("migrate") if c["with"].get("path") == "target")
+    assert target["with"]["ref"] == sha
     for job in ("build", "migrate", "release"):
         assert "verify" in _needs(job), job
-        checkout = next(s for s in _steps(job) if s.get("uses", "").startswith("actions/checkout@"))
-        assert checkout["with"]["ref"] == "${{ needs.verify.outputs.sha }}", job
-        assert checkout["with"]["persist-credentials"] == "false", job
+        for checkout in _checkouts(job):
+            assert checkout["with"]["persist-credentials"] == "false", job
+
+
+def test_release_config_and_tooling_come_from_main_as_verified() -> None:
+    # A rollback to an older image must not also roll back pinned secret
+    # versions, CORS origins or the release logic.
+    config = "${{ needs.verify.outputs.config_sha }}"
+    assert JOBS["verify"]["outputs"]["config_sha"] == "${{ steps.check.outputs.config_sha }}"
+    assert (
+        'echo "config_sha=$head"' in _step("verify", "Verify commit, branch and CI result")["run"]
+    )
+    (release,) = _checkouts("release")
+    assert release["with"]["ref"] == config
+    root = next(c for c in _checkouts("migrate") if "path" not in c["with"])
+    assert root["with"]["ref"] == config
+    run = _step("migrate", "Apply database migrations")["run"]
+    assert '--ini "$ini"' in run
+    assert "(cd target && uv run alembic upgrade head)" in run
+
+
+def test_migrate_and_release_refuse_re_runs() -> None:
+    # Re-running one job would reuse an earlier run's approval and outputs.
+    for job in ("migrate", "release"):
+        first = _steps(job)[0]
+        assert first["name"] == "Refuse re-runs", job
+        assert '[ "$GITHUB_RUN_ATTEMPT" != "1" ]' in first["run"]
+        assert "exit 1" in first["run"]
+
+
+def test_the_approver_sees_the_digests_before_approving() -> None:
+    names = [s.get("name") for s in _steps("build")]
+    summary = _step("build", "Summarise what is up for approval")
+    assert summary["env"]["BACKEND"] == "${{ steps.refs.outputs.backend }}"
+    assert summary["env"]["FRONTEND"] == "${{ steps.refs.outputs.frontend }}"
+    assert names.index("Summarise what is up for approval") > names.index("Record image digests")
+
+
+def test_repository_code_runs_before_any_credential_exists() -> None:
+    names = [s.get("name") for s in _steps("build")]
+    assert names.index("Record document dates") < names.index(
+        "Authenticate to Google Cloud (builder)"
+    )
+
+
+def test_dependencies_install_before_the_database_url_is_exported() -> None:
+    run = _step("migrate", "Apply database migrations")["run"]
+    assert run.index("uv sync --frozen") < run.index('DATABASE_URL="$(gcloud secrets')
+    assert run.index("(cd target && uv sync --frozen)") < run.index(
+        'DATABASE_URL="$(gcloud secrets'
+    )
 
 
 def test_job_order_build_approve_migrate_release() -> None:
@@ -160,9 +217,9 @@ def test_migration_uses_the_direct_endpoint_and_checks_head() -> None:
     assert "continue-on-error" not in migrate
     assert int(migrate["env"]["DB_CONNECT_TIMEOUT_SECONDS"]) >= 10
     # Forward releases upgrade and must then sit exactly at the code's head.
-    assert "state=$(uv run python -m src.db.migration_status --state)" in run
+    assert 'state=$(uv run python -m src.db.migration_status --ini "$ini" --state)' in run
     assert "behind|at-head)" in run
-    assert "revision=$(uv run python -m src.db.migration_status)" in run
+    assert 'revision=$(uv run python -m src.db.migration_status --ini "$ini")' in run
     assert migrate["id"] == "status"
 
 

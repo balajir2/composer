@@ -75,6 +75,10 @@ jobs:
       actions: read
     outputs:
       sha: ${{ steps.check.outputs.sha }}
+      # main's head when verified. Release config (deploy/cloudrun/*.toml) and
+      # tooling come from here, so a rollback to an older image never also
+      # rolls back pinned secret versions, CORS origins or the release logic.
+      config_sha: ${{ steps.check.outputs.config_sha }}
       deploy: ${{ steps.check.outputs.deploy }}
     steps:
       - name: Check out main
@@ -124,8 +128,9 @@ jobs:
             [ "$passed" -ge 1 ] || fail "no successful CI run for a push of $sha"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "config_sha=$head" >> "$GITHUB_OUTPUT"
           echo "deploy=true" >> "$GITHUB_OUTPUT"
-          echo "Releasing $sha" >> "$GITHUB_STEP_SUMMARY"
+          echo "Releasing image source \`$sha\` with release config from main \`$head\`" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build, attest and scan images
@@ -146,6 +151,10 @@ jobs:
           ref: ${{ needs.verify.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      # Runs repository code, so it runs before any Google credential exists.
+      - name: Record document dates
+        run: python3 scripts/record_doc_dates.py
 
       - name: Required repository variables
         env:
@@ -172,9 +181,6 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Record document dates
-        run: python3 scripts/record_doc_dates.py
 
       # Images are tagged with the commit only. No :latest, and the release
       # never deploys a tag: it deploys the digest this step returns.
@@ -252,6 +258,25 @@ jobs:
           done
           exit "$failed"
 
+      # Written here, before the approval gate, so the reviewer sees exactly
+      # which commit and digests they are approving.
+      - name: Summarise what is up for approval
+        env:
+          SHA: ${{ needs.verify.outputs.sha }}
+          CONFIG_SHA: ${{ needs.verify.outputs.config_sha }}
+          BACKEND: ${{ steps.refs.outputs.backend }}
+          FRONTEND: ${{ steps.refs.outputs.frontend }}
+        run: |
+          {
+            echo "### Up for approval"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image source commit | \`$SHA\` |"
+            echo "| Release config commit (main) | \`$CONFIG_SHA\` |"
+            echo "| Backend image (scanned) | \`$BACKEND\` |"
+            echo "| Frontend image (scanned) | \`$FRONTEND\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload scan reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -298,9 +323,29 @@ jobs:
       db_revision: ${{ steps.status.outputs.revision }}
       db_state: ${{ steps.status.outputs.state }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Re-running only this job would reuse an earlier run's approval and
+      # outputs. Every release, rollbacks included, is a new run through verify
+      # and approve: dispatch the workflow instead of re-running a job.
+      - name: Refuse re-runs
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::Re-runs are refused (attempt $GITHUB_RUN_ATTEMPT). Dispatch a new run with the commit SHA."
+            exit 1
+          fi
+
+      - name: Check out release config and tooling (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.config_sha }}
+          persist-credentials: false
+
+      # Migrations come from the commit being released: its Alembic scripts
+      # define the schema its code expects.
+      - name: Check out the released commit's migrations
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.verify.outputs.sha }}
+          path: target
           persist-credentials: false
 
       - name: Authenticate to Google Cloud (migrator)
@@ -341,6 +386,9 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          # Install before the database URL is in the environment.
+          uv sync --frozen
+          (cd target && uv sync --frozen)
           read -r secret version < <(python3 -m src.release.cloudrun migrator-secret deploy/cloudrun/backend.toml)
           DATABASE_URL="$(gcloud secrets versions access "$version" --secret="$secret" --project="$PROJECT_ID")"
           if [ -z "$DATABASE_URL" ]; then
@@ -352,21 +400,21 @@ jobs:
             *-pooler.*) echo "::error::$secret must be Neon's direct endpoint, not -pooler."; exit 1 ;;
           esac
           export DATABASE_URL
-          uv sync --frozen
-          state=$(uv run python -m src.db.migration_status --state)
+          ini=target/alembic.ini
+          state=$(uv run python -m src.db.migration_status --ini "$ini" --state)
           case "$state" in
             behind|at-head)
               # Alembic is the only migration tool. env.py holds an advisory lock and
               # sets lock_timeout/statement_timeout for the whole upgrade.
-              uv run alembic upgrade head
-              revision=$(uv run python -m src.db.migration_status)
+              (cd target && uv run alembic upgrade head)
+              revision=$(uv run python -m src.db.migration_status --ini "$ini")
               ;;
             newer)
               if [ "$EVENT" != "workflow_dispatch" ]; then
                 echo "::error::The database is at a revision this commit does not know; only a manual rollback may deploy onto it."
                 exit 1
               fi
-              revision=$(uv run python -m src.db.migration_status --allow-newer)
+              revision=$(uv run python -m src.db.migration_status --ini "$ini" --allow-newer)
               echo "::warning::Rollback onto a newer schema ($revision); migrations skipped, nothing downgraded."
               ;;
             *)
@@ -388,9 +436,21 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # Re-running only this job would reuse an earlier run's approval and
+      # outputs. Every release, rollbacks included, is a new run through verify
+      # and approve: dispatch the workflow instead of re-running a job.
+      - name: Refuse re-runs
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::Re-runs are refused (attempt $GITHUB_RUN_ATTEMPT). Dispatch a new run with the commit SHA."
+            exit 1
+          fi
+
+      # Config and tooling from main as verified; only the images come from
+      # the released commit (by digest).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.verify.outputs.sha }}
+          ref: ${{ needs.verify.outputs.config_sha }}
           persist-credentials: false
 
       - name: Set up Python

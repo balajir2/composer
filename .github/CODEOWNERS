@@ -7,6 +7,13 @@
 /deploy/                          @balajir2
 /src/release/                     @balajir2
 /scripts/gcp-*                    @balajir2
+# Runs inside the build job of the release workflow.
+/scripts/record_doc_dates.py      @balajir2
+# Dependency and tool pins; a change here reaches every image.
+/pyproject.toml                   @balajir2
+/uv.lock                          @balajir2
+/frontend/package.json            @balajir2
+/frontend/package-lock.json       @balajir2
 Dockerfile                        @balajir2
 /frontend/Dockerfile              @balajir2
 .dockerignore                     @balajir2
@@ -19,6 +26,15 @@ Dockerfile                        @balajir2
 
 # Database schema: expand/contract policy (tests/unit/test_migration_policy.py)
 /src/db/migrations/               @balajir2
+/src/db/migration_status.py       @balajir2
+/alembic.ini                      @balajir2
+
+# The tests that hold these gates; weakening one weakens the gate.
+/tests/unit/test_deploy_workflow.py   @balajir2
+/tests/unit/test_workflow_policy.py   @balajir2
+/tests/unit/test_migration_policy.py  @balajir2
+/tests/unit/test_secret_hygiene.py    @balajir2
+/tests/unit/release/                  @balajir2
 
 # Authentication, authorization, secrets and configuration
 /src/security/                    @balajir2

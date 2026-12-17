@@ -100,3 +100,10 @@ def test_invalid_timeout_override_is_refused() -> None:
     bad = _alembic("-x", "statement_timeout=0; DROP TABLE users", "upgrade", "head")
     assert bad.returncode != 0
     assert "is not a duration" in bad.stdout + bad.stderr
+
+
+def test_unknown_timeout_override_is_refused_not_ignored() -> None:
+    # A typo must not silently keep the default.
+    bad = _alembic("-x", "statement-timeout=30min", "upgrade", "head")
+    assert bad.returncode != 0
+    assert "unknown -x" in bad.stdout + bad.stderr

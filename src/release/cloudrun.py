@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,14 @@ DEFAULT_STEPS: tuple[int, ...] = (5, 25, 100)
 
 class ReleaseError(RuntimeError):
     """A release check failed; traffic has been (or is being) restored."""
+
+
+class ReleaseInterrupted(BaseException):
+    """The job was cancelled or timed out (SIGTERM); restore, then stop."""
+
+
+def _raise_on_sigterm(signum: int, _frame: object) -> None:
+    raise ReleaseInterrupted(f"signal {signum}")
 
 
 class Gcloud(Protocol):
@@ -160,10 +169,29 @@ class Releaser:
             raise ReleaseError(f"{cfg.name}: cannot resolve the serving revision name")
         return str(name)
 
+    def unmanaged_settings(self, cfg: ServiceConfig) -> list[str]:
+        """Env/secret names on the live service that the config would silently drop.
+
+        The release replaces every env var and secret. Anything set by hand
+        would vanish without the smoke checks noticing, so it must be added to
+        the config or listed under [retire] first.
+        """
+        spec = self._describe(cfg).get("spec", {}).get("template", {}).get("spec", {})
+        containers: list[dict[str, Any]] = spec.get("containers") or [{}]
+        env: list[dict[str, Any]] = containers[0].get("env", [])
+        live = {str(e["name"]) for e in env if e.get("name")}
+        return sorted(live - set(cfg.env) - set(cfg.secrets) - set(cfg.retire_env))
+
     def deploy_candidate(self, cfg: ServiceConfig, image: str, tag: str) -> tuple[str, str]:
         """Create a no-traffic revision; return (revision name, tag URL)."""
         if "@sha256:" not in image:
             raise ReleaseError(f"{cfg.name}: refusing to deploy {image!r}; deploy by digest only")
+        unmanaged = self.unmanaged_settings(cfg)
+        if unmanaged:
+            raise ReleaseError(
+                f"{cfg.name}: live settings {unmanaged} are not in the config; add them to "
+                "[env]/[secrets] or list them under [retire] env before releasing"
+            )
         with tempfile.TemporaryDirectory() as tmp:
             # gcloud reads --env-vars-file as YAML, of which JSON is a subset.
             env_file = Path(tmp) / "env.json"
@@ -187,6 +215,13 @@ class Releaser:
         url = next((t.get("url") for t in status.get("traffic", []) if t.get("tag") == tag), None)
         if not revision or not url:
             raise ReleaseError(f"{cfg.name}: candidate revision or tag URL missing after deploy")
+        if any(
+            t.get("revisionName") == revision and int(t.get("percent", 0) or 0) > 0
+            for t in status.get("traffic", [])
+        ):
+            raise ReleaseError(
+                f"{cfg.name}: {revision} is already serving; no new revision was made"
+            )
         self._check_candidate_image(cfg, str(revision), image)
         return str(revision), str(url)
 
@@ -404,9 +439,11 @@ class Releaser:
                     self.set_traffic(cfg, split)
                     self.observe(cfg, public, creds, tokens[cfg.name])
                     rec.traffic_steps_completed.append(pct)
-        except Exception as exc:
+        except BaseException as exc:
+            # BaseException too: a cancelled or timed-out job (SIGINT, or SIGTERM
+            # turned into ReleaseInterrupted) must not leave a candidate on 5%/25%.
             evidence.failure = f"{type(exc).__name__}: {exc}"
-            self._restore(records)
+            self._restore(records, tag)
             evidence.outcome = (
                 "rollback_failed" if any(r.restore_error for _, r in records) else "rolled_back"
             )
@@ -419,7 +456,7 @@ class Releaser:
         evidence.outcome = "promoted"
         return evidence
 
-    def _restore(self, records: Sequence[tuple[ServiceConfig, ServiceEvidence]]) -> None:
+    def _restore(self, records: Sequence[tuple[ServiceConfig, ServiceEvidence]], tag: str) -> None:
         for cfg, rec in records:
             if rec.candidate_revision:
                 rec.candidate_conditions = self.candidate_conditions(cfg, rec.candidate_revision)
@@ -430,6 +467,15 @@ class Releaser:
                 rec.restored = True
             except Exception as exc:
                 rec.restore_error = f"{type(exc).__name__}: {exc}"
+                continue
+            if rec.candidate_revision:
+                # A failed candidate must not stay reachable through its tag URL.
+                try:
+                    self.remove_tag(cfg, tag)
+                except Exception as exc:  # traffic is already restored
+                    print(
+                        f"::warning::{cfg.name}: could not remove tag {tag}: {exc}", file=sys.stderr
+                    )
 
 
 # ── CLI (used by deploy-gcp.yml) ───────────────────────────────────────
@@ -489,6 +535,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     backend = load(args.backend_config)
     frontend = load(args.frontend_config)
     releaser = Releaser(real_gcloud, real_http, observe_seconds=args.observe_seconds)
+    # The runner sends SIGINT then SIGTERM on cancel/timeout; both must unwind
+    # through release()'s restore instead of killing the process mid-shift.
+    signal.signal(signal.SIGTERM, _raise_on_sigterm)
     steps = [int(s) for s in str(args.steps).split(",")]
     try:
         evidence = releaser.release(
@@ -498,7 +547,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             steps=steps,
             schema_ahead=bool(args.schema_ahead),
         )
-    except ReleaseError as exc:
+    except (ReleaseError, ReleaseInterrupted, KeyboardInterrupt) as exc:
         failed = releaser.last_evidence or Evidence(commit_sha=args.commit, outcome="not_started")
         print(f"::error::release failed ({failed.outcome}): {exc}", file=sys.stderr)
         _write_evidence(args.evidence, failed)
