@@ -8,6 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Fixed — releases deploy and verify the image's runtime digest; failed candidates lose their tag (2026-12-18)
+
+- **Why:** the first keyless production release (run 50285930277) was refused by its own digest check and rolled back with no traffic moved. Buildx pushes an OCI image index (image plus SBOM/provenance attestations); Cloud Run ran the index's `linux/amd64` image and recorded that image's digest, which never equals the index digest the release deployed by. The rollback also left the candidate's `c-<sha12>` tag URL behind, because the candidate was registered for cleanup only after that check.
+- **What:** the `build` job resolves each pushed index with `src/release/digest.py` (index bytes must hash to the built digest; exactly one `linux/amd64` image; attestations ignored; anything else fails closed), then scans, deploys and verifies that runtime digest by exact equality, and records the index digest beside it everywhere. The release registers the candidate tag before deploying, removes it from the live service on any failure, restores only services whose traffic moved and re-reads them, and reports `traffic_restored` and `cleanup_complete` separately (new outcomes `rolled_back_cleanup_incomplete`, `rollback_interrupted`, and `not_started` for a refusal before anything deployed). Cloud Run's `status.imageDigest` must be present and equal; cancel signals are ignored once a rollback starts.
+
 ### Security — keyless, approved, canary production releases (2026-12-17)
 
 - **Why:** the deploy path held the same kind of risk as the stolen key. A long-lived JSON key (`GCP_SA_KEY`) with project-wide run and secret roles, both services running as the Editor-level default account, deploys racing CI on every push, a second image build, `latest` tags, an all-at-once traffic move, and no rollback if the smoke test failed. See ADR-0045.

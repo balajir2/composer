@@ -79,7 +79,12 @@ class FakeGcloud:
         self.traffic_calls: list[tuple[str, dict[str, int]]] = []
         self.remove_tag_calls: list[tuple[str, str]] = []
         self.digest_mismatch: set[str] = set()
+        # Image indexes in the fake registry: index digest -> linux/amd64 child.
+        # Real Cloud Run resolves an index reference to that child and records
+        # the child's digest on the revision; it never echoes the index back.
+        self.indexes: dict[str, str] = {}
         self.fail_if: Callable[[list[str]], bool] | None = None
+        self.fail_deploy_after_tagging: set[str] = set()
 
     def __call__(self, args: Sequence[str]) -> str:
         argv = list(args)
@@ -140,18 +145,24 @@ class FakeGcloud:
         if not state.noop_deploy:
             state.latest = _cand(name)
         state.tags[tag] = state.latest
+        if name in self.fail_deploy_after_tagging:
+            # Cloud Run applied the tag, then the revision failed to become ready.
+            raise ReleaseError("gcloud run deploy failed: revision not ready")
 
     def _revision(self, revision: str) -> dict[str, object]:
         name = next(n for n in self.states if revision.startswith(n))
-        digest = "sha256:" + "b" * 64
-        if name not in self.digest_mismatch:
-            digest = self.states[name].image.split("@", 1)[1]
+        repository, digest = self.states[name].image.split("@", 1)
+        digest = self.indexes.get(digest, digest)  # index -> its linux/amd64 image
+        if name in self.digest_mismatch:
+            digest = "sha256:" + "b" * 64
+        recorded = f"{repository}@{digest}"
         return {
-            "spec": {"containers": [{"image": "us-docker.pkg.dev/p/r/resolved@" + digest}]},
+            "spec": {"containers": [{"image": recorded}]},
             "status": {
+                "imageDigest": recorded,
                 "conditions": [
                     {"type": "Ready", "status": "True", "reason": "ok", "message": "m", "x": 1}
-                ]
+                ],
             },
         }
 
@@ -239,12 +250,12 @@ class Rig:
     def assert_failed_candidates_untagged(self) -> None:
         """After a rollback, no failed candidate stays reachable through its tag URL."""
         evidence = self.evidence()
-        expected = [
-            (s.service, TAG) for s in evidence.services if s.candidate_revision and s.restored
-        ]
+        expected = [(s.service, TAG) for s in evidence.services if s.candidate_tag]
         assert self.gcloud.remove_tag_calls == expected
         for name, _ in expected:
             assert self.gcloud.states[name].tags == {}
+        assert all(s.tag_removed is True for s in evidence.services if s.candidate_tag)
+        assert evidence.cleanup_complete is True
 
     def assert_restored(self) -> None:
         for cfg in (self.backend, self.frontend):
@@ -405,9 +416,8 @@ def test_a_candidate_failing_its_smoke_test_never_receives_traffic(
         rig.release()
 
     assert rig.candidate_traffic() == []
-    # The only traffic calls are the restore to the recorded revision at 100%.
-    assert {n for n, _ in rig.gcloud.traffic_calls} == {rig.backend.name, rig.frontend.name}
-    assert all(s == {_prev(n): 100} for n, s in rig.gcloud.traffic_calls)
+    # Traffic never moved, so restoring needs no traffic call at all.
+    assert rig.gcloud.traffic_calls == []
     rig.assert_failed_candidates_untagged()
     rig.assert_restored()
     evidence = rig.evidence()
@@ -459,10 +469,9 @@ def test_failure_during_observation_after_a_partial_shift_restores_both_services
     assert all(s.restored for s in evidence.services)
     # The frontend never got traffic.
     assert not [n for n, _ in rig.candidate_traffic() if n == rig.frontend.name]
-    assert rig.gcloud.traffic_calls[-2:] == [
-        (backend, {_prev(backend): 100}),
-        (rig.frontend.name, {_prev(rig.frontend.name): 100}),
-    ]
+    # Only the backend's traffic had moved, so only it is restored.
+    assert rig.gcloud.traffic_calls[-1] == (backend, {_prev(backend): 100})
+    assert not [n for n, _ in rig.gcloud.traffic_calls if n == rig.frontend.name]
 
 
 def test_frontend_failure_after_the_backend_was_promoted_restores_the_backend(
@@ -507,7 +516,7 @@ def test_split_traffic_at_start_refuses_to_release_without_deploying() -> None:
 
     assert not [a for a in rig.gcloud.calls if a[:2] == ["run", "deploy"]]
     assert rig.gcloud.traffic_calls == []
-    assert rig.evidence().outcome == "rolled_back"
+    assert rig.evidence().outcome == "not_started"
     assert rig.gcloud.states[backend].split == {
         _prev(backend): 60,
         "composer-backend-00000-old": 40,
@@ -526,16 +535,20 @@ def test_image_without_a_digest_is_refused_before_any_deploy(rig: Rig) -> None:
     assert not [a for a in rig.gcloud.calls if a[:2] == ["run", "deploy"]]
     assert rig.candidate_traffic() == []
     rig.assert_restored()
+    # The tag was registered, so nothing deployed still counts as "attempted".
+    assert rig.evidence().outcome == "rolled_back"
 
 
 def test_a_revision_running_a_different_digest_is_rejected_and_rolled_back(rig: Rig) -> None:
     rig.gcloud.digest_mismatch.add(rig.backend.name)
 
-    with pytest.raises(ReleaseError, match="not the scanned digest"):
+    with pytest.raises(ReleaseError, match="not the scanned runtime image"):
         rig.release()
 
     assert rig.candidate_traffic() == []
+    assert rig.gcloud.traffic_calls == []
     rig.assert_restored()
+    rig.assert_failed_candidates_untagged()
     evidence = rig.evidence()
     assert evidence.outcome == "rolled_back"
     # The frontend was never deployed, since the backend failed first.
@@ -545,9 +558,23 @@ def test_a_revision_running_a_different_digest_is_rejected_and_rolled_back(rig: 
 # ── 8. restore failure ─────────────────────────────────────────────────
 
 
+def _fail_backend_observation_at_25(rig: Rig) -> None:
+    backend = rig.backend.name
+
+    def override(method: str, url: str) -> Response | None:
+        public_workflows = ("GET", _public(backend) + "/workflows")
+        if (method, url) == public_workflows and rig.gcloud.states[backend].split.get(
+            _cand(backend), 0
+        ) >= 25:
+            return 500, {}, b""
+        return None
+
+    rig.http.override = override
+
+
 def test_a_failing_restore_is_reported_as_rollback_failed(rig: Rig) -> None:
     backend = rig.backend.name
-    rig.http.override = _ready_503
+    _fail_backend_observation_at_25(rig)  # the backend's traffic really moved
 
     def fail_backend_restore(argv: list[str]) -> bool:
         return argv[:3] == ["run", "services", "update-traffic"] and (
@@ -692,6 +719,10 @@ def test_cli_release_without_smoke_credentials_fails_before_touching_gcloud(
             str(FRONTEND_TOML),
             "--frontend-image",
             FRONTEND_IMAGE,
+            "--backend-index-digest",
+            "sha256:" + "d" * 64,
+            "--frontend-index-digest",
+            "sha256:" + "e" * 64,
         ]
     )
 
@@ -814,3 +845,453 @@ def test_a_deploy_that_made_no_new_revision_is_refused(rig: Rig) -> None:
     with pytest.raises(ReleaseError, match="no new revision"):
         rig.release()
     assert rig.candidate_traffic() == []
+
+
+# ── runtime digest from an OCI index, and candidate cleanup (2026-12-18) ──
+#
+# The first keyless canary deployed an index digest; Cloud Run ran (and
+# recorded) the index's linux/amd64 image, the strict check refused it, and
+# the rollback left the candidate's tag behind because the candidate was not
+# registered for cleanup until after that check. The fake above resolves an
+# index the way Cloud Run does, instead of echoing the input digest.
+
+BACKEND_INDEX = "sha256:" + "d" * 64
+FRONTEND_INDEX = "sha256:" + "e" * 64
+REPO = "us-docker.pkg.dev/p/r/"
+
+
+def _with_indexes(rig: Rig) -> dict[str, str]:
+    """Register both images as children of built indexes; return name -> index."""
+    rig.gcloud.indexes = {
+        BACKEND_INDEX: BACKEND_DIGEST,
+        FRONTEND_INDEX: FRONTEND_DIGEST,
+    }
+    return {rig.backend.name: BACKEND_INDEX, rig.frontend.name: FRONTEND_INDEX}
+
+
+def test_deploying_the_index_digest_is_refused_because_cloud_run_runs_its_child(
+    rig: Rig,
+) -> None:
+    """The exact 2026-12-18 failure, reproduced: Cloud Run records the child digest."""
+    _with_indexes(rig)
+    targets = [(rig.backend, REPO + "backend@" + BACKEND_INDEX), (rig.frontend, FRONTEND_IMAGE)]
+
+    with pytest.raises(ReleaseError, match="not the scanned runtime image"):
+        rig.release(targets=targets)
+
+    recorded = rig.gcloud._revision(_cand(rig.backend.name))  # pyright: ignore[reportPrivateUsage]
+    assert recorded["spec"] == {"containers": [{"image": BACKEND_IMAGE}]}
+    assert rig.gcloud.traffic_calls == []
+    rig.assert_restored()
+    rig.assert_failed_candidates_untagged()  # the 2026-12-18 leftover tag cannot recur
+    assert rig.frontend.name not in rig.gcloud.deploy_args
+
+
+def test_the_runtime_digest_is_deployed_verified_and_recorded_with_its_index(rig: Rig) -> None:
+    indexes = _with_indexes(rig)
+
+    evidence = rig.releaser.release(
+        rig.targets, commit_sha=COMMIT, creds=CREDS, index_digests=indexes
+    )
+
+    assert evidence.outcome == "promoted"
+    assert evidence.cleanup_complete is True
+    for cfg, runtime, index_digest in (
+        (rig.backend, BACKEND_IMAGE, BACKEND_INDEX),
+        (rig.frontend, FRONTEND_IMAGE, FRONTEND_INDEX),
+    ):
+        # Deploy input == the scanned runtime image == what Cloud Run records.
+        assert _flag(rig.gcloud.deploy_args[cfg.name], "--image=") == runtime
+        recorded = rig.gcloud._revision(_cand(cfg.name))  # pyright: ignore[reportPrivateUsage]
+        assert recorded["status"]["imageDigest"] == runtime  # type: ignore[index]
+        rec = next(s for s in evidence.services if s.service == cfg.name)
+        assert rec.image == runtime
+        assert rec.index_digest == index_digest
+        assert rec.tag_removed is True
+    dumped = json.dumps(dataclasses.asdict(evidence))
+    assert BACKEND_INDEX in dumped and FRONTEND_INDEX in dumped
+
+
+def test_passing_the_index_itself_as_the_image_is_refused_before_any_change(rig: Rig) -> None:
+    indexes = _with_indexes(rig)
+    targets = [(rig.backend, REPO + "backend@" + BACKEND_INDEX), (rig.frontend, FRONTEND_IMAGE)]
+
+    with pytest.raises(ReleaseError, match="is the image index, not its runtime image"):
+        rig.releaser.release(targets, commit_sha=COMMIT, creds=CREDS, index_digests=indexes)
+
+    assert rig.gcloud.calls == []
+
+
+def test_a_revision_recording_an_unrelated_digest_is_refused(rig: Rig) -> None:
+    # Same repository, different digest: never accepted by repository or tag.
+    rig.gcloud.digest_mismatch.add(rig.backend.name)
+
+    with pytest.raises(ReleaseError, match="not the scanned runtime image"):
+        rig.release()
+    assert rig.candidate_traffic() == []
+
+
+def test_a_mismatched_recorded_image_digest_is_refused_even_if_spec_matches(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = rig.gcloud._revision  # pyright: ignore[reportPrivateUsage]
+
+    def status_disagrees(revision: str) -> dict[str, object]:
+        rev = real(revision)
+        rev["status"] = {"imageDigest": REPO + "backend@sha256:" + "f" * 64}
+        return rev
+
+    monkeypatch.setattr(rig.gcloud, "_revision", status_disagrees)
+
+    with pytest.raises(ReleaseError, match="not the scanned runtime image"):
+        rig.release()
+    assert rig.candidate_traffic() == []
+
+
+def test_a_digest_mismatch_before_smoke_leaves_every_production_split_untouched(
+    rig: Rig,
+) -> None:
+    before = {n: dict(s.split) for n, s in rig.gcloud.states.items()}
+    rig.gcloud.digest_mismatch.add(rig.backend.name)
+
+    with pytest.raises(ReleaseError):
+        rig.release()
+
+    evidence = rig.evidence()
+    assert rig.gcloud.traffic_calls == []  # no update-traffic --to-revisions at all
+    assert {n: s.split for n, s in rig.gcloud.states.items()} == before
+    assert not [r for r in rig.http.requests if "---" in r[1]]  # never smoke-tested
+    assert evidence.traffic_restored is True
+    backend = next(s for s in evidence.services if s.service == rig.backend.name)
+    frontend = next(s for s in evidence.services if s.service == rig.frontend.name)
+    assert backend.candidate_revision == _cand(rig.backend.name)
+    assert backend.candidate_conditions  # diagnostics preserved for the failed candidate
+    assert frontend.candidate_tag is None and frontend.tag_removed is None
+    assert rig.frontend.name not in rig.gcloud.deploy_args
+
+
+def test_a_digest_mismatch_removes_the_candidate_tag(rig: Rig) -> None:
+    rig.gcloud.digest_mismatch.add(rig.backend.name)
+
+    with pytest.raises(ReleaseError):
+        rig.release()
+
+    assert rig.gcloud.remove_tag_calls == [(rig.backend.name, TAG)]
+    assert rig.gcloud.states[rig.backend.name].tags == {}
+    evidence = rig.evidence()
+    assert evidence.outcome == "rolled_back"
+    assert evidence.cleanup_complete is True
+
+
+def test_a_failed_tag_removal_is_reported_and_not_called_a_complete_rollback(rig: Rig) -> None:
+    backend = rig.backend.name
+    rig.gcloud.digest_mismatch.add(backend)
+    rig.gcloud.fail_if = lambda argv: (
+        argv[:3] == ["run", "services", "update-traffic"]
+        and _flag(argv, "--remove-tags=") is not None
+    )
+
+    with pytest.raises(ReleaseError):
+        rig.release()
+
+    evidence = rig.evidence()
+    assert evidence.outcome == "rolled_back_cleanup_incomplete"
+    # Production traffic and cleanup are reported separately.
+    assert evidence.traffic_restored is True
+    assert evidence.cleanup_complete is False
+    rec = next(s for s in evidence.services if s.service == backend)
+    assert rec.restored is True
+    assert rec.tag_removed is False
+    assert f"could not remove tag {TAG}" in (rec.cleanup_error or "")
+    rig.assert_restored()
+    assert rig.gcloud.states[backend].tags == {TAG: _cand(backend)}  # honestly still there
+
+
+def test_a_tag_that_survives_removal_is_reported(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.gcloud.digest_mismatch.add(rig.backend.name)
+
+    def remove_nothing(cfg: ServiceConfig, tag: str) -> None:
+        return None  # gcloud "succeeds" but the tag stays
+
+    monkeypatch.setattr(rig.releaser, "remove_tag", remove_nothing)
+
+    with pytest.raises(ReleaseError):
+        rig.release()
+
+    rec = next(s for s in rig.evidence().services if s.service == rig.backend.name)
+    assert rec.tag_removed is False
+    assert "still present after removal" in (rec.cleanup_error or "")
+    assert rig.evidence().outcome == "rolled_back_cleanup_incomplete"
+
+
+def test_a_deploy_that_fails_after_tagging_still_has_its_tag_removed(rig: Rig) -> None:
+    backend = rig.backend.name
+    rig.gcloud.fail_deploy_after_tagging.add(backend)
+
+    with pytest.raises(ReleaseError, match="revision not ready"):
+        rig.release()
+
+    assert rig.gcloud.states[backend].tags == {}
+    assert rig.gcloud.remove_tag_calls == [(backend, TAG)]
+    assert rig.gcloud.traffic_calls == []
+    assert rig.evidence().outcome == "rolled_back"
+    assert rig.frontend.name not in rig.gcloud.deploy_args
+
+
+def test_a_failed_tag_removal_after_promotion_is_reported_but_stays_promoted(rig: Rig) -> None:
+    rig.gcloud.fail_if = lambda argv: _flag(argv, "--remove-tags=") is not None
+
+    evidence = rig.release()
+
+    assert evidence.outcome == "promoted"
+    assert evidence.cleanup_complete is False
+    assert all(s.tag_removed is False and s.cleanup_error for s in evidence.services)
+
+
+def test_a_restore_is_verified_by_re_reading_traffic(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fail_backend_observation_at_25(rig)
+    backend = rig.backend.name
+    real_set = rig.releaser.set_traffic
+
+    def restore_silently_ignored(cfg: ServiceConfig, split: dict[str, int]) -> None:
+        if split == {_prev(cfg.name): 100}:
+            return  # Cloud Run "accepted" it but nothing changed
+        real_set(cfg, split)
+
+    monkeypatch.setattr(rig.releaser, "set_traffic", restore_silently_ignored)
+
+    with pytest.raises(ReleaseError):
+        rig.release()
+
+    evidence = rig.evidence()
+    assert evidence.outcome == "rollback_failed"
+    assert evidence.traffic_restored is False
+    rec = next(s for s in evidence.services if s.service == backend)
+    assert rec.restored is False
+    assert "after restoring" in (rec.restore_error or "")
+
+
+def test_cli_release_records_both_digests_in_the_evidence_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    backend, frontend = load(BACKEND_TOML), load(FRONTEND_TOML)
+    gcloud = FakeGcloud([backend, frontend])
+    gcloud.indexes = {BACKEND_INDEX: BACKEND_DIGEST, FRONTEND_INDEX: FRONTEND_DIGEST}
+    monkeypatch.setattr(cloudrun, "real_gcloud", gcloud)
+    monkeypatch.setattr(cloudrun, "real_http", FakeHttp())
+    monkeypatch.setenv("SMOKE_EMAIL", EMAIL)
+    monkeypatch.setenv("SMOKE_PASSWORD", PASSWORD)
+
+    def no_signal_handler(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr(cloudrun.signal, "signal", no_signal_handler)
+    out = tmp_path / "release-evidence.json"
+
+    code = cloudrun.main(
+        [
+            "release",
+            "--commit",
+            COMMIT,
+            "--backend-config",
+            str(BACKEND_TOML),
+            "--backend-image",
+            BACKEND_IMAGE,
+            "--backend-index-digest",
+            BACKEND_INDEX,
+            "--frontend-config",
+            str(FRONTEND_TOML),
+            "--frontend-image",
+            FRONTEND_IMAGE,
+            "--frontend-index-digest",
+            FRONTEND_INDEX,
+            "--evidence",
+            str(out),
+            "--observe-seconds",
+            "0",
+        ]
+    )
+
+    assert code == 0
+    written = json.loads(out.read_text(encoding="utf-8"))
+    assert written["outcome"] == "promoted"
+    by_name = {s["service"]: s for s in written["services"]}
+    assert by_name[backend.name]["image"] == BACKEND_IMAGE
+    assert by_name[backend.name]["index_digest"] == BACKEND_INDEX
+    assert by_name[frontend.name]["image"] == FRONTEND_IMAGE
+    assert by_name[frontend.name]["index_digest"] == FRONTEND_INDEX
+    assert PASSWORD not in out.read_text(encoding="utf-8")
+
+
+# ── independent review follow-ups (2026-12-18) ─────────────────────────
+
+
+def test_a_revision_without_a_recorded_image_digest_fails_closed(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # spec only echoes --image; status.imageDigest is what Cloud Run resolved.
+    real = rig.gcloud._revision  # pyright: ignore[reportPrivateUsage]
+
+    def no_status_digest(revision: str) -> dict[str, object]:
+        rev = real(revision)
+        rev["status"] = {"conditions": []}
+        return rev
+
+    monkeypatch.setattr(rig.gcloud, "_revision", no_status_digest)
+
+    with pytest.raises(ReleaseError, match="not the scanned runtime image"):
+        rig.release()
+    assert rig.candidate_traffic() == []
+    rig.assert_failed_candidates_untagged()
+
+
+def test_the_same_digest_under_another_repository_is_refused(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Strict full-reference equality, not an "ends with @digest" match.
+    real = rig.gcloud._revision  # pyright: ignore[reportPrivateUsage]
+
+    def other_repository(revision: str) -> dict[str, object]:
+        rev = real(revision)
+        moved = "us-docker.pkg.dev/other/r/backend@" + BACKEND_DIGEST
+        rev["spec"] = {"containers": [{"image": moved}]}
+        rev["status"] = {"imageDigest": moved}
+        return rev
+
+    monkeypatch.setattr(rig.gcloud, "_revision", other_repository)
+
+    with pytest.raises(ReleaseError, match="not the scanned runtime image"):
+        rig.release()
+
+
+def test_unreadable_diagnostics_never_stop_the_restore_or_tag_cleanup(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fail_backend_observation_at_25(rig)
+    real = rig.gcloud._revision  # pyright: ignore[reportPrivateUsage]
+    calls = 0
+
+    def garbled_after_verification(revision: str) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        if calls > 1:  # the first read is the image check; later ones are diagnostics
+            raise json.JSONDecodeError("garbled gcloud output", "", 0)
+        return real(revision)
+
+    monkeypatch.setattr(rig.gcloud, "_revision", garbled_after_verification)
+
+    with pytest.raises(ReleaseError):
+        rig.release()
+
+    evidence = rig.evidence()
+    assert evidence.outcome == "rolled_back"
+    rig.assert_restored()
+    assert rig.gcloud.states[rig.backend.name].tags == {}
+
+
+def test_the_rollback_hook_runs_before_any_restore(rig: Rig) -> None:
+    order: list[str] = []
+    rig.http.override = _ready_503
+    real_set = rig.gcloud.__call__
+
+    def hook() -> None:
+        order.append("hook")
+
+    def recording(args: Sequence[str]) -> str:
+        if list(args[:3]) == ["run", "services", "update-traffic"]:
+            order.append("update-traffic")
+        return real_set(args)
+
+    releaser = Releaser(
+        recording,
+        rig.http,
+        sleep=_no_sleep,
+        observe_seconds=30,
+        probe_interval=10,
+        ready_attempts=2,
+        on_rollback=hook,
+    )
+    with pytest.raises(ReleaseError):
+        releaser.release(rig.targets, commit_sha=COMMIT, creds=CREDS)
+
+    assert order[0] == "hook"
+    assert order.count("hook") == 1
+    assert "update-traffic" in order  # the tag removal ran after the hook
+
+
+def test_a_second_interruption_during_rollback_is_reported_not_left_pending(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.gcloud.digest_mismatch.add(rig.backend.name)
+
+    def interrupted(records: object) -> None:
+        raise cloudrun.ReleaseInterrupted("signal 15")
+
+    monkeypatch.setattr(rig.releaser, "_cleanup_tags", interrupted)
+
+    with pytest.raises(ReleaseError, match="rollback interrupted"):
+        rig.release()
+
+    evidence = rig.evidence()
+    assert evidence.outcome == "rollback_interrupted"
+    assert evidence.traffic_restored is False
+    assert evidence.cleanup_complete is False
+
+
+def test_cli_ignores_cancel_signals_once_a_rollback_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[int, object] = {}
+
+    def record(signum: int, handler: object) -> None:
+        seen[signum] = handler
+
+    monkeypatch.setattr(cloudrun.signal, "signal", record)
+    cloudrun._ignore_cancel_signals()  # pyright: ignore[reportPrivateUsage]
+
+    assert seen == {
+        cloudrun.signal.SIGINT: cloudrun.signal.SIG_IGN,
+        cloudrun.signal.SIGTERM: cloudrun.signal.SIG_IGN,
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["", "sha256:short", "sha256:" + "A" * 64, "latest"],
+    ids=["empty", "short", "upper", "tag"],
+)
+def test_cli_release_refuses_a_missing_or_malformed_index_digest(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    monkeypatch.setenv("SMOKE_EMAIL", EMAIL)
+    monkeypatch.setenv("SMOKE_PASSWORD", PASSWORD)
+
+    def forbidden(args: Sequence[str]) -> str:
+        raise AssertionError(f"gcloud must not run: {list(args)}")
+
+    monkeypatch.setattr(cloudrun, "real_gcloud", forbidden)
+
+    code = cloudrun.main(
+        [
+            "release",
+            "--commit",
+            COMMIT,
+            "--backend-config",
+            str(BACKEND_TOML),
+            "--backend-image",
+            BACKEND_IMAGE,
+            "--backend-index-digest",
+            bad,
+            "--frontend-config",
+            str(FRONTEND_TOML),
+            "--frontend-image",
+            FRONTEND_IMAGE,
+            "--frontend-index-digest",
+            "sha256:" + "e" * 64,
+        ]
+    )
+
+    assert code == 1
+    assert "--backend-index-digest must be sha256" in capsys.readouterr().err
