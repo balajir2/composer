@@ -5,7 +5,7 @@ responses raise HttpNodeError; that bubbles up through LangGraphExecutor
 as a failed execution.
 
 See Phase 4a spec §6. SSRF policy + response-size cap + URL redaction:
-see P0-6 in docs/claude-improvement-backlog.md.
+see P0-6 in docs/archive/audit-history/claude-improvement-backlog.md.
 """
 
 import logging

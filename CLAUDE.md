@@ -65,9 +65,9 @@ Supporting docs in `docs/design/` provide historical context and product/strateg
 
 ---
 
-## Current phase status (as of 2026-11-28)
+## Current phase status (as of 2026-12-18)
 
-All ten phases of the original plan are done and Composer is live in production (backend and frontend on GCP Cloud Run, Neon Postgres), deployed continuously from `main` by `deploy-gcp.yml`. The Notes column records what each phase delivered *at the time*; where the platform has since changed (Prisma → SQLAlchemy, in-memory → Postgres rate limits), the later work is listed in the second table.
+All ten phases of the original plan are done and Composer is live in production (backend and frontend on GCP Cloud Run, Neon Postgres), released from `main` by `deploy-gcp.yml`: keyless (Workload Identity Federation, no stored Google key), approved by the operator, then a canary with automatic rollback (ADR-0045). The Notes column records what each phase delivered *at the time*; where the platform has since changed (Prisma → SQLAlchemy, in-memory → Postgres rate limits), the later work is listed in the second table.
 
 | Phase | Status | Notes |
 |---|---|---|
@@ -106,7 +106,10 @@ Backend phases 0–9 ≈ 10 weeks. UI phase 10 ≈ 3 weeks. Total ≈ 13 weeks.
 | Every step reached by parallel paths waits for all of them (ADR-0040) | ✅ Live (PR #68, 2026-12-02) | A step (End included) fed by parallel paths waits for every path and runs once; a path that may not arrive is a save warning (`join_lane_escapes`); loop repeats warn (`loop_repeats`) |
 | In-app Documents (ADR-0041) | ✅ Live (PR #68, 2026-12-02) | `/docs` for every signed-in user, backend `/documents` routes; content is `docs/` chosen by `docs/manifest.json` (adding a page also needs a `.dockerignore` re-include); generated step reference and per-workflow pages |
 | Platform upgrades (ADR-0042) | ✅ Live (PR #70, 2026-12-02) | Anthropic SDK 2.x (`langchain-anthropic` 1.7, API 2026-10-21): no `temperature`/`top_p`/`top_k` to Claude, native structured output on Claude 5.x, guardrails no-verdict fails the step; frontend on Node 24, Next.js 16 (`proxy.ts`), Tailwind 4 (light-only until ADR-0043) |
-| Task-named navigation, pinned shell, account menu, merged admin pages and dark theme (ADR-0043) | 🔨 In PR #72 | Frontend only: one sidebar (Workflows, Run, History, Insights, Documents, Admin) with remembered tuck-ins and icon rail; `/admin/models` and `/admin/tools` tabs with old URLs redirecting; `next-themes` Light/Dark/System per browser, contrast-tested palettes, print stays light |
+| Task-named navigation, pinned shell, account menu, merged admin pages and dark theme (ADR-0043) | ✅ Live (PR #72) | Frontend only: one sidebar (Workflows, Run, History, Insights, Documents, Admin) with remembered tuck-ins and icon rail; `/admin/models` and `/admin/tools` tabs with old URLs redirecting; `next-themes` Light/Dark/System per browser, contrast-tested palettes, print stays light |
+| Key-theft hardening (ADR-0044) | ✅ Live (PRs #76, #78, 2026-12-18) | Pre-commit and CI gitleaks; pull-request CI never receives provider keys; GCP billing hard cap; secrets runbook (`docs/operations/secrets.md`) |
+| Keyless, approved, canary releases (ADR-0045) | ✅ Live (PRs #80, #82, 2026-12-18) | GitHub OIDC + WIF, per-job identities, dedicated runtime service accounts, pinned secret versions, image digests (the runtime image, not the index), expand-only migrations with a contract-step rollback guard (`docs/operations/production-deployment.md`) |
+| Dependency security and PyJWT (PRs #81, #83, 2026-12-18) | ✅ Live | Full-tree npm audit gate with fail-closed reports and expiring, owned exceptions (policy in `docs/operations/threat-model.md`); python-jose replaced by PyJWT; startup refuses a bad `JWT_ALGORITHM`, a short `JWT_SECRET` or a set `IEP_JWKS_URL`; legacy Azure SSO removed |
 | Workflow validation: required branches + Join barrier | ✅ Live (PR #57) | Warn on save, refuse (422) on run / publish / promote / invoke / resume; a Join fed by parallel paths waits for all of them and runs once |
 
 Open follow-ups live in [`docs/deferred-backlog.md`](docs/deferred-backlog.md).
@@ -125,11 +128,11 @@ Open follow-ups live in [`docs/deferred-backlog.md`](docs/deferred-backlog.md).
 | Orchestration | LangGraph Python + LangChain |
 | LLM providers | `langchain-anthropic`, `langchain-openai`, `langchain-google-genai`, `langchain-groq` |
 | Validation | Pydantic v2 |
-| Auth | JWT (HS256) |
-| Real-time | SSE (Phase 5) → WebSocket (Phase 9) |
+| Auth | JWT via PyJWT (HS256; `JWT_ALGORITHM` limited to HS256/HS384/HS512) |
+| Real-time | WebSocket (replaced SSE in Phase 9, DES-007) |
 | Encryption | `cryptography` (AES-256-GCM) |
 | Safe expressions | `simpleeval` (NEVER `eval()`) |
-| Code sandbox | `e2b_code_interpreter` |
+| Code sandbox | `e2b_code_interpreter` (declared; no step uses it yet: `transform` and `data-transform` use `simpleeval`) |
 | Package manager | **uv** |
 | Lint + format | **ruff** |
 | Type check | **pyright strict mode** |

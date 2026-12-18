@@ -12,7 +12,7 @@
 
 **Tech Stack:** FastAPI, OpenTelemetry Python SDK and contrib instrumentation, OTLP, OpenTelemetry Collector, Google Cloud Monitoring/Trace/Logging, LangSmith, PostgreSQL, SQLAlchemy 2 and Alembic after the active migration lands, Next.js/React Query for the operational UI.
 
-**Spec:** [`docs/claude-system-audit-fix-list-2026-11-17.md`](../../claude-system-audit-fix-list-2026-11-17.md), Part B items B-4/B-5/B-6/B-9 and “Cross-cutting design requirements for telemetry, recovery and audit.” Current-state baseline: [`docs/operations/observability.md`](../../operations/observability.md).
+**Spec:** [`docs/archive/audit-history/claude-system-audit-fix-list-2026-11-17.md`](../../archive/audit-history/claude-system-audit-fix-list-2026-11-17.md), Part B items B-4/B-5/B-6/B-9 and “Cross-cutting design requirements for telemetry, recovery and audit.” Current-state baseline: [`docs/operations/observability.md`](../../operations/observability.md).
 
 ## Global Constraints
 

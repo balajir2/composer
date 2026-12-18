@@ -1,6 +1,6 @@
 # Deferred backlog — items requiring a design decision
 
-Source: `docs/claude-improvement-backlog.md` (Codex-authored audit, 2026-07-11). During the P0/P1
+Source: `docs/archive/audit-history/claude-improvement-backlog.md` (Codex-authored audit, 2026-07-11). During the P0/P1
 remediation pass (2026-07-12), every item below was evaluated and deliberately **not**
 implemented — each needs a product or architecture decision only the user can make, rather than
 a decision an agent should make silently while burning through a punch list. This doc exists so
@@ -46,7 +46,7 @@ it?) — orthogonal to closing the disclosure gap, which didn't need it.
 3. Whether P2-2 (reusable connection management) actually requires this, or whether "encrypted
    inline, redacted on read" is sufficient indefinitely for a single-owner-per-credential model.
 
-**Full spec:** `docs/claude-improvement-backlog.md` §P0-5 (requirements + acceptance criteria).
+**Full spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P0-5 (requirements + acceptance criteria).
 
 ---
 
@@ -73,7 +73,7 @@ Task 15's integration testing caught and the fast-follow items logged along the 
 
 **Later changes:** the claim now locks with `FOR NO KEY UPDATE SKIP LOCKED` (commit `4381dce`, merged in PR #57), so a losing resume's foreign-key check cannot block the winner's claim; bounded attempts and the `execution_attempts` table followed in ADR-0034. The persistence layer is now SQLAlchemy + Alembic (ADR-0035), not Prisma.
 
-**Full spec:** `docs/claude-improvement-backlog.md` §P1-2.
+**Full spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P1-2.
 
 ---
 
@@ -94,7 +94,7 @@ Cloud Run's multiple instances.
 
 **Implemented via:** same plan and commit range as P1-2 above (Tasks 3-8 cover this half).
 
-**Full spec:** `docs/claude-improvement-backlog.md` §P1-4.
+**Full spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P1-4.
 
 ---
 
@@ -121,7 +121,7 @@ produces misleading control-flow behavior — worse than not having the feature.
    the history list (the audit's own acceptance criterion), and does it count toward execution
    quotas/rate limits?
 
-**Full spec:** `docs/claude-improvement-backlog.md` §P2-1.
+**Full spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P2-1.
 
 ---
 
@@ -145,7 +145,7 @@ something to manage.
    require an explicit "apply to workflows" step per the audit's "show dependent workflows before
    rotation" requirement?
 
-**Full spec:** `docs/claude-improvement-backlog.md` §P2-2.
+**Full spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P2-2.
 
 ---
 
@@ -171,7 +171,7 @@ concurrent work settles.
    `workflow.py` become `workflow_models.py` + `workflow_validation.py`, or a `workflow/`
    package?) need a concrete plan before the first PR.
 
-**Full spec:** `docs/claude-improvement-backlog.md` §P2-3.
+**Full spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P2-3.
 
 ---
 
@@ -190,7 +190,7 @@ which are bigger, separately-scoped efforts.
 1. Decide whether and when to migrate `reactflow` to `@xyflow/react` and NextAuth from beta to a stable release.
 2. Define the supported dependency-update cadence and compatibility policy for LangGraph/LangChain.
 
-**Full spec:** `docs/claude-improvement-backlog.md` §P2-4 (includes a full version-by-version
+**Full spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P2-4 (includes a full version-by-version
 table and the audit's recommended upgrade order).
 
 ---
@@ -215,7 +215,7 @@ of those triggers.
 This unblocks **P1-2** (durable workers) to proceed on Prisma directly, using the row-locking
 pattern the POC validated, whenever P1-2 itself is picked up.
 
-**Original problem/spec:** `docs/claude-improvement-backlog.md` §P3-1.
+**Original problem/spec:** `docs/archive/audit-history/claude-improvement-backlog.md` §P3-1.
 
 ---
 
@@ -369,7 +369,7 @@ canvas, node visuals, the docs prose) against the `.dark` tokens.
 2026-12-18 the owner decided to **keep embedded mode as is** (architect question Q14). Its unused `IEP_JWKS_URL`
 setting was removed in Q13; `IEP_SHARED_SECRET` stays.
 
-These gaps from the 2026-11-17 audit (`docs/claude-system-audit-fix-list-2026-11-17.md`, P1-8) remain open. Close
+These gaps from the 2026-11-17 audit (`docs/archive/audit-history/claude-system-audit-fix-list-2026-11-17.md`, P1-8) remain open. Close
 them before embedded mode is used for real:
 
 - no active-user check for embedded callers;
