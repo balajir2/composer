@@ -4,7 +4,7 @@
 
 **Date:** 2026-07-20
 **Status:** Approved (design phase) — implementation plan not yet written
-**Origin:** A narrowly-scoped carve-out of `docs/claude-improvement-backlog.md`'s P0-8 ("Strengthen
+**Origin:** A narrowly-scoped carve-out of `docs/archive/audit-history/claude-improvement-backlog.md`'s P0-8 ("Strengthen
 graph-shape and terminal-path validation"), which bundles several separable concerns. This spec
 covers the fan-out/fan-in determinism piece — investigated earlier this session while designing a
 combined-workflow architecture for an unrelated feature, and confirmed as a genuine, reproducible
@@ -44,7 +44,7 @@ it just silently produces a coin-flip result.
   type and an `End`-incoming-edge-count validation rule that emerged from the same discussion (see
   below). Not the rest of P0-8: reachability computation from the wrong edge set, Start/End
   edge-direction validation, cycle detection — those stay a separate future backlog item, tracked
-  as-is in `docs/claude-improvement-backlog.md`.
+  as-is in `docs/archive/audit-history/claude-improvement-backlog.md`.
 - **Approach: redefine `finalOutput` to be collision-safe by design, not reject the topology
   outright.** The alternative first considered (reject *any* workflow with 2+ reachable `End` nodes
   at validation time) was explicitly rejected — it would be strictly *more* restrictive than needed,

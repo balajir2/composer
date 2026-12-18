@@ -34,7 +34,7 @@ This is what we plan to ship over the next four quarters, what we've shipped rec
 | Designer autosave | 2026-07-10 | 3-second debounced autosave; fixes an owner's unsaved edits being invisible to a reassigned/shared user |
 | File storage provider framework (`file-trigger` / `file-write`) + `composer watch` CLI | 2026-07-11 | Local folder-watch → production-workflow trigger; generated Markdown/Word/PDF file output |
 | Approve-via-email + optional waiting-approval expiry | 2026-07-11 | Signed one-click approve/reject email links; expiry was later changed to opt-in, with the current default disabled so durable threads may wait subject to retention |
-| Codex-audit security & correctness remediation (13 items) | 2026-07-12 | HTTP-node SSRF guard, boot-time production-config validation, scanner-safe email approvals, execution idempotency keys, and more — see the [Improvement Backlog](../claude-improvement-backlog.md) |
+| Codex-audit security & correctness remediation (13 items) | 2026-07-12 | HTTP-node SSRF guard, boot-time production-config validation, scanner-safe email approvals, execution idempotency keys, and more — see the [Improvement Backlog](../archive/audit-history/claude-improvement-backlog.md) |
 | Credential-disclosure gap closed for vector-DB / HTTP / MCP secrets | 2026-07-13 | Extends Jira's encrypt-at-rest + redact-on-read pattern to every secret-bearing node/server field |
 | Durable execution via Cloud Tasks + Postgres-backed events/rate limits | 2026-07-15 | Runs, real-time events, and rate limits all now survive multi-instance deploys and Cloud Run scale-to-zero |
 | Google Drive OAuth file-trigger (server-side polling) | 2026-07-16 | Cloud file-trigger with no local agent required, alongside the existing local `composer watch` |

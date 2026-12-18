@@ -41,7 +41,7 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ### Security — patched frontend tooling, and CI now audits dev dependencies too (2026-12-18)
 
-- **Why:** 9 of 11 open Dependabot alerts were in frontend build and test tooling: Vite (critical, dev-server remote code execution), cross-spawn (critical and two high, Windows command injection), brace-expansion, minimatch and postcss-selector-parser. CI never flagged them, because its npm audit runs with `--omit=dev`. None of them ships in the runtime image, and Vite never runs as a server here (only inside Vitest), but the tooling runs on developer machines and CI runners. Separately, the audit gate turned a report it could not read into a pass: an npm registry error (`{"error": ...}`) parsed as "no findings". Inventory and decisions: `docs/architect/2026-12-17-dependency-alert-inventory.md`.
+- **Why:** 9 of 11 open Dependabot alerts were in frontend build and test tooling: Vite (critical, dev-server remote code execution), cross-spawn (critical and two high, Windows command injection), brace-expansion, minimatch and postcss-selector-parser. CI never flagged them, because its npm audit runs with `--omit=dev`. None of them ships in the runtime image, and Vite never runs as a server here (only inside Vitest), but the tooling runs on developer machines and CI runners. Separately, the audit gate turned a report it could not read into a pass: an npm registry error (`{"error": ...}`) parsed as "no findings". Exception policy: "Dependency vulnerabilities and audit exceptions" in `docs/operations/threat-model.md`.
 - **What:**
   - **Upgrades, all within the same major version:** Vite to 8.4.4, cross-spawn to 7.1.2, brace-expansion, minimatch and semver. An npm `overrides` entry lifts the copy of postcss-selector-parser that `@tailwindcss/typography` pins at 6.0.10 to the patched 6.x line; `npm audit fix` would have downgraded the plugin instead.
   - **New CI job "Tooling audit (npm full tree, incl. dev)":** it audits the whole npm tree through the same gate and allowlist, fails on critical and high, and uploads its report as the `tooling-audit-report` artifact. The production-only audit is unchanged.
@@ -211,7 +211,7 @@ Production database schema: Alembic head `0008_drop_workflow_id_idx`.
 - **New [docs/operations/configuration-reference.md](docs/operations/configuration-reference.md):** all 110 backend settings, generated from `src/config.py` with defaults and purpose, plus the variables read outside `Settings` and the frontend's. 52 settings were documented nowhere before. `tests/unit/test_configuration_reference.py` fails when a setting is added or removed without updating the page.
 - Decision records, backlogs, and dated specs and plans keep their original text. Each gained a dated status line, and ADR-0031 (stay on Prisma) is marked superseded by ADR-0035.
 - **Code and configuration issues found** (recorded in the audit report): Azure SSO cannot be enabled on a Cloud Run frontend build (accepted; SSO is not used); re-running `gcp-bootstrap.ps1` against the live service would replace its environment (kept as the from-zero rebuild record, never run against live); the AI Builder described `transform` as Python (fixed, see above); CI does not run ESLint; `deploy-gcp.yml` never updates the collector sidecar.
-- The full per-document checklist is in [docs/documentation-audit-2026-11-28.md](docs/documentation-audit-2026-11-28.md).
+- The full per-document checklist is in [docs/archive/audit-history/documentation-audit-2026-11-28.md](docs/archive/audit-history/documentation-audit-2026-11-28.md).
 - This CHANGELOG now separates unreleased work from what is live, fills in two `2026-11-xx` dates, and records the frontend image's move to Node 22, which shipped in PR #58 without an entry.
 
 ### Changed — the frontend image runs on Node 22 (2026-11-28)
@@ -575,7 +575,7 @@ Reported from a real session: the builder added a **second Start node** next to 
 
 ### Security — system-audit remediation, P0-1 through P2-10 (2026-11-02)
 
-Work through `docs/claude-system-audit-fix-list.md`, done on branch `audit/p0-p2-hardening` (nothing pushed: every push to `main` deploys). Each item below was re-verified against the branch before editing; three audit claims turned out wrong and are noted. Details per item follow; the P0-1 entry is the one directly below this summary.
+Work through `docs/archive/audit-history/claude-system-audit-fix-list.md`, done on branch `audit/p0-p2-hardening` (nothing pushed: every push to `main` deploys). Each item below was re-verified against the branch before editing; three audit claims turned out wrong and are noted. Details per item follow; the P0-1 entry is the one directly below this summary.
 
 **Final verification on the branch:** `ruff check` / `ruff format --check` clean, `pyright` strict 0 errors / 0 warnings, `pytest -m "not integration"` **1535 passed** (was 1302), overall coverage **87.4%** (was 81%) with 13 per-module floors passing, Postgres-backed integration tests **36 passed, 1 skipped** (Jira credentials) against a throwaway Postgres on the upgraded dependency set, frontend `tsc` clean / Prettier clean / Vitest **181 passed**, both Docker images built and scanned by the exact Trivy command CI uses (0 unreviewed HIGH/CRITICAL), backend container verified as uid 10001 and frontend container as uid 1001 serving requests, Playwright smoke **6/6** against a real backend + production `next start`.
 
@@ -598,7 +598,7 @@ Work through `docs/claude-system-audit-fix-list.md`, done on branch `audit/p0-p2
 
 ### Security — `/internal/*` authentication now fails closed (audit P0-1, 2026-11-02)
 
-Finding 1 of `docs/claude-system-audit-fix-list.md`. `_verify_internal_oidc` (`src/api/internal.py`) returned without authenticating whenever `CLOUD_TASKS_SERVICE_ACCOUNT` was empty, in **any** environment — so a production deployment whose service-account variable was missing or cleared exposed `/internal/claim-and-run`, `/internal/sweep` and `/internal/poll-file-triggers` (claim/run executions, run maintenance, poll Drive) to unauthenticated callers. The deploy workflow compounded it: an unset repo variable resolved to an empty string and was written over the live Cloud Run value on every push, documented as a "safe default". Production was not exposed at the time of the audit (the variable is set on `composer-backend` and in the repo), but nothing prevented it.
+Finding 1 of `docs/archive/audit-history/claude-system-audit-fix-list.md`. `_verify_internal_oidc` (`src/api/internal.py`) returned without authenticating whenever `CLOUD_TASKS_SERVICE_ACCOUNT` was empty, in **any** environment — so a production deployment whose service-account variable was missing or cleared exposed `/internal/claim-and-run`, `/internal/sweep` and `/internal/poll-file-triggers` (claim/run executions, run maintenance, poll Drive) to unauthenticated callers. The deploy workflow compounded it: an unset repo variable resolved to an empty string and was written over the live Cloud Run value on every push, documented as a "safe default". Production was not exposed at the time of the audit (the variable is set on `composer-backend` and in the repo), but nothing prevented it.
 
 - **Runtime:** the no-auth path is allowed only when `ENVIRONMENT == "development"`; any other value (production, staging, a typo, empty) with no service account now returns 401 and logs an error. Valid-token, wrong-email, invalid-token and missing-header behavior is unchanged.
 - **Startup:** `validate_production_config` (`src/config_validation.py`) refuses to boot production without `CLOUD_TASKS_SERVICE_ACCOUNT`.
@@ -758,7 +758,7 @@ Resolved the first item from `docs/deferred-backlog.md` (P3-1). Verified the arc
 
 ### Fixed — Codex audit remediation: security, correctness, execution-API semantics (2026-07-12)
 
-Working through `docs/claude-improvement-backlog.md` (an independent Codex-authored audit of the codebase). Each item below was implemented test-first (RED/GREEN), verified against the full non-integration suite, and committed separately — see the referenced commits for full rationale and diffs.
+Working through `docs/archive/audit-history/claude-improvement-backlog.md` (an independent Codex-authored audit of the codebase). Each item below was implemented test-first (RED/GREEN), verified against the full non-integration suite, and committed separately — see the referenced commits for full rationale and diffs.
 
 #### Security
 - **P0-1** — `{{variable}}` references are validated against the workflow's actual node outputs before publish; an unresolved placeholder used to render as literal text at runtime instead of failing fast (`f723efb`).

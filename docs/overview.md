@@ -14,7 +14,7 @@ integration-marked) plus 503 frontend Vitest tests, alongside Playwright end-to-
 Durable queued execution, cross-instance execution events, and cross-instance rate limits now run
 on Cloud Tasks and Postgres (ADR-0033), so the strongest deployment shape is no longer limited by
 single-instance assumptions. What's still tracked openly in the
-[Improvement Backlog](claude-improvement-backlog.md): a single canonical credential/connection
+[deferred backlog](deferred-backlog.md): a single canonical credential/connection
 model (today's per-integration encrypt-at-rest/redact-on-read pattern covers Jira, Confluence,
 vector-DB, HTTP, and MCP secrets, but not shared rotation/ownership) and ongoing dependency modernization.
 
@@ -115,7 +115,7 @@ and ADR-0037 records its removal. See [Architecture](architecture.md) and
 - [Security](saas/security.md) and [Compliance](saas/compliance.md) — posture and current limits.
 - [Changelog](../CHANGELOG.md) — shipped work.
 - [Roadmap](saas/roadmap.md) — directional future work.
-- [Improvement Backlog](claude-improvement-backlog.md) — known engineering risks and acceptance criteria.
+- [Deferred backlog](deferred-backlog.md) — known gaps and open follow-ups.
 
 ## Where to go next
 

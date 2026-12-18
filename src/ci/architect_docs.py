@@ -42,7 +42,7 @@ def _links(text: str) -> list[str]:
 def problems_in(directory: Path = ARCHITECT_DIR, root: Path = ROOT) -> list[str]:
     problems: list[str] = []
     if not directory.is_dir():
-        return [f"{directory} does not exist"]
+        return []  # no notes, nothing to validate
     for path in sorted(directory.rglob("*")):
         if path.is_dir():
             continue
@@ -78,7 +78,7 @@ def main() -> int:
     problems = problems_in()
     for problem in problems:
         print(f"::error::{problem}")
-    count = sum(1 for p in ARCHITECT_DIR.rglob("*") if p.is_file())
+    count = sum(1 for p in ARCHITECT_DIR.rglob("*") if p.is_file()) if ARCHITECT_DIR.is_dir() else 0
     print(f"architect docs: {count} file(s), {len(problems)} problem(s)")
     return 1 if problems else 0
 
