@@ -1,6 +1,7 @@
 """Alembic environment: runs migrations through Composer's async engine."""
 
 import asyncio
+import re
 import sys
 from logging.config import fileConfig
 
@@ -47,8 +48,41 @@ def _run_migrations(connection: Connection) -> None:
         # server connection if someone migrates through a PgBouncer (`-pooler`) URL. Nothing
         # above this line queries the database, so the pin precedes the first catalog lookup.
         connection.execute(text("SET LOCAL search_path TO public"))
+        timeouts = _migration_timeouts()
+        # A second migrator waits this long for the first to finish, then fails with
+        # "canceling statement due to lock timeout" instead of hanging the deploy.
+        connection.execute(text(f"SET LOCAL lock_timeout = '{timeouts['advisory_lock_wait']}'"))
         connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY})
+        # DDL needs ACCESS EXCLUSIVE locks. A short lock_timeout means a migration that
+        # queues behind a long-running query gives up quickly, instead of making every
+        # live request queue behind *it* (Postgres lock queues are FIFO).
+        connection.execute(text(f"SET LOCAL lock_timeout = '{timeouts['lock_timeout']}'"))
+        connection.execute(text(f"SET LOCAL statement_timeout = '{timeouts['statement_timeout']}'"))
         context.run_migrations()
+
+
+# Overridable per run for a known-slow data migration:
+#   alembic -x statement_timeout=30min upgrade head
+MIGRATION_TIMEOUT_DEFAULTS = {
+    "advisory_lock_wait": "120s",
+    "lock_timeout": "10s",
+    "statement_timeout": "10min",
+}
+_TIMEOUT_VALUE = re.compile(r"^[1-9][0-9]{0,5}(ms|s|min|h)$")
+
+
+def _migration_timeouts() -> dict[str, str]:
+    """Defaults merged with `-x` overrides; values are validated, never interpolated raw."""
+    overrides = context.get_x_argument(as_dictionary=True)
+    merged = dict(MIGRATION_TIMEOUT_DEFAULTS)
+    for key, value in overrides.items():
+        if key not in merged:
+            # A typo (statement-timeout) must not silently keep the default.
+            raise ValueError(f"unknown -x {key!r}; expected one of {sorted(merged)}")
+        if not _TIMEOUT_VALUE.match(value):
+            raise ValueError(f"-x {key}={value!r} is not a duration such as 10s or 5min")
+        merged[key] = value
+    return merged
 
 
 async def _run_online() -> None:

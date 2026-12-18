@@ -10,9 +10,12 @@ failed until a human clicked a broken link.
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from src.config import Settings
 
 _LOCALHOST_MARKERS = ("localhost", "127.0.0.1", "0.0.0.0", "[::1]")
@@ -47,13 +50,32 @@ def validate_execution_timing(settings: Settings) -> None:
         )
 
 
-def validate_production_config(settings: Settings) -> None:
+def validate_hosted_environment(settings: Settings, environ: Mapping[str, str]) -> None:
+    """Refuse to start on Cloud Run unless ENVIRONMENT is explicitly production.
+
+    ENVIRONMENT defaults to development, and development turns every production
+    check below off. A revision deployed without it (a hand-edited service, a
+    config file missing the line) would otherwise start with dev defaults and
+    serve real traffic. Cloud Run always sets K_SERVICE, so its presence means
+    "hosted": fail closed there (ADR-0045).
+    """
+    if environ.get("K_SERVICE") and settings.environment != "production":
+        raise ProductionConfigError(
+            f"Refusing to start: running on Cloud Run (K_SERVICE={environ['K_SERVICE']!r}) "
+            f"with ENVIRONMENT={settings.environment!r}. Set ENVIRONMENT=production."
+        )
+
+
+def validate_production_config(
+    settings: Settings, environ: Mapping[str, str] | None = None
+) -> None:
     """Raise ProductionConfigError listing every problem found, if any.
 
     Execution timing is checked in all environments. Production additionally
     rejects localhost URLs and dev secrets, which remain valid locally.
     """
     validate_execution_timing(settings)
+    validate_hosted_environment(settings, os.environ if environ is None else environ)
     if settings.environment != "production":
         return
 
@@ -89,4 +111,9 @@ def validate_production_config(settings: Settings) -> None:
         )
 
 
-__all__ = ["ProductionConfigError", "validate_execution_timing", "validate_production_config"]
+__all__ = [
+    "ProductionConfigError",
+    "validate_execution_timing",
+    "validate_hosted_environment",
+    "validate_production_config",
+]

@@ -27,6 +27,15 @@
       "rationale": "Memory exhaustion when zod 3.x validates an oversized collection against a constrained schema. Our schemas are z.object of strings/numbers (lib/start-node-schema.ts) and two react-hook-form resolvers validating the signed-in user's own form input in their own browser; no server path validates attacker-sized arrays with zod. The fix is zod 4 (major), which also requires @hookform/resolvers 5 - deferred to a deliberate migration.",
       "surface": "frontend/lib/start-node-schema.ts and zodResolver forms (client-side input validation)",
       "expires": "2027-02-01"
+    },
+    {
+      "id": "PYSEC-2026-4406",
+      "ecosystem": "pypi",
+      "package": "orjson",
+      "owner": "balajirajan@gmail.com",
+      "rationale": "Covers PYSEC-2026-4403/4405/4406 (CVE-2026-111182, CVE-2026-111189, CVE-2026-120506). No fixed release exists: 3.13.0, the newest, is still affected, and orjson cannot be removed (langchain-core -> langsmith requires it). Composer never imports orjson. The two loads() bugs (hash-collision key substitution, use-after-free on a released memoryview) only parse LangSmith API responses here, never user-supplied JSON. The dumps() heap overflow on nested arrays IS reachable with workflow data (user input, LLM and HTTP responses) through langsmith's trace serializer, but only when LangSmith tracing is on; Composer keeps it off by default (LANGCHAIN_TRACING_V2 defaults to false, src/config.py). Do not enable LangSmith tracing while this entry stands. Short expiry: upgrade and remove this entry as soon as orjson ships a fix.",
+      "surface": "transitive via langsmith (trace serialization, active only with LANGCHAIN_TRACING_V2=true), langgraph-sdk and langgraph-checkpoint-postgres (paths Composer does not use)",
+      "expires": "2027-01-15"
     }
   ]
 }

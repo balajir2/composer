@@ -5,8 +5,11 @@
 # never spend provider credits or fail because someone else is down.
 #
 #   * Runs weekly and on demand; never on push/PR.
-#   * Uses the repository's provider secrets — keep those keys scoped to
-#     low-spend, test-only projects with provider-side budget limits.
+#   * Reads provider keys from the protected `live-providers` environment
+#     (environment secrets, main only), never from repository secrets, so no
+#     other workflow or pull request can reach them. Keep those keys separate
+#     from production's, scoped to low-spend test projects with provider-side
+#     budget limits (docs/operations/secrets.md).
 #   * Cost cap: the tests use the cheapest models and tiny prompts; the job
 #     has a hard 20-minute timeout and a single-run concurrency group.
 #   * Skip/failure reporting: the summary lists every skipped test and why,
@@ -31,6 +34,9 @@ jobs:
     name: Live-provider tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: live-providers
+    permissions:
+      contents: read
 
     services:
       postgres:
@@ -65,6 +71,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
