@@ -288,6 +288,14 @@ async def test_short_jwt_secret_stops_startup_before_serving(
     settings = _settings(jwt_secret="x" * 31)
     monkeypatch.setattr(main_module, "get_settings", lambda: settings)
     monkeypatch.setattr(main_module, "_start_database_services", _start)
+
+    # configure_logging rewrites the formatter of every root handler, pytest's capture
+    # handlers included, which broke caplog assertions in later tests. This test is
+    # about ordering, not logging, so keep global logging state untouched.
+    def _keep_logging(level: str) -> None:
+        del level
+
+    monkeypatch.setattr(main_module, "configure_logging", _keep_logging)
     app = main_module.create_app()
     with pytest.raises(ProductionConfigError, match="JWT_SECRET"):
         async with main_module.lifespan(app):
