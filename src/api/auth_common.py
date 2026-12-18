@@ -9,7 +9,6 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from jose import jwt as jose_jwt  # pyright: ignore[reportMissingImports, reportMissingTypeStubs]
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +19,7 @@ from src.db.repos import users as users_repo
 from src.db.runtime import require_sessionmaker
 from src.db.session import get_session
 from src.security.auth import AuthError, get_current_user_id
-from src.security.jwt import create_access_token, create_refresh_token
+from src.security.jwt import create_access_token, create_refresh_token, decode_hmac_jwt
 
 router = APIRouter(tags=["auth"])
 
@@ -66,7 +65,7 @@ async def me(
     claims: dict[str, Any] = {}
     if token and settings.iep_shared_secret:
         try:
-            claims = jose_jwt.decode(token, settings.iep_shared_secret, algorithms=["HS256"])
+            claims = decode_hmac_jwt(token, settings.iep_shared_secret, ["HS256"])
         except Exception:
             # get_current_user_id already validated — if we're here with a
             # bad token, something is inconsistent; return empty claims

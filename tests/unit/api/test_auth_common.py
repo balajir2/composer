@@ -4,10 +4,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
 
+import jwt as pyjwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from jose import jwt as jose_jwt  # pyright: ignore[reportMissingImports, reportMissingTypeStubs]
 
 from src.db.models import UserRole
 from src.db.repos import users as users_repo
@@ -78,7 +78,7 @@ def test_me_embedded_returns_jwt_claims(monkeypatch: pytest.MonkeyPatch) -> None
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=1)).timestamp()),
     }
-    token = jose_jwt.encode(payload, "iep-test-secret-32-chars-min-here-please", algorithm="HS256")
+    token = pyjwt.encode(payload, "iep-test-secret-32-chars-min-here-please", algorithm="HS256")
     resp = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -107,7 +107,7 @@ def test_me_embedded_needs_no_database(monkeypatch: pytest.MonkeyPatch) -> None:
     app = FastAPI()
     app.include_router(auth_router)  # no session override, no sessionmaker
     now = datetime.now(UTC)
-    token = jose_jwt.encode(
+    token = pyjwt.encode(
         {
             "sub": "external-user",
             "iss": "https://iep.test",

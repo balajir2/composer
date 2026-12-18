@@ -1,16 +1,16 @@
 """Unit tests for Azure AD JWT verification (Phase 10a).
 
 Uses pytest-httpx to mock the OIDC discovery + JWKS endpoints.
-For JWT signing in tests, use python-jose with an in-memory RSA key
+For JWT signing in tests, use PyJWT with an in-memory RSA key
 generated on the fly.
 """
 
 from typing import Any
 
+import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jose import jwt as jose_jwt
 
 from src.security.auth import AuthError
 from src.security.sso_azure import (
@@ -66,7 +66,7 @@ async def test_verify_happy_path(httpx_mock: Any) -> None:
         json={"keys": [jwk]},
     )
 
-    token = jose_jwt.encode(
+    token = pyjwt.encode(
         {
             "iss": f"https://login.microsoftonline.com/{tenant}/v2.0",
             "aud": aud,
@@ -100,7 +100,7 @@ async def test_verify_rejects_wrong_audience(httpx_mock: Any) -> None:
         json={"keys": [jwk]},
     )
 
-    token = jose_jwt.encode(
+    token = pyjwt.encode(
         {
             "iss": f"https://login.microsoftonline.com/{tenant}/v2.0",
             "aud": "api://different",
@@ -135,7 +135,7 @@ async def test_verify_rejects_unknown_kid(httpx_mock: Any) -> None:
 
     # Sign with a different private key → but we only expose the other kid.
     other_private_pem, _ = _gen_rsa_key()
-    token = jose_jwt.encode(
+    token = pyjwt.encode(
         {"iss": f"https://login.microsoftonline.com/{tenant}/v2.0", "aud": "x", "exp": 9999999999},
         other_private_pem,
         algorithm="RS256",

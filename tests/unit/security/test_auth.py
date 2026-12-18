@@ -1,10 +1,10 @@
 """Tests for the auth middleware primitives (Phase 7a, ADR-0014 + 0015).
 
-Phase 1's jwt module uses python-jose and `get_settings()` internally.
+Phase 1's jwt module uses PyJWT and `get_settings()` internally.
 `create_access_token(user_id)` is the token factory (no settings param).
 
 For embedded-mode tests that need custom claims (iss), we encode JWTs
-directly via jose.jwt.encode to avoid being constrained by Phase 1's helper.
+directly via PyJWT's jwt.encode to avoid being constrained by Phase 1's helper.
 """
 
 import time
@@ -12,9 +12,9 @@ from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import jwt as pyjwt
 import pytest
 from fastapi import HTTPException
-from jose import jwt as jose_jwt
 
 from src.db.models import UserRole
 from src.db.repos import users as users_repo
@@ -71,7 +71,7 @@ def _mock_settings(
     return s
 
 
-def _make_jose_token(
+def _make_token(
     *,
     sub: str,
     secret: str,
@@ -80,14 +80,14 @@ def _make_jose_token(
     token_type: str | None = "access",
     exp_offset: int = 3600,
 ) -> str:
-    """Encode a JWT directly with python-jose for test control."""
+    """Encode a JWT directly with PyJWT for test control."""
     now = int(time.time())
     payload: dict[str, Any] = {"sub": sub, "iat": now, "exp": now + exp_offset}
     if iss is not None:
         payload["iss"] = iss
     if token_type is not None:
         payload["type"] = token_type
-    return jose_jwt.encode(payload, secret, algorithm=algorithm)
+    return pyjwt.encode(payload, secret, algorithm=algorithm)
 
 
 # ─── _extract_bearer ─────────────────────────────────────────────────────────
@@ -126,7 +126,7 @@ async def test_verify_standalone_jwt_happy() -> None:
     """Token created with the Composer secret round-trips correctly."""
     secret = "test-secret-at-least-32-chars-long-for-hs256"
     settings = _mock_settings(jwt_secret=secret)
-    token = _make_jose_token(sub="user-1", secret=secret)
+    token = _make_token(sub="user-1", secret=secret)
     user_id = await _verify_standalone_jwt(token, settings)
     assert user_id == "user-1"
 
@@ -141,7 +141,7 @@ async def test_verify_standalone_jwt_bad_token() -> None:
 @pytest.mark.asyncio
 async def test_verify_standalone_jwt_wrong_secret() -> None:
     """Token signed with a different secret must be rejected."""
-    token = _make_jose_token(sub="user-x", secret="wrong-secret-padded-to-32chars-xx")
+    token = _make_token(sub="user-x", secret="wrong-secret-padded-to-32chars-xx")
     settings = _mock_settings(jwt_secret="right-secret-padded-to-32chars-xx")
     with pytest.raises(AuthError):
         await _verify_standalone_jwt(token, settings)
@@ -175,7 +175,7 @@ async def test_verify_standalone_jwt_rejects_refresh_token() -> None:
     """A 30-day refresh token must never authenticate an API request."""
     secret = "test-secret-at-least-32-chars-long-for-hs256"
     settings = _mock_settings(jwt_secret=secret)
-    token = _make_jose_token(sub="user-1", secret=secret, token_type="refresh")
+    token = _make_token(sub="user-1", secret=secret, token_type="refresh")
     with pytest.raises(AuthError, match="access token"):
         await _verify_standalone_jwt(token, settings)
 
@@ -250,7 +250,7 @@ async def test_verify_embedded_jwt_happy() -> None:
         iep_shared_secret=iep_secret,
         iep_jwt_issuer="https://iep.test",
     )
-    token = _make_jose_token(sub="u2", secret=iep_secret, iss="https://iep.test")
+    token = _make_token(sub="u2", secret=iep_secret, iss="https://iep.test")
     user_id = await _verify_embedded_jwt(token, settings)
     assert user_id == "u2"
 
@@ -264,7 +264,7 @@ async def test_verify_embedded_jwt_wrong_issuer() -> None:
         iep_shared_secret=iep_secret,
         iep_jwt_issuer="https://iep.test",
     )
-    token = _make_jose_token(sub="u3", secret=iep_secret, iss="https://attacker.example")
+    token = _make_token(sub="u3", secret=iep_secret, iss="https://attacker.example")
     with pytest.raises(AuthError, match="issuer mismatch"):
         await _verify_embedded_jwt(token, settings)
 
@@ -278,14 +278,14 @@ async def test_verify_embedded_jwt_no_issuer_check_when_unconfigured() -> None:
         iep_shared_secret=iep_secret,
         iep_jwt_issuer="",  # no issuer configured → skip check
     )
-    token = _make_jose_token(sub="u4", secret=iep_secret, iss="https://anything.example")
+    token = _make_token(sub="u4", secret=iep_secret, iss="https://anything.example")
     user_id = await _verify_embedded_jwt(token, settings)
     assert user_id == "u4"
 
 
 @pytest.mark.asyncio
 async def test_verify_embedded_jwt_bad_secret() -> None:
-    token = _make_jose_token(sub="u5", secret="wrong-secret-padded-to-32chars-xx")
+    token = _make_token(sub="u5", secret="wrong-secret-padded-to-32chars-xx")
     settings = _mock_settings(
         deployment_mode="embedded",
         iep_shared_secret="right-secret-padded-to-32chars-xx",
@@ -322,7 +322,7 @@ async def test_get_current_user_id_standalone_happy() -> None:
     settings = _mock_settings(
         deployment_mode="standalone", jwt_secret=secret, environment="development"
     )
-    token = _make_jose_token(sub="u1", secret=secret)
+    token = _make_token(sub="u1", secret=secret)
     req = _mock_request(f"Bearer {token}")
     assert await get_current_user_id(req, settings) == "u1"
 
@@ -337,7 +337,7 @@ async def test_get_current_user_id_routes_to_embedded_verifier() -> None:
         iep_jwt_issuer="",
         environment="production",
     )
-    token = _make_jose_token(sub="embedded-user", secret=iep_secret)
+    token = _make_token(sub="embedded-user", secret=iep_secret)
     req = _mock_request(f"Bearer {token}")
     assert await get_current_user_id(req, settings) == "embedded-user"
 
@@ -366,7 +366,7 @@ async def test_get_current_user_id_rejects_pending_password_change(
     """
     secret = "test-secret-at-least-32-chars-long-for-hs256"
     settings = _mock_settings(deployment_mode="standalone", jwt_secret=secret)
-    token = _make_jose_token(sub="u1", secret=secret)
+    token = _make_token(sub="u1", secret=secret)
     req = _mock_request(f"Bearer {token}")
     patch_user(monkeypatch, req, active=True, must_change=True)
 
@@ -453,7 +453,7 @@ async def test_live_checks_use_a_short_session_that_is_closed_before_returning(
 ) -> None:
     secret = "test-secret-at-least-32-chars-long-for-hs256"
     settings = _mock_settings(deployment_mode="standalone", jwt_secret=secret)
-    req = _mock_request(f"Bearer {_make_jose_token(sub='u1', secret=secret)}")
+    req = _mock_request(f"Bearer {_make_token(sub='u1', secret=secret)}")
     sessionmaker = patch_user(monkeypatch, req)
     entered: list[bool] = []
 
@@ -474,7 +474,7 @@ async def test_get_current_user_id_rejects_missing_and_deactivated_users(
 ) -> None:
     secret = "test-secret-at-least-32-chars-long-for-hs256"
     settings = _mock_settings(deployment_mode="standalone", jwt_secret=secret)
-    req = _mock_request(f"Bearer {_make_jose_token(sub='u1', secret=secret)}")
+    req = _mock_request(f"Bearer {_make_token(sub='u1', secret=secret)}")
     patch_user(monkeypatch, req, active=False)
     with pytest.raises(AuthError, match="account is deactivated"):
         await get_current_user_id(req, settings)
@@ -486,7 +486,7 @@ async def test_get_current_user_id_rejects_missing_and_deactivated_users(
 async def test_get_current_role_reads_the_live_role(monkeypatch: pytest.MonkeyPatch) -> None:
     secret = "test-secret-at-least-32-chars-long-for-hs256"
     settings = _mock_settings(deployment_mode="standalone", jwt_secret=secret)
-    req = _mock_request(f"Bearer {_make_jose_token(sub='u1', secret=secret)}")
+    req = _mock_request(f"Bearer {_make_token(sub='u1', secret=secret)}")
     patch_user(monkeypatch, req, role=UserRole.ADMIN)
     assert await get_current_role(req, settings) == ("u1", "admin")
 
@@ -496,7 +496,7 @@ async def test_get_current_role_is_member_without_a_database() -> None:
     settings = _mock_settings(
         deployment_mode="standalone", jwt_secret=secret, environment="development"
     )
-    req = _mock_request(f"Bearer {_make_jose_token(sub='u1', secret=secret)}")
+    req = _mock_request(f"Bearer {_make_token(sub='u1', secret=secret)}")
     assert await get_current_role(req, settings) == ("u1", "member")
 
 
@@ -513,7 +513,7 @@ async def test_non_development_without_sessionmaker_fails_closed_for_every_depen
     settings = _mock_settings(
         deployment_mode="standalone", jwt_secret=secret, environment=environment
     )
-    req = _mock_request(f"Bearer {_make_jose_token(sub='u1', secret=secret)}")
+    req = _mock_request(f"Bearer {_make_token(sub='u1', secret=secret)}")
     with pytest.raises(AuthError, match="authentication unavailable"):
         await get_current_user_id(req, settings)
     with pytest.raises(AuthError, match="authentication unavailable"):
@@ -530,7 +530,7 @@ async def test_development_without_sessionmaker_skips_the_live_check() -> None:
     settings = _mock_settings(
         deployment_mode="standalone", jwt_secret=secret, environment="development"
     )
-    req = _mock_request(f"Bearer {_make_jose_token(sub='u1', secret=secret)}")
+    req = _mock_request(f"Bearer {_make_token(sub='u1', secret=secret)}")
     assert await get_current_user_id(req, settings) == "u1"
     assert await get_current_role(req, settings) == ("u1", "member")
     req2 = _mock_request(f"Bearer {create_access_token('u1')}")
