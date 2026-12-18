@@ -535,3 +535,38 @@ async def test_development_without_sessionmaker_skips_the_live_check() -> None:
     assert await get_current_role(req, settings) == ("u1", "member")
     req2 = _mock_request(f"Bearer {create_access_token('u1')}")
     assert await get_user_id_allow_password_change(req2, settings) == "u1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("algorithm", ["HS256", "HS384", "HS512"])
+async def test_get_current_user_id_accepts_every_supported_jwt_algorithm(algorithm: str) -> None:
+    """Regression (review I-1): the standalone check pinned HS256 while tokens are
+    signed with JWT_ALGORITHM, so HS384/HS512 settings 401'd every request."""
+    secret = "test-secret-at-least-64-chars-long-so-hs512-has-a-full-length-key"
+    settings = _mock_settings(
+        deployment_mode="standalone",
+        jwt_secret=secret,
+        jwt_algorithm=algorithm,
+        environment="development",
+    )
+    token = _make_token(sub="u1", secret=secret, algorithm=algorithm)
+    req = _mock_request(f"Bearer {token}")
+
+    assert await get_current_user_id(req, settings) == "u1"
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_id_refuses_an_algorithm_other_than_the_configured_one() -> None:
+    secret = "test-secret-at-least-64-chars-long-so-hs512-has-a-full-length-key"
+    settings = _mock_settings(
+        deployment_mode="standalone",
+        jwt_secret=secret,
+        jwt_algorithm="HS512",
+        environment="development",
+    )
+    token = _make_token(sub="u1", secret=secret, algorithm="HS256")
+    req = _mock_request(f"Bearer {token}")
+
+    with pytest.raises(HTTPException) as excinfo:
+        await get_current_user_id(req, settings)
+    assert excinfo.value.status_code == 401

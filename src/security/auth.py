@@ -72,11 +72,13 @@ def _decode_hmac(token: str, secret: str, algorithms: list[str] | None = None) -
 
 
 async def _verify_standalone_jwt(token: str, settings: Any) -> str:
-    """Verify an HS256 JWT signed with Composer's own JWT_SECRET.
+    """Verify a session JWT signed with Composer's own JWT_SECRET.
 
-    Returns the 'sub' claim (user_id).  Raises AuthError on any failure.
+    Accepts exactly the algorithm tokens are issued with (`JWT_ALGORITHM`, one of
+    HS256/HS384/HS512, validated at startup), so the signer and this check cannot
+    disagree. Returns the 'sub' claim (user_id).  Raises AuthError on any failure.
     """
-    claims = _decode_hmac(token, settings.jwt_secret)
+    claims = _decode_hmac(token, settings.jwt_secret, [settings.jwt_algorithm])
     if claims.get("type") != "access":
         raise AuthError("JWT must be an access token")
     sub = claims.get("sub")

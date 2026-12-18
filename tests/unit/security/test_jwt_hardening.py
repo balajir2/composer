@@ -105,6 +105,9 @@ def _mock_settings(*, mode: str = "standalone", iep_issuer: str = "") -> Any:
     s.deployment_mode = mode
     s.environment = "production"
     s.jwt_secret = _SECRET
+    # Set explicitly: a MagicMock attribute would make every decode refuse for the
+    # wrong reason (bad allowlist) and hide whether each negative test really bites.
+    s.jwt_algorithm = "HS256"
     s.iep_shared_secret = _IEP_SECRET
     s.iep_jwt_issuer = iep_issuer
     return s
