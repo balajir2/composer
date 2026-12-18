@@ -1,12 +1,15 @@
 """Hostile-token tests for every JWT verification path (PyJWT migration).
 
 Covers Composer's own HMAC session tokens (`src.security.jwt`), the standalone
-and embedded auth dependencies (`src.security.auth`), the embedded `/auth/me`
-claims echo (`decode_hmac_jwt`), and Azure SSO (`src.security.sso_azure`).
+and embedded auth dependencies (`src.security.auth`) and the embedded `/auth/me`
+claims echo (`decode_hmac_jwt`). Composer verifies no asymmetric JWTs (the
+legacy Azure SSO path was removed on 2026-12-18), so RSA keys appear here only
+as attacker material: RS256 tokens and public keys posing as HMAC secrets.
 
 Tokens that PyJWT refuses to *create* (alg=none with a signature slot, HS256
-keyed with a public key) are assembled by hand so each test exercises the
-verifier, not the encoder.
+keyed with a public key) and RS256 tokens are assembled by hand, with
+`cryptography` doing the RSA signing, so each test exercises the verifier, not
+the encoder, and the tests do not depend on PyJWT's optional crypto extra.
 """
 
 from __future__ import annotations
@@ -21,9 +24,8 @@ from unittest.mock import MagicMock
 
 import jwt as pyjwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from jwt.algorithms import RSAAlgorithm
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from src.config import get_settings
 from src.security.auth import (
@@ -38,10 +40,6 @@ from src.security.jwt import (
     decode_hmac_jwt,
     verify_access_token,
 )
-from src.security.sso_azure import (
-    _JWKS_CACHE,  # pyright: ignore[reportPrivateUsage]
-    verify_azure_jwt,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -49,9 +47,6 @@ if TYPE_CHECKING:
 # 64 bytes: long enough for HS512, so PyJWT emits no short-key warning.
 _SECRET = "s" * 64
 _IEP_SECRET = "i" * 64
-_TENANT = "hardening-tenant"
-_AUD = "api://composer"
-_ISS = f"https://login.microsoftonline.com/{_TENANT}/v2.0"
 _KID = "hardening-kid"
 
 
@@ -139,41 +134,20 @@ def _private_pem(key: rsa.RSAPrivateKey) -> bytes:
 
 
 def _jwk(key: rsa.RSAPrivateKey, kid: str = _KID) -> dict[str, Any]:
-    jwk: dict[str, Any] = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
-    jwk.update({"kid": kid, "use": "sig"})
-    return jwk
+    """The public half of `key` as an RSA JWK (RFC 7518 section 6.3.1)."""
+    numbers = key.public_key().public_numbers()
 
+    def _uint(value: int) -> str:
+        return _b64(value.to_bytes((value.bit_length() + 7) // 8, "big"))
 
-@pytest.fixture
-def azure_jwks(rsa_key: rsa.RSAPrivateKey) -> Iterator[list[dict[str, Any]]]:
-    """Seed the JWKS cache so no network call is made."""
-    keys = [_jwk(rsa_key)]
-    _JWKS_CACHE.clear()
-    _JWKS_CACHE[_TENANT] = (time.monotonic(), keys)
-    yield keys
-    _JWKS_CACHE.clear()
-
-
-def _azure_claims(**overrides: Any) -> dict[str, Any]:
-    now = int(time.time())
-    claims: dict[str, Any] = {
-        "iss": _ISS,
-        "aud": _AUD,
-        "email": "alice@example.com",
-        "iat": now,
-        "nbf": now,
-        "exp": now + 600,
-    }
-    claims.update(overrides)
-    return {k: v for k, v in claims.items() if v is not None}
+    return {"kty": "RSA", "n": _uint(numbers.n), "e": _uint(numbers.e), "kid": kid, "use": "sig"}
 
 
 def _rs(key: rsa.RSAPrivateKey, claims: dict[str, Any], kid: str = _KID) -> str:
-    return pyjwt.encode(claims, _private_pem(key), algorithm="RS256", headers={"kid": kid})
-
-
-async def _azure(token: str) -> dict[str, Any]:
-    return await verify_azure_jwt(token, tenant_id=_TENANT, expected_audience=_AUD)
+    """A genuine RS256 token signed with `key`."""
+    signing_input = f"{_segment({'alg': 'RS256', 'typ': 'JWT', 'kid': kid})}.{_segment(claims)}"
+    sig = key.sign(signing_input.encode(), padding.PKCS1v15(), hashes.SHA256())
+    return f"{signing_input}.{_b64(sig)}"
 
 
 _MALFORMED = [
@@ -407,6 +381,17 @@ async def test_standalone_and_embedded_refuse_public_key_hmac(
         await _verify_embedded_jwt(token, _mock_settings(mode="embedded"))
 
 
+@pytest.mark.usefixtures("configured")
+async def test_every_hmac_decoder_refuses_a_genuine_rs256_token(rsa_key: rsa.RSAPrivateKey) -> None:
+    """A correctly signed RS256 token is still refused: the header's `alg` is not
+    in any decoder's HMAC allowlist, so no path ever reaches an RSA verifier."""
+    token = _rs(rsa_key, _session_claims())
+    with pytest.raises(TokenVerificationError, match="alg"):
+        verify_access_token(token)
+    with pytest.raises(AuthError, match="alg"):
+        await _verify_embedded_jwt(token, _mock_settings(mode="embedded"))
+
+
 async def test_standalone_refuses_rs256_token(rsa_key: rsa.RSAPrivateKey) -> None:
     token = _rs(rsa_key, _session_claims())
     with pytest.raises(AuthError, match="alg"):
@@ -423,158 +408,6 @@ async def test_embedded_valid_and_wrong_issuer() -> None:
     missing = _hs(_session_claims(), secret=_IEP_SECRET)
     with pytest.raises(AuthError, match="issuer mismatch"):
         await _verify_embedded_jwt(missing, settings)
-
-
-# ─── Azure SSO (src.security.sso_azure) ──────────────────────────────────────
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_valid_token(rsa_key: rsa.RSAPrivateKey) -> None:
-    claims = await _azure(_rs(rsa_key, _azure_claims()))
-    assert claims["email"] == "alice@example.com"
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_ignores_jwt_algorithm_setting(
-    monkeypatch: pytest.MonkeyPatch, rsa_key: rsa.RSAPrivateKey
-) -> None:
-    """RS256 stays pinned whatever JWT_ALGORITHM says; HS* never verifies here."""
-    monkeypatch.setenv("JWT_ALGORITHM", "HS512")
-    get_settings.cache_clear()
-    try:
-        assert (await _azure(_rs(rsa_key, _azure_claims())))["aud"] == _AUD
-        hs512 = pyjwt.encode(_azure_claims(), _SECRET, algorithm="HS512", headers={"kid": _KID})
-        with pytest.raises(AuthError, match="alg"):
-            await _azure(hs512)
-    finally:
-        get_settings.cache_clear()
-
-
-@pytest.mark.usefixtures("azure_jwks")
-@pytest.mark.parametrize("material", ["pem", "der", "jwk-n"])
-async def test_azure_refuses_hs256_signed_with_public_key(
-    rsa_key: rsa.RSAPrivateKey, material: str
-) -> None:
-    """Algorithm confusion against the verifier that actually holds the public key."""
-    if material == "pem":
-        key = _public_pem(rsa_key)
-    elif material == "der":
-        key = _public_der(rsa_key)
-    else:
-        key = json.dumps(_jwk(rsa_key)).encode()
-    token = _hand_hmac({"alg": "HS256", "typ": "JWT", "kid": _KID}, _azure_claims(), key)
-    with pytest.raises(AuthError, match="alg"):
-        await _azure(token)
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_refuses_plain_hs256(rsa_key: rsa.RSAPrivateKey) -> None:
-    del rsa_key
-    token = pyjwt.encode(_azure_claims(), _SECRET, algorithm="HS256", headers={"kid": _KID})
-    with pytest.raises(AuthError, match="alg"):
-        await _azure(token)
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_refuses_unsigned() -> None:
-    token = _unsigned(_azure_claims(), {"alg": "none", "typ": "JWT", "kid": _KID})
-    with pytest.raises(AuthError):
-        await _azure(token)
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_refuses_unknown_kid(rsa_key: rsa.RSAPrivateKey) -> None:
-    with pytest.raises(AuthError, match="unknown kid"):
-        await _azure(_rs(rsa_key, _azure_claims(), kid="other-kid"))
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_refuses_missing_kid(rsa_key: rsa.RSAPrivateKey) -> None:
-    token = pyjwt.encode(_azure_claims(), _private_pem(rsa_key), algorithm="RS256")
-    with pytest.raises(AuthError, match="missing kid"):
-        await _azure(token)
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_refuses_token_signed_by_another_key() -> None:
-    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    with pytest.raises(AuthError, match="Signature"):
-        await _azure(_rs(other, _azure_claims()))
-
-
-@pytest.mark.parametrize(
-    ("overrides", "match"),
-    [
-        ({"aud": "api://other"}, "audience|Audience"),
-        ({"aud": ["api://other", "api://more"]}, "audience|Audience"),
-        ({"aud": None}, "aud"),
-        ({"iss": "https://login.microsoftonline.com/evil/v2.0"}, "issuer"),
-        ({"iss": None}, "iss"),
-        ({"exp": int(time.time()) - 10}, "expired"),
-        ({"nbf": int(time.time()) + 3600}, "not yet valid"),
-        ({"iat": int(time.time()) + 3600}, "not yet valid"),
-        ({"exp": "later"}, "Expiration"),
-        ({"at_hash": "abc"}, "at_hash"),
-    ],
-)
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_refuses_bad_claims(
-    rsa_key: rsa.RSAPrivateKey, overrides: dict[str, Any], match: str
-) -> None:
-    with pytest.raises(AuthError, match=match):
-        await _azure(_rs(rsa_key, _azure_claims(**overrides)))
-
-
-@pytest.mark.usefixtures("azure_jwks")
-async def test_azure_refuses_tampered_payload(rsa_key: rsa.RSAPrivateKey) -> None:
-    header, _, sig = _rs(rsa_key, _azure_claims()).split(".")
-    forged = f"{header}.{_segment(_azure_claims(email='admin@example.com'))}.{sig}"
-    with pytest.raises(AuthError, match="Signature"):
-        await _azure(forged)
-
-
-@pytest.mark.usefixtures("azure_jwks")
-@pytest.mark.parametrize("token", [*_MALFORMED, pytest.param("\ud800.a.b", id="unencodable")])
-async def test_azure_refuses_malformed(token: str) -> None:
-    with pytest.raises(AuthError):
-        await _azure(token)
-
-
-@pytest.mark.parametrize(
-    "jwk",
-    [
-        pytest.param({"kty": "oct", "kid": _KID, "k": _b64(_SECRET.encode())}, id="oct"),
-        pytest.param({"kty": "RSA", "kid": _KID}, id="rsa-without-n-e"),
-        pytest.param({"kty": "RSA", "kid": _KID, "n": 5, "e": "AQAB"}, id="rsa-bad-n"),
-    ],
-)
-async def test_azure_refuses_unusable_jwks_entry(
-    rsa_key: rsa.RSAPrivateKey, jwk: dict[str, Any]
-) -> None:
-    """A JWKS entry that is not an RSA public key is refused with 401, not 500."""
-    _JWKS_CACHE.clear()
-    _JWKS_CACHE[_TENANT] = (time.monotonic(), [jwk])
-    try:
-        with pytest.raises(AuthError, match="unusable JWKS key"):
-            await _azure(_rs(rsa_key, _azure_claims()))
-        hs = pyjwt.encode(_azure_claims(), _SECRET, algorithm="HS256", headers={"kid": _KID})
-        with pytest.raises(AuthError):
-            await _azure(hs)
-    finally:
-        _JWKS_CACHE.clear()
-
-
-async def test_azure_verifies_with_public_half_of_private_jwk(
-    rsa_key: rsa.RSAPrivateKey,
-) -> None:
-    private_jwk: dict[str, Any] = RSAAlgorithm.to_jwk(rsa_key, as_dict=True)
-    private_jwk["kid"] = _KID
-    _JWKS_CACHE.clear()
-    _JWKS_CACHE[_TENANT] = (time.monotonic(), [private_jwk])
-    try:
-        assert (await _azure(_rs(rsa_key, _azure_claims())))["iss"] == _ISS
-    finally:
-        _JWKS_CACHE.clear()
 
 
 # ─── embedded /auth/me claims echo ───────────────────────────────────────────

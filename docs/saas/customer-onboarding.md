@@ -34,7 +34,7 @@ We provision your environment:
 
 You receive:
 - The deployment URL (e.g. `composer.your-org.example.com`)
-- The first admin's temporary password (rotate it immediately on first sign-in) **or** an Azure AD sign-in link if SSO is configured up-front
+- The first admin's temporary password (rotate it immediately on first sign-in)
 - The Slack Connect channel invite
 
 ### Self-hosted
@@ -53,7 +53,7 @@ The primary admin signs in and walks through:
 1. **Verify the deployment is healthy** — `GET /health` returns 200, the canvas loads, the runs page loads.
 2. **Add LLM API keys** — at minimum one provider (Anthropic / OpenAI / Google / Groq). Admin → Models & keys → API keys → Add → paste → Test (the Test button issues a 1-token call to confirm the key works).
 3. **Verify default models** — Admin → Models & keys → Models → click Verify on each row. Disabled rows disappear from designer dropdowns. The auto-disable on `unavailable` ([decisions.md](../decisions.md)) is what closes "designer adds a retired model" forever.
-4. **Configure SSO if not yet done** — admin guide → Azure SSO runbook ([`../operations/azure-sso.md`](../operations/azure-sso.md)). Enterprise plans almost always do this on day 1.
+4. **Single sign-on** — not offered today (the legacy Azure AD path was removed on 2026-12-18). Users sign in with email and password; an SSO integration would be designed and reviewed as a new feature.
 5. **Promote a second admin** — Admin → Users → row → Toggle role. Two admins is the minimum operational shape (for vacations, sickness, etc.).
 6. **Read the admin guide quickly** — [`../admin-guide.md`](../admin-guide.md). It's intentionally concise; 15 minutes covers the lifecycle of every admin task you'll do.
 
@@ -127,7 +127,7 @@ Final checklist before declaring "we're live":
 
 - [ ] At least two admins on the deployment
 - [ ] LLM keys verified, with the relevant models marked enabled
-- [ ] SSO configured (or, for standalone deployments, password policy understood)
+- [ ] Password policy understood
 - [ ] Workflow published with a stable slug
 - [ ] At least one API key issued for production traffic
 - [ ] Run history visible at `/runs` for the team that will operate the workflow
@@ -155,8 +155,8 @@ Yes. The migration is "export workflows from your self-hosted instance, import i
 **Q: Can multiple designers work on the same workflow simultaneously?**
 Not today — last-save-wins. Designers usually work on different workflows in parallel and review each other's via the templates / clone path. Real-time collaborative editing is on the speculative roadmap.
 
-**Q: Should we use SSO from day 1?**
-For managed Business + Enterprise, yes — Azure AD setup is 30 minutes ([`../operations/azure-sso.md`](../operations/azure-sso.md)) and avoids the password-management overhead. For Starter or self-hosted POCs, standalone username/password is fine for the first month.
+**Q: Can we use SSO?**
+Not today. Composer signs users in with email and password (standalone) or through a host platform (embedded). The legacy Azure AD path was removed on 2026-12-18; SSO would be built and reviewed as a new feature.
 
 **Q: How do we handle two designers wanting to test prompt changes simultaneously?**
 Each designer clones the production workflow into a private draft, edits there, and only the validated draft gets re-published. Workflow versioning ([roadmap.md](roadmap.md)) will simplify this.

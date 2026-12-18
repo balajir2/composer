@@ -67,7 +67,7 @@ Before opening a ticket, the following resources answer most operational questio
 | Question | Where to look |
 |---|---|
 | "How do I do X in the canvas?" | [`../designer-guide.md`](../designer-guide.md) |
-| "How do I add an LLM key / promote a user / configure SSO?" | [`../admin-guide.md`](../admin-guide.md), [`../operations/`](../operations/) |
+| "How do I add an LLM key / promote a user?" | [`../admin-guide.md`](../admin-guide.md), [`../operations/`](../operations/) |
 | "What does this API endpoint return?" | [`../api-reference.md`](../api-reference.md) |
 | "Why does Composer behave that way?" | [`../decisions.md`](../decisions.md) — every meaningful design choice has an ADR |
 | "What changed recently?" | [`../../CHANGELOG.md`](../../CHANGELOG.md) |

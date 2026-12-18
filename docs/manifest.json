@@ -88,11 +88,6 @@
           "file": "operations/admin-operations.md"
         },
         {
-          "slug": "operations/azure-sso",
-          "title": "Azure SSO setup",
-          "file": "operations/azure-sso.md"
-        },
-        {
           "slug": "operations/configuration-reference",
           "title": "Configuration reference",
           "file": "operations/configuration-reference.md"

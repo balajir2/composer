@@ -116,8 +116,8 @@ class Settings(BaseSettings):
     # HMAC only, exact spelling: anything else (RS256, none, hs256, ...) fails
     # Settings validation, so the app refuses to start. The session-token
     # decoders key on a shared secret, and an asymmetric or "none" algorithm
-    # there is the algorithm-confusion bug class. Azure SSO is pinned to RS256
-    # separately (src/security/sso_azure.py) and does not read this.
+    # there is the algorithm-confusion bug class. Composer verifies no
+    # asymmetric JWTs at all.
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = Field(
         default="HS256",
         description="HMAC algorithm for Composer-issued JWTs: HS256, HS384 or HS512.",
@@ -419,17 +419,6 @@ class Settings(BaseSettings):
     execution_sweeper_interval_seconds: int = Field(
         default=300,
         description="How often the background sweeper runs. Set 0 to disable.",
-    )
-
-    # ─── SSO (Phase 10a) ────────────────────────
-    sso_enabled: bool = Field(default=False, description="Enable /auth/sso-exchange endpoint.")
-    sso_azure_ad_tenant_id: str = Field(
-        default="",
-        description="Azure AD tenant ID; required when sso_enabled=True.",
-    )
-    sso_azure_ad_expected_audience: str = Field(
-        default="",
-        description="Expected 'aud' claim in Azure-issued JWTs.",
     )
 
 

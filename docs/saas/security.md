@@ -78,11 +78,11 @@ tracked in the improvement backlog.
 
 Three layers stack:
 
-1. **NextAuth v5 (frontend session).** Azure AD via `AzureAD` provider, or Credentials provider for username/password. NextAuth signs an encrypted JWT for the browser session.
+1. **NextAuth v5 (frontend session).** Credentials provider for username/password (there is no SSO provider; the legacy Azure AD path was removed on 2026-12-18). NextAuth signs an encrypted JWT for the browser session.
 2. **Composer JWT (backend session).** HS256, mints from NextAuth's claims. 8-hour access token; 30-day refresh token, rotates on every `/auth/refresh` call so active users never see a re-auth prompt. Idle users re-auth after 30 days.
 3. **Per-user API keys** (`ck_<bcrypt-hashed>`). Created via the runs page, shown plaintext once, used in `Authorization: Bearer ck_...` headers for `POST /api/run/{slug}`. Owners can revoke at any time; revoked keys 401 immediately.
 
-Standalone deployments accept username/password registration; SSO-enabled deployments can require Azure AD with no fallback. Standalone users can reset a forgotten password themselves via a signed, time-limited emailed link (`POST /auth/forgot-password` / `POST /auth/reset-password`) in addition to the admin-forced reset path; the forgot-password endpoint always returns 204 regardless of whether the email matches an account, closing the account-enumeration vector.
+Standalone deployments accept username/password registration. Standalone users can reset a forgotten password themselves via a signed, time-limited emailed link (`POST /auth/forgot-password` / `POST /auth/reset-password`) in addition to the admin-forced reset path; the forgot-password endpoint always returns 204 regardless of whether the email matches an account, closing the account-enumeration vector.
 
 ## Authorisation
 

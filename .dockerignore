@@ -49,7 +49,6 @@ docs/*
 !docs/product-capabilities.md
 !docs/user-training-flow-setup.md
 !docs/operations/admin-operations.md
-!docs/operations/azure-sso.md
 !docs/operations/configuration-reference.md
 !docs/operations/disaster-recovery.md
 !docs/operations/gcp-cloud-run-setup.md

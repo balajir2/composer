@@ -24,7 +24,7 @@ How Composer is built today. This is the document to read before adding a node t
    └───────────────┘  └──────────┘  └─────────────┘  └────────────────┘
 ```
 
-- Frontend authenticates the user via NextAuth (Azure AD or username/password). Every API call carries a Composer JWT (HS256) the backend mints from the auth provider's claims.
+- Frontend authenticates the user via NextAuth (username/password). Every API call carries a Composer JWT (HS256) the backend mints from the auth provider's claims.
 - API routes are FastAPI `APIRouter`s. Each major surface (workflows, executions, MCP, admin, uploads, run) lives in its own module under [`src/api/`](../src/api/).
 - LangGraph drives execution. The graph is built fresh per run from the workflow's `nodes`/`edges` JSON; node executors are registered via a small `register_executor` decorator in [`src/executors/base.py`](../src/executors/base.py).
 - Postgres (SQLAlchemy 2 async on psycopg 3, migrated by Alembic; Prisma was removed in phase 6) is the single source of truth: workflows, executions, execution attempts, checkpoints, users, API keys, MCP servers + OAuth tokens, LLM API keys, deployment settings, LLM model catalog, approvals.
@@ -106,8 +106,7 @@ composer/
 │   │   ├── encryption.py           AES-256-GCM + encrypt_marked/decrypt_marked + header redaction
 │   │   ├── rate_limit.py           in-memory token bucket (protocol shared with the below)
 │   │   ├── rate_limit_pg.py        Postgres-backed atomic token bucket (cross-instance correct)
-│   │   ├── passwords.py            bcrypt
-│   │   └── sso_azure.py            Azure AD JWKS validation
+│   │   └── passwords.py            bcrypt
 │   ├── checkpoints/
 │   │   ├── saver.py                official AsyncPostgresSaver pool + one-shot saver for the CLI
 │   │   ├── schema.py               startup check of the saver's schema version (Alembic 0004)
@@ -127,7 +126,7 @@ composer/
 │   │   ├── designer/                  canvas + templates + settings
 │   │   ├── runs/                      list / details / approval / API keys
 │   │   ├── admin/                     users / LLM keys / models / MCP / tools
-│   │   └── (auth)/                    login / register / sso-callback
+│   │   └── (auth)/                    login / register / password reset
 │   ├── components/composer/        canvas, panels, role-nav, etc.
 │   ├── lib/api/                    typed REST clients (OpenAPI-generated schema)
 │   └── e2e/                        Playwright suite
@@ -307,7 +306,7 @@ DOCX/PDF rendering (`src/conversion/`) is pure-Python — `markdown-it-py` + `py
 
 Three layers stack:
 
-1. **NextAuth (frontend)** — Azure AD or Credentials provider, mints a session JWT.
+1. **NextAuth (frontend)** — Credentials provider (email and password), mints a session JWT. There is no SSO provider: the legacy Azure AD path was removed on 2026-12-18.
 2. **Composer JWT (backend session)** — HS256, mirrors IE's `DES-004`. Used by all interactive UI calls.
 3. **Per-user API keys (backend)** — bcrypt-hashed, stored in `api_keys`. Used by external invokes (`POST /api/run/{slug}`); the published workflow's owner controls who can call it.
 

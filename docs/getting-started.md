@@ -124,7 +124,7 @@ cd frontend
 npm run dev
 ```
 
-In **dev mode** (no `ENVIRONMENT=production` env var) the backend allows an unauthenticated fallback user `dev` so you can start clicking around immediately. For real auth setup (Azure SSO or username/password), see [admin-guide.md](admin-guide.md). Username/password users who forget their password can use the **Forgot password?** link on the login page — no admin needed.
+In **dev mode** (no `ENVIRONMENT=production` env var) the backend allows an unauthenticated fallback user `dev` so you can start clicking around immediately. For real auth setup (username/password), see [admin-guide.md](admin-guide.md). Username/password users who forget their password can use the **Forgot password?** link on the login page — no admin needed.
 
 > **Heads up: port collisions.** If `npm run dev` shows "Sign-in failed. Check your credentials." even with valid creds, the most likely cause is a different project squatting on the backend port. The launcher above checks for this; if you started uvicorn manually, verify with `curl http://localhost:8001/health` that it returns Composer's health response (`"service":"composer"`) and not some other app's. If a different app is on the port, switch backend + `frontend\.env.local` to a free port and restart `npm run dev` so the `NEXT_PUBLIC_*` env reload kicks in.
 

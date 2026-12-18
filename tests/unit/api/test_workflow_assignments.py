@@ -165,7 +165,10 @@ def test_grant_by_an_account_with_no_user_record_is_409_and_does_not_name_the_ta
     )
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert detail == "your account has no user record; sign in through SSO before granting access"
+    assert (
+        detail
+        == "your account has no user record; sign in with a Composer account before granting access"
+    )
     assert "assignee1" not in detail
     _commit(client).assert_not_awaited()
 

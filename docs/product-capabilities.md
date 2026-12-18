@@ -92,7 +92,6 @@ Detailed configuration examples live in the [Designer Guide](designer-guide.md).
 ## Authentication and authorization
 
 - Standalone email/password authentication.
-- Azure AD SSO through the frontend authentication layer.
 - Embedded deployment JWT mode.
 - Admin/member roles.
 - Owner and assignment-based workflow access, with self-service sharing via `GET /users/search`.
@@ -116,7 +115,7 @@ Detailed configuration examples live in the [Designer Guide](designer-guide.md).
 - FastAPI-generated OpenAPI schema and generated TypeScript API types.
 - Strict Pyright, Ruff, pytest (3,592 backend tests), Vitest (304 frontend tests), and Playwright tooling.
 - SQLAlchemy 2 async and Alembic as the only schema-migration path.
-- Docker, Vercel, GCP Cloud Run, Postgres, SSO, monitoring, incident, scaling, and disaster-recovery guidance.
+- Docker, Vercel, GCP Cloud Run, Postgres, monitoring, incident, scaling, and disaster-recovery guidance.
 - ADR history explaining material architectural decisions.
 - Twenty-one seeded workflow templates covering common patterns.
 

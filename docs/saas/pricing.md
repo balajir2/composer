@@ -37,7 +37,7 @@ Use this table when comparing plans during evaluation. All numbers are **per Com
 | **MCP server count** | Unlimited | 5 | 25 | Negotiated |
 | **LLM providers enabled** | All 4 | All 4 | All 4 | All 4 + bring-your-own |
 | **Auth modes** | All | All | All | All |
-| **SSO** | Self-configured | Azure AD | Azure AD + custom | Azure AD + custom + SAML |
+| **SSO** | — | — | — | Not offered today; would be a new feature |
 | **LangSmith integration** | Customer's account | Customer's account | Customer's account | Customer's or shared |
 | **Custom data residency** | Customer's responsibility | US or EU | US, EU, or APAC | Any region we operate in |
 | **Bring-your-own KMS / encryption key** | Customer's responsibility | Not available | Available | Available |

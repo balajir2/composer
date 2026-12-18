@@ -41,7 +41,7 @@ Every environment variable Composer reads, with its default and purpose. The bac
 | Variable | Default | Purpose |
 |---|---|---|
 | `JWT_SECRET` | `dev-only-not-for-production` | **Required in production** (startup refuses the default). JWT signing secret. Empty or whitespace-only refuses to start in every environment. In production it must be at least 32 bytes for `HS256`, 48 for `HS384`, 64 for `HS512`, counted as UTF-8 bytes, not characters; a shorter one refuses to start with an error naming the algorithm and the minimum, never the value. Rotate for production. |
-| `JWT_ALGORITHM` | `HS256` | HMAC algorithm for Composer-issued JWTs: exactly `HS256`, `HS384` or `HS512`. Any other value (including `RS256`, `none` or lower case) fails settings validation and the backend refuses to start. Azure SSO is pinned to RS256 separately and does not read this. |
+| `JWT_ALGORITHM` | `HS256` | HMAC algorithm for Composer-issued JWTs: exactly `HS256`, `HS384` or `HS512`. Any other value (including `RS256`, `none` or lower case) fails settings validation and the backend refuses to start. Composer verifies no asymmetric JWTs. |
 | `JWT_ACCESS_TTL_SECONDS` | `28800` | Access token: 8h — enterprise norm (balance between re-auth friction and blast-radius of a leaked token). Rotated transparently by the NextAuth JWT callback well before expiry, so users never see 401 in practice. |
 | `JWT_REFRESH_TTL_SECONDS` | `2592000` | Refresh token: 30 days. Idle users must re-auth after this window; active users rotate their refresh token on every /auth/refresh call, so continuous activity extends the window indefinitely. |
 | `JWT_PASSWORD_CHANGE_TTL_SECONDS` | `1800` | Shared by the admin-forced reset (ADR-0024) and self-service email reset (ADR-0027) — 30 min balances the admin-handoff case (interactive, could be shorter) against the email case (user needs time to check their inbox). |
@@ -130,7 +130,7 @@ Every environment variable Composer reads, with its default and purpose. The bac
 | Variable | Default | Purpose |
 |---|---|---|
 | `IEP_JWT_ISSUER` | *(empty)* | Expected `iss` claim in IEP-issued JWTs. |
-| `IEP_JWKS_URL` | *(empty)* | RS256: URL to fetch IEP's public keys (Phase 7b). |
+| `IEP_JWKS_URL` | *(empty)* | RS256: URL to fetch IEP's public keys (Phase 7b). **Not implemented:** embedded verification uses `IEP_SHARED_SECRET` only, so with this alone every embedded token is refused (fails closed). |
 | `IEP_SHARED_SECRET` | *(empty)* | HS256: shared secret with IEP (Phase 7a path). |
 | `IEP_UI_ORIGIN` | *(empty)* | Exact origin allowed by CORS when embedded. |
 
@@ -231,14 +231,6 @@ Every environment variable Composer reads, with its default and purpose. The bac
 |---|---|---|
 | `EXECUTION_SWEEPER_INTERVAL_SECONDS` | `300` | How often the background sweeper runs. Set 0 to disable. |
 
-### SSO (Azure AD / Entra ID)
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `SSO_ENABLED` | `false` | Enable /auth/sso-exchange endpoint. |
-| `SSO_AZURE_AD_TENANT_ID` | *(empty)* | Azure AD tenant ID; required when sso_enabled=True. |
-| `SSO_AZURE_AD_EXPECTED_AUDIENCE` | *(empty)* | Expected 'aud' claim in Azure-issued JWTs. |
-
 ### Read outside `Settings`
 
 | Variable | Read by | Purpose |
@@ -258,7 +250,5 @@ Production runs the frontend on Cloud Run (`composer-frontend`). There, `NEXT_PU
 | `NEXT_PUBLIC_COMPOSER_API_URL` | Backend base URL the browser calls. |
 | `NEXTAUTH_SECRET` | Secret NextAuth signs its session JWTs with. Required. |
 | `NEXTAUTH_URL` | Public URL of the frontend, for NextAuth callbacks. |
-| `NEXT_PUBLIC_AZURE_SSO_ENABLED` | Show the Microsoft sign-in button. Pair with the backend's `SSO_ENABLED`. **Known gap:** `deploy-gcp.yml` and `frontend/Dockerfile` do not pass it as a build argument yet, so a Cloud Run build cannot show the button (see [azure-sso.md](azure-sso.md)). |
-| `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` | Azure AD / Entra ID app registration for SSO ([azure-sso.md](azure-sso.md)). |
 | `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY` | Google Picker key for choosing Drive folders in the Designer. |
 | `PW_BASE_URL`, `CI` | Playwright e2e only: target URL and CI mode. |

@@ -677,6 +677,8 @@ Production deployments set `ENVIRONMENT=production` (unset or typo → not `"dev
 13. **New admin-surgical PATCH endpoints** (`PATCH /mcp-servers/{id}/shared`, `POST /admin/users/{id}/role`) supplant the Phase 9 SQL-only promotion path and avoid the full-body PUT contract.
 14. **Original deployment split: Vercel for frontend, container for backend.** Long-lived WebSocket (DES-007) requires the backend to run on a suitable container host. **Current-state update (2026-11-20):** the reference deployment runs both frontend and backend on GCP Cloud Run; Vercel remains an alternate frontend path.
 
+**Update (2026-12-18).** Items 7 and 12 are superseded: the Azure AD SSO exchange (`POST /auth/sso-exchange`, `src/security/sso_azure.py`, the NextAuth Azure AD provider and the `SSO_*` settings) was removed as legacy; no production configuration ever enabled it. `User.passwordHash` stays nullable and password login still refuses an account without one. A future SSO integration is a new feature with its own design review.
+
 **Consequences.**
 - **Simpler deployment.** Single Next.js app + single backend; Vercel for frontend; separate container for backend.
 - **Fresh UX cost ≫ port cost.** Offset by not carrying OAB's design debt.
