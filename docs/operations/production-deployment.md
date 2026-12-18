@@ -2,7 +2,7 @@
 
 > **Maintained by:** Balaji Rajan (`balajirajan@gmail.com`)
 > **Audience:** the engineer or platform team standing up Composer for production traffic.
-> **Companion runbooks:** [postgres-setup.md](postgres-setup.md), [llm-keys.md](llm-keys.md), [vercel-setup.md](vercel-setup.md), [azure-sso.md](azure-sso.md), [monitoring.md](monitoring.md), [admin-operations.md](admin-operations.md), [incident-response.md](incident-response.md), [disaster-recovery.md](disaster-recovery.md), [observability.md](observability.md), [scaling.md](scaling.md).
+> **Companion runbooks:** [postgres-setup.md](postgres-setup.md), [llm-keys.md](llm-keys.md), [vercel-setup.md](vercel-setup.md), [monitoring.md](monitoring.md), [admin-operations.md](admin-operations.md), [incident-response.md](incident-response.md), [disaster-recovery.md](disaster-recovery.md), [observability.md](observability.md), [scaling.md](scaling.md).
 
 This runbook is the **end-to-end checklist** for going live. It is not a replacement for the per-component runbooks above — those have the deep detail. This one keeps the order and the cross-component dependencies in one place so nothing gets skipped.
 
@@ -20,7 +20,7 @@ Decisions you'll be locked into until the next major maintenance window. Make th
 | Database host | Neon (recommended) / RDS / self-hosted Postgres | Neon's branching + PITR shorten DR drills considerably. |
 | Backend host | Fly / Render / Cloud Run / your container platform | Must be **long-lived** for WebSocket support; not Vercel Serverless Functions. |
 | Frontend host | GCP Cloud Run (current deployment); Vercel is supported as an alternate | The frontend is a Next.js 16 App Router server application, not a static-only export. |
-| Auth mode | Standalone (username/password) / Azure AD SSO / Embedded (IE-issued JWT) | SSO recommended for any customer-facing deployment. See [azure-sso.md](azure-sso.md). |
+| Auth mode | Standalone (username/password) / Embedded (IE-issued JWT) | Composer has no SSO integration: the legacy Azure AD path was removed on 2026-12-18. |
 | LangSmith tracing | Enabled / disabled | Strongly recommended; opt out only if your privacy policy demands it. |
 | Initial admin email | A real human's email | Not a shared inbox; promote a second admin on Day 1 ([../admin-guide.md](../admin-guide.md)). |
 | Backup region | Same as primary / cross-region | Cross-region adds resilience at the cost of egress fees. |
@@ -127,16 +127,6 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 These can be added after deployment via the admin UI (Admin → Models & keys → API keys), but at least one must be set or admins can't run a smoke test.
 
-### Recommended — SSO
-
-```bash
-SSO_ENABLED=true
-SSO_AZURE_AD_TENANT_ID=...
-SSO_AZURE_AD_EXPECTED_AUDIENCE=...
-```
-
-These are the backend variables. The frontend (NextAuth) needs its own `AZURE_AD_CLIENT_ID`, `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_SECRET` and `NEXT_PUBLIC_AZURE_SSO_ENABLED`; see [azure-sso.md](azure-sso.md) for both sets and a known build-time gap. Set even if you're rolling out SSO post-launch — turning it on is a settings change, not a redeploy.
-
 ### Recommended — observability
 
 ```bash
@@ -203,12 +193,7 @@ Standalone deployments:
 3. Sign out and sign back in. The admin nav appears.
 4. Rotate the password to something the human will remember.
 
-Azure SSO deployments:
-
-1. Sign in via `https://composer.your-org.com/auth/sso-callback` with the admin's Azure AD account.
-2. The first SSO sign-in auto-creates the user with `member` role.
-3. Promote via SQL as above.
-4. Subsequent admins are promoted via the admin UI (Admin → Users → role toggle).
+Subsequent admins are promoted via the admin UI (Admin → Users → role toggle).
 
 **Done when**: the admin can see Admin → Users, Admin → Models & keys, Admin → Tools & MCP in the left nav.
 
@@ -224,16 +209,9 @@ If you've also set the keys as backend env vars (Phase 2), the `composer keys sy
 
 **Done when**: Admin → Models & keys → Models shows at least one verified model, with `verificationStatus=ok`.
 
-## Phase 6 — Configure SSO (if not done in Phase 1)
+## Phase 6 — Single sign-on (not offered)
 
-Walk through [azure-sso.md](azure-sso.md). End state:
-
-- Azure AD app registered with the right reply URLs
-- `SSO_ENABLED`, `SSO_AZURE_AD_TENANT_ID` and `SSO_AZURE_AD_EXPECTED_AUDIENCE` set on the backend, and the `AZURE_AD_*` variables on the frontend
-- A test sign-in from a non-admin Azure account succeeds and creates a `member` user
-- The admin UI shows the new user
-
-**Done when**: a clean-slate test user can sign in via SSO and reach the runs page.
+Composer has no single sign-on: the legacy Azure AD path was removed on 2026-12-18 (see the CHANGELOG). Users sign in with email and password (standalone) or through the host platform (embedded). A future SSO integration will be designed and reviewed as a new feature. Go on to Phase 7.
 
 ## Phase 7 — Wire monitoring + alerting
 
@@ -480,7 +458,6 @@ The general principle: **prefer rollback over forward-fix during an incident**. 
 - [postgres-setup.md](postgres-setup.md) — Phase 1.1
 - [llm-keys.md](llm-keys.md) — Phase 5
 - [vercel-setup.md](vercel-setup.md) — Phase 1.3
-- [azure-sso.md](azure-sso.md) — Phase 1 / Phase 6
 - [monitoring.md](monitoring.md) — Phase 7
 - [admin-operations.md](admin-operations.md) — Phase 4 + ongoing
 - [incident-response.md](incident-response.md) — what to do when go-live goes sideways

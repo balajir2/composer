@@ -73,7 +73,7 @@ Most production setups don't need to read Postgres logs directly; the host's UI 
 Cloud Run is the current deployment target; Vercel is an alternate. The selected host's runtime logs capture frontend rendering and NextAuth failures. Useful for:
 
 - Rendering failures on the canvas (rare; most errors come from backend responses)
-- NextAuth callback failures during SSO
+- NextAuth callback failures during sign-in
 - 502/504 from the frontend's API proxy when the backend is misbehaving
 
 ## Metrics

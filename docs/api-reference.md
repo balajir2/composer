@@ -8,7 +8,7 @@ Three modes, used by different callers:
 
 | Mode | How | Used by |
 |---|---|---|
-| **Composer JWT (HS256)** | `Authorization: Bearer <jwt>` | Frontend session calls (after NextAuth mints + the backend wraps via `/auth/sso-exchange` for SSO or `/auth/login` for standalone) |
+| **Composer JWT (HS256)** | `Authorization: Bearer <jwt>` | Frontend session calls (after NextAuth signs in through `/auth/login`, standalone mode) |
 | **Per-user API key** | `Authorization: Bearer ck_<key>` | External invokes (`POST /api/run/{slug}`) |
 | **Dev fallback** | No header | Only when `ENVIRONMENT != production` — server returns user_id `dev` with role `member` |
 
@@ -247,13 +247,12 @@ POST /auth/register                       body: {email, password, displayName?}
 POST /auth/login                          body: {email, password}
 POST /auth/refresh                        body: {refreshToken}
 POST /auth/disconnect                     client-side token drop
-POST /auth/sso-exchange                   body: {azureToken}     ← SSO entry point
 POST /auth/change-password                body: {currentPassword?, newPassword}   (session or password_change token)
 POST /auth/forgot-password                body: {email}                          (always 204 — no account-enumeration leak)
 POST /auth/reset-password                 body: {token, newPassword}             (anonymous — token proves identity)
 ```
 
-`GET /auth/me` returns the signed-in user (standalone: `id`, `email`, `displayName`, `role`; embedded: `id` and the JWT claims). Every auth route except `/auth/me` and `/auth/sso-exchange` is only registered when `COMPOSER_DEPLOYMENT_MODE=standalone`. Embedded mode expects the parent IE app to mint JWTs that Composer validates.
+`GET /auth/me` returns the signed-in user (standalone: `id`, `email`, `displayName`, `role`; embedded: `id` and the JWT claims). Every auth route except `/auth/me` is only registered when `COMPOSER_DEPLOYMENT_MODE=standalone`. Embedded mode expects the parent IE app to mint JWTs that Composer validates.
 
 `/auth/forgot-password` and `/auth/reset-password` are the self-service counterpart to the admin-forced reset (`mustChangePassword` + `/auth/change-password`) — both share the same `password_change` JWT (30-minute TTL). `/auth/forgot-password` is rate-limited (`rate_limit_forgot_password_per_minute`, default 5/min/IP) and always returns `204`, whether or not the email matches an account, so the response never leaks account existence. `/auth/reset-password` accepts only a `password_change` token — access and refresh tokens are rejected with `400`.
 

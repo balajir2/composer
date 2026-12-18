@@ -34,7 +34,7 @@ The repository includes technical controls that may contribute to a SOC 2 progra
 | **CC3 — Risk assessment** | Threat model in [security.md](security.md); incident-class write-ups in [archive/incident-history](../archive/incident-history/) | Annual formal risk-assessment ritual |
 | **CC4 — Monitoring** | Application logs, persisted execution events, optional LangSmith tracing | Metric and trace export, alert policy, and evidence-retention process |
 | **CC5 — Control activities** | RBAC + access reviews via admin UI + SQL audit | Quarterly access-review attestation |
-| **CC6 — Logical & physical access** | RBAC, MFA via Azure AD when SSO enabled, least-privilege DB roles | Documented termination procedure |
+| **CC6 — Logical & physical access** | RBAC, least-privilege DB roles (no SSO/MFA integration today; a future one is a new feature) | Documented termination procedure |
 | **CC7 — System operations** | Runbooks under `../operations/` | Change-management ticket trail (we use git, but auditors usually want issue-tracker linkage) |
 | **CC8 — Change management** | Every change ships through a PR with code review + CI gates | Same ticket trail above |
 | **CC9 — Risk mitigation** | Encryption, sandboxing, sweepers, rate limits, vulnerability disclosure | Vendor risk-management formalisation |

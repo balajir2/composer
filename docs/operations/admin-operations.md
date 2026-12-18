@@ -13,7 +13,7 @@ Postgres instance.
 ### Prerequisites
 
 - Access to Neon console SQL editor, or `psql` with the production `DATABASE_URL`.
-- The target user must have already registered at `POST /auth/register` (or via SSO in Phase 10).
+- The target user must have already registered at `POST /auth/register`.
 
 ### SQL snippet
 

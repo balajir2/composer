@@ -28,7 +28,7 @@ Whether you self-host or we host for you, the contract is the same. Each Compose
 - **4 LLM providers** (Anthropic, OpenAI, Google, Groq) with per-model verification and auto-disable on retirement
 - **5 vector DB connectors** (Pinecone, Qdrant, Chroma, Weaviate, Milvus) with query + upsert
 - **6 built-in tool providers** (Tavily, Firecrawl, Serper, Browserless, Gamma, Arcade) plus full **MCP support** (static auth + OAuth flow, including Highspot-grade RFC 8707)
-- **Three auth modes**: Standalone JWT (local accounts, with self-service password reset), Embedded JWT (drop into a host platform's auth), or Azure AD SSO via NextAuth
+- **Two auth modes**: Standalone JWT (local accounts, with self-service password reset) or Embedded JWT (drop into a host platform's auth)
 - **Per-user API keys** for external invokes
 - **Real-time WebSocket streaming** of node-by-node execution events
 - **Durable execution** — runs survive a Cloud Run instance scaling to zero mid-flight, via Google Cloud Tasks + a Postgres-backed claim/lease/sweep model
@@ -61,7 +61,7 @@ Stack we're committed to (see [`../decisions.md`](../decisions.md) for the ratio
 | Database | Postgres 15+ (Neon recommended) | Battle-tested transactional store; PITR available |
 | Orchestration | LangGraph Python + LangChain | Resumable state machines with first-class checkpoint persistence |
 | Frontend | Next.js 16 + Tailwind + shadcn/ui | Modern App Router; the canvas uses React Flow |
-| Auth | NextAuth v5 + Composer JWT (HS256) + per-user API keys | Three-layer model — covers SSO, password, and machine-to-machine |
+| Auth | NextAuth v5 + Composer JWT (HS256) + per-user API keys | Three-layer model — covers password sign-in and machine-to-machine |
 | Real-time | WebSocket | Long-lived connections for execution events |
 | Encryption at rest | `cryptography` AES-256-GCM | NIST-blessed; what we use to protect API keys + OAuth tokens |
 | Sandboxed eval | `simpleeval` (never `eval()`) | The eval surface is restricted to sandboxed expression evaluation |

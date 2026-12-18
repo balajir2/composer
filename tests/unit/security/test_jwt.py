@@ -90,12 +90,11 @@ def test_password_change_token_respects_ttl(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("JWT_PASSWORD_CHANGE_TTL_SECONDS", "1")
     get_settings.cache_clear()
     token = create_password_change_token("u1")
-    # `_now()`/jose's exp check both truncate to whole seconds and jose requires
-    # a strict `exp < now` (see jose.jwt._validate_exp), so with a 1s TTL the
-    # elapsed wall-clock time must push the truncated "now" at least two whole
-    # seconds past the truncated `iat` to deterministically clear the boundary
-    # regardless of where `iat`'s fractional second falls. 1.2s left this
-    # flaky (~50% failure rate); 2.2s gives a safe margin above the 2.0s floor.
+    # `_now()` truncates `iat`/`exp` to whole seconds and PyJWT expires a token
+    # once `exp <= now` (fractional now), so with a 1s TTL the token is expired
+    # at most 1s after minting. The 2.2s sleep dates from python-jose, which
+    # also truncated "now" and required `exp < now` (a 2.0s floor); it is kept
+    # as a safe margin above both libraries' boundaries.
     time.sleep(2.2)
     with pytest.raises(TokenVerificationError):
         verify_password_change_token(token)
@@ -129,7 +128,7 @@ def test_approval_email_token_malformed_payload_raises_verification_error() -> N
     """A structurally valid JWT whose claims don't match the payload model
     (e.g. missing required fields) must be rejected as a clean
     `TokenVerificationError`, not propagate pydantic's `ValidationError`."""
-    from jose import jwt as jose_jwt
+    import jwt as pyjwt
 
     from src.config import get_settings
     from src.security.jwt import verify_approval_email_token
@@ -144,9 +143,7 @@ def test_approval_email_token_malformed_payload_raises_verification_error() -> N
         "iat": now,
         "exp": now + 3600,
     }
-    token = jose_jwt.encode(
-        incomplete_payload, settings.jwt_secret, algorithm=settings.jwt_algorithm
-    )
+    token = pyjwt.encode(incomplete_payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
     with pytest.raises(TokenVerificationError):
         verify_approval_email_token(token)
 

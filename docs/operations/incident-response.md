@@ -262,10 +262,9 @@ On a non-Cloud-Run host with `EXECUTION_SWEEPER_INTERVAL_SECONDS > 0`, expect `e
 ### Auth misconfigured (no one can sign in)
 
 ```
-1. Check that ENVIRONMENT, JWT_SECRET and ENCRYPTION_KEY are set on the backend, NEXTAUTH_SECRET and NEXTAUTH_URL on the frontend, and (for SSO) SSO_ENABLED, SSO_AZURE_AD_TENANT_ID, SSO_AZURE_AD_EXPECTED_AUDIENCE on the backend and AZURE_AD_* on the frontend
+1. Check that ENVIRONMENT, JWT_SECRET and ENCRYPTION_KEY are set on the backend, NEXTAUTH_SECRET and NEXTAUTH_URL on the frontend
 2. If JWT_SECRET was rotated unintentionally: roll back to the previous secret version (all sessions signed with the new one are lost either way) and tell users to sign in again
-3. If Azure AD app misconfigured: validate the reply URL matches the deployment's hostname exactly; redeploy if needed
-4. Do NOT set ENVIRONMENT=development on a public deployment as an emergency sign-in: it turns on the dev-mode fallback (ADR-0015), under which a request without a token is treated as the `dev` user, and it switches off the production configuration checks. Standalone email + password sign-in still works when SSO is broken; for a locked-out admin, use the SQL promotion in admin-operations.md or a password reset
+3. Do NOT set ENVIRONMENT=development on a public deployment as an emergency sign-in: it turns on the dev-mode fallback (ADR-0015), under which a request without a token is treated as the `dev` user, and it switches off the production configuration checks. Standalone email + password sign-in still works when SSO is broken; for a locked-out admin, use the SQL promotion in admin-operations.md or a password reset
 ```
 
 ## 5. Resolve

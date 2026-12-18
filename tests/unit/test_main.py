@@ -69,7 +69,6 @@ def test_embedded_missing_keys_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("IEP_JWT_ISSUER", "https://iep.test")
     monkeypatch.delenv("IEP_SHARED_SECRET", raising=False)
-    monkeypatch.delenv("IEP_JWKS_URL", raising=False)
     from src.config import get_settings
 
     get_settings.cache_clear()
@@ -85,7 +84,7 @@ def test_standalone_does_not_raise_on_missing_iep_vars(
     """Standalone mode must not require any IEP_* vars."""
     monkeypatch.setenv("COMPOSER_DEPLOYMENT_MODE", "standalone")
     monkeypatch.setenv("ENVIRONMENT", "production")
-    for var in ["IEP_JWT_ISSUER", "IEP_SHARED_SECRET", "IEP_JWKS_URL", "IEP_UI_ORIGIN"]:
+    for var in ["IEP_JWT_ISSUER", "IEP_SHARED_SECRET", "IEP_UI_ORIGIN"]:
         monkeypatch.delenv(var, raising=False)
     from src.config import get_settings
 

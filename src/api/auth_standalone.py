@@ -175,8 +175,9 @@ async def login(
     )
     user = await users_repo.get_by_email(session, str(payload.email))
     # Uniform 401: don't distinguish unknown-email from wrong-password.
-    # SSO-only accounts have a null passwordHash and must reject password
-    # logins with the same generic message as bad creds.
+    # Accounts without a password (a null passwordHash: provisioned by the
+    # removed Azure SSO exchange, or migrated) must reject password logins
+    # with the same generic message as bad creds.
     if (
         user is None
         or user.password_hash is None

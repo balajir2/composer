@@ -138,7 +138,7 @@ Admins see everything others see, and the **Workflows** page under Flow definiti
 
 ### Onboarding a new designer
 
-1. They sign in (Azure SSO auto-creates the user; or they register via username/password if standalone).
+1. They register with email and password at `/register` (standalone mode).
 2. **Default role is `member`** — no admin action needed unless they need elevated access.
 3. They land on `/designer` and start cloning templates.
 
@@ -186,4 +186,4 @@ If the departing employee's teammate just needs continued access rather than a f
 
 ## Authz model in one paragraph
 
-Three-layer auth: **NextAuth** mints a session token (Azure AD or Credentials), **Composer JWT** wraps that for backend session calls, **per-user API keys** (`ck_...`) authorise external invokes. Every API route uses `Depends(get_current_user_id)` or `Depends(ensure_admin)` to enforce per-call. Admin is one bit on the `users.role` column. Workflow visibility: public workflows are world-readable; private workflows return 404 (not 403) to non-owners so existence isn't leaked. Admins bypass the read/write check on workflows + MCP servers but **not** on delete (delete is owner-only — by design, to avoid an admin accidentally erasing someone else's work). The ADR with the full reasoning is [ADR-0025](decisions.md).
+Three-layer auth: **NextAuth** mints a session token (Credentials provider: email and password), **Composer JWT** wraps that for backend session calls, **per-user API keys** (`ck_...`) authorise external invokes. Every API route uses `Depends(get_current_user_id)` or `Depends(ensure_admin)` to enforce per-call. Admin is one bit on the `users.role` column. Workflow visibility: public workflows are world-readable; private workflows return 404 (not 403) to non-owners so existence isn't leaked. Admins bypass the read/write check on workflows + MCP servers but **not** on delete (delete is owner-only — by design, to avoid an admin accidentally erasing someone else's work). The ADR with the full reasoning is [ADR-0025](decisions.md).

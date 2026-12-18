@@ -12,7 +12,6 @@ FRONTEND = ROOT / "frontend"
 # The Picker key is public by design and must be API- and referrer-restricted.
 ALLOWED_PUBLIC_VARS = {
     "NEXT_PUBLIC_COMPOSER_API_URL",
-    "NEXT_PUBLIC_AZURE_SSO_ENABLED",
     "NEXT_PUBLIC_GOOGLE_PICKER_API_KEY",
 }
 _SKIP_DIRS = {"node_modules", ".next", "out", "coverage", "playwright-report", "test-results"}

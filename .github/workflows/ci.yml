@@ -17,8 +17,66 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ─── Change classification (cost control) ─────────────────────────────
+  # A follow-up push to a pull request that touches only docs/architect/** (the
+  # builder-architect working notes, not shipped in the product) skips the heavy
+  # jobs below. Everything else, including every push to main, opened/reopened
+  # pull requests, and any diff that cannot be read, runs full CI. Logic and its
+  # tests: src/ci/changes.py, tests/unit/ci/test_changes.py.
+  classify-changes:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      architect_docs_only: ${{ steps.classify.outputs.architect_docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Classify the pushed range
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_ACTION: ${{ github.event.action }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: python -m src.ci.changes classify
+
+  # Runs on every commit: the architect documents are the one path that may skip
+  # heavy CI, so they get their own cheap check (src/ci/architect_docs.py).
+  architect-docs:
+    name: Architect documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Validate docs/architect
+        run: python -m src.ci.architect_docs
+
   lint-typecheck-test:
     name: Lint, typecheck, and test
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -99,6 +157,10 @@ jobs:
   # then the same gates a developer runs locally.
   frontend:
     name: Frontend (format, types, unit tests, build)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -144,6 +206,10 @@ jobs:
   # (src/security/dependency_audit.py). Reports are kept as an artifact.
   dependency-audit:
     name: Dependency audit (pip-audit + npm audit)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -189,6 +255,55 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dependency-audit-reports
+          path: audit-reports/
+          retention-days: 90
+
+  # The production audit above leaves out devDependencies because they never ship.
+  # Build and test tooling still runs on developer machines and CI runners (a Vite
+  # dev-server RCE and Windows cross-spawn injection went unflagged that way), so
+  # this job audits the whole npm tree through the same gate and allowlist. npm's
+  # own exit status never decides: the gate fails on critical/high and treats a
+  # report it cannot trust (registry error, unknown format) as an error.
+  tooling-audit:
+    name: Tooling audit (npm full tree, incl. dev)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Audit the full npm tree, dev dependencies included
+        run: |
+          mkdir -p audit-reports
+          npm ci --ignore-scripts --prefix frontend
+          # npm exits 1 when it finds advisories; the gate below decides.
+          npm audit --json --prefix frontend > audit-reports/npm-full-audit.json || true
+          test -s audit-reports/npm-full-audit.json
+          python -m src.security.dependency_audit npm audit-reports/npm-full-audit.json \
+            --allowlist security/audit-allowlist.json --label "npm (full tree, incl. dev)" \
+            --report audit-reports/npm-full-audit-report.md
+
+      - name: Upload tooling audit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tooling-audit-report
           path: audit-reports/
           retention-days: 90
 
@@ -259,6 +374,10 @@ jobs:
   # packages). Exceptions go in .trivyignore.yaml with an expiry date.
   container-scan:
     name: Container scan (Trivy)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -335,6 +454,10 @@ jobs:
   # candidates for a nightly job rather than every PR.
   e2e-smoke:
     name: E2E smoke (Playwright)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     # Pinned, not ubuntu-latest: `latest` moved to Ubuntu 26.04, which Playwright
     # 1.59 cannot install browser dependencies for. Move this back (or bump
     # Playwright) once the supported-OS list includes it.
@@ -473,3 +596,41 @@ jobs:
             ${{ runner.temp }}/next.log
           if-no-files-found: ignore
           retention-days: 14
+
+  # ─── One stable required check ───────────────────────────────────────
+  # Branch protection should require only this job. It always runs, and it fails
+  # when classification failed, when any job failed or was cancelled, or when a
+  # heavy job was skipped for a change that needed full CI (src/ci/changes.py
+  # `verdict`), so an intentional skip can never turn a code change green.
+  ci-required:
+    name: CI required
+    if: always()
+    needs:
+      - classify-changes
+      - architect-docs
+      - secret-scan
+      - lint-typecheck-test
+      - frontend
+      - dependency-audit
+      - tooling-audit
+      - container-scan
+      - e2e-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check every job's result
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.classify-changes.outputs.architect_docs_only }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: python -m src.ci.changes verdict

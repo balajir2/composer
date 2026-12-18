@@ -24,7 +24,7 @@ How Composer is built today. This is the document to read before adding a node t
    └───────────────┘  └──────────┘  └─────────────┘  └────────────────┘
 ```
 
-- Frontend authenticates the user via NextAuth (Azure AD or username/password). Every API call carries a Composer JWT (HS256) the backend mints from the auth provider's claims.
+- Frontend authenticates the user via NextAuth (username/password). Every API call carries a Composer JWT (HS256) the backend mints from the auth provider's claims.
 - API routes are FastAPI `APIRouter`s. Each major surface (workflows, executions, MCP, admin, uploads, run) lives in its own module under [`src/api/`](../src/api/).
 - LangGraph drives execution. The graph is built fresh per run from the workflow's `nodes`/`edges` JSON; node executors are registered via a small `register_executor` decorator in [`src/executors/base.py`](../src/executors/base.py).
 - Postgres (SQLAlchemy 2 async on psycopg 3, migrated by Alembic; Prisma was removed in phase 6) is the single source of truth: workflows, executions, execution attempts, checkpoints, users, API keys, MCP servers + OAuth tokens, LLM API keys, deployment settings, LLM model catalog, approvals.
@@ -106,8 +106,7 @@ composer/
 │   │   ├── encryption.py           AES-256-GCM + encrypt_marked/decrypt_marked + header redaction
 │   │   ├── rate_limit.py           in-memory token bucket (protocol shared with the below)
 │   │   ├── rate_limit_pg.py        Postgres-backed atomic token bucket (cross-instance correct)
-│   │   ├── passwords.py            bcrypt
-│   │   └── sso_azure.py            Azure AD JWKS validation
+│   │   └── passwords.py            bcrypt
 │   ├── checkpoints/
 │   │   ├── saver.py                official AsyncPostgresSaver pool + one-shot saver for the CLI
 │   │   ├── schema.py               startup check of the saver's schema version (Alembic 0004)
@@ -127,7 +126,7 @@ composer/
 │   │   ├── designer/                  canvas + templates + settings
 │   │   ├── runs/                      list / details / approval / API keys
 │   │   ├── admin/                     users / LLM keys / models / MCP / tools
-│   │   └── (auth)/                    login / register / sso-callback
+│   │   └── (auth)/                    login / register / password reset
 │   ├── components/composer/        canvas, panels, role-nav, etc.
 │   ├── lib/api/                    typed REST clients (OpenAPI-generated schema)
 │   └── e2e/                        Playwright suite
@@ -307,13 +306,22 @@ DOCX/PDF rendering (`src/conversion/`) is pure-Python — `markdown-it-py` + `py
 
 Three layers stack:
 
-1. **NextAuth (frontend)** — Azure AD or Credentials provider, mints a session JWT.
+1. **NextAuth (frontend)** — Credentials provider (email and password), mints a session JWT. There is no SSO provider: the legacy Azure AD path was removed on 2026-12-18.
 2. **Composer JWT (backend session)** — HS256, mirrors IE's `DES-004`. Used by all interactive UI calls.
 3. **Per-user API keys (backend)** — bcrypt-hashed, stored in `api_keys`. Used by external invokes (`POST /api/run/{slug}`); the published workflow's owner controls who can call it.
 
 Admin role is set on the `User.role` column; admin-only routes use `Depends(ensure_admin)`. Per-execution authz: workflow owners + admins can read/edit; public workflows are world-readable; private workflows return 404 (not 403) to non-owners to avoid leaking existence. Workflow assignment (`WorkflowAssignment`, ADR-0025) layers full read+write access on top of the single-owner field for non-owner users the owner or an admin explicitly shares with.
 
 `validate_production_config()` ([`src/config_validation.py`](../src/config_validation.py)) runs at FastAPI startup and refuses to boot with an unsafe production configuration — e.g. a missing JWT secret or the dev-mode auth fallback left enabled — rather than silently running insecurely.
+
+**JWT verification rules.** Every Composer-verified JWT (session, password-change and approval-email tokens, standalone bearer tokens, embedded IEP tokens) goes through `decode_hmac_jwt` in [`src/security/jwt.py`](../src/security/jwt.py), which uses PyJWT with an HS256/HS384/HS512-only allowlist. `JWT_ALGORITHM` must be one of those three, and production refuses to start unless `JWT_SECRET` is at least 32/48/64 bytes for HS256/HS384/HS512; an empty secret refuses to start anywhere. The following are refused on purpose and pinned by tests in `tests/unit/security/test_jwt_hardening.py` (section "Intentional stricter-than-python-jose behaviour (architect Q10)"); a future dependency change that loosens any of them fails CI:
+
+- an `iat` in the future;
+- a token at its `exp` second (expiry is exact, with no extra second of grace);
+- non-numeric `exp`, `nbf` or `iat`, which are a 401, never a 500;
+- a `crit` header naming an extension the verifier does not support, and RFC 7797 `b64: false` tokens;
+- an empty or key-shaped HMAC secret (PEM, SSH public key or JWK JSON; DER bytes too), so a public key can never act as the HMAC secret (algorithm confusion);
+- any `aud` or `at_hash` claim, `alg: none`, any non-HMAC algorithm, and an HMAC algorithm other than the configured one.
 
 ## Frontend
 

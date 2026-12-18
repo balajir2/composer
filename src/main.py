@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -41,7 +42,7 @@ from src.api.uploads import router as uploads_router
 from src.api.users import router as users_router
 from src.api.workflows import router as workflows_router
 from src.checkpoints.saver import checkpointer_lifespan
-from src.config import get_settings
+from src.config import get_settings, refuse_retired_settings
 from src.config_validation import validate_execution_timing, validate_production_config
 from src.db.lifespan import sqlalchemy_lifespan
 from src.documents.content import get_store
@@ -160,6 +161,7 @@ class CorrelatedFastAPI(FastAPI):
 def create_app() -> FastAPI:
     """Application factory. Keeps tests and scripts free to construct their own."""
     settings = get_settings()
+    refuse_retired_settings(os.environ)
     validate_execution_timing(settings)
 
     # ADR-0014: fail fast if embedded mode is misconfigured
@@ -169,10 +171,10 @@ def create_app() -> FastAPI:
                 "COMPOSER_DEPLOYMENT_MODE=embedded requires IEP_JWT_ISSUER "
                 "(expected `iss` claim in IEP-issued JWTs)"
             )
-        if not (settings.iep_shared_secret or settings.iep_jwks_url):
+        if not settings.iep_shared_secret:
             raise RuntimeError(
                 "COMPOSER_DEPLOYMENT_MODE=embedded requires IEP_SHARED_SECRET "
-                "or IEP_JWKS_URL (at least one JWT verification method)"
+                "(the only IEP token verification method)"
             )
 
     # ADR-0015: warn loudly if dev-mode auth fallback is enabled
