@@ -7,8 +7,10 @@
 #            repository's main, and that the commit is main's head (automatic)
 #            or on main with a successful CI run (manual redeploy/rollback).
 #   build    builder identity. Builds each image ONCE, pushes it by commit tag
-#            (never :latest) with SBOM + SLSA provenance attestations, and scans
-#            the pushed digest. Every later step uses that digest.
+#            (never :latest) with SBOM + SLSA provenance attestations, resolves
+#            the pushed OCI index to its single linux/amd64 runtime image, and
+#            scans that runtime digest. Every later step deploys and verifies
+#            that same runtime digest; the index digest is kept as evidence.
 #   approve  the protected `production` environment: a required reviewer
 #            approves the exact commit and digests shown in the summary.
 #   migrate  migrator identity. Expand-only Alembic upgrade on Neon's direct
@@ -143,13 +145,27 @@ jobs:
       contents: read
       id-token: write
     outputs:
+      # repository@<linux/amd64 runtime digest>: scanned, deployed, verified.
       backend_image: ${{ steps.refs.outputs.backend }}
       frontend_image: ${{ steps.refs.outputs.frontend }}
+      # The OCI index each runtime image came from: SBOM/provenance anchor.
+      backend_index: ${{ steps.refs.outputs.backend_index }}
+      frontend_index: ${{ steps.refs.outputs.frontend_index }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.verify.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
+
+      # Release tooling from main as verified, like the release job. The
+      # released commit's own code runs only before Google credentials exist
+      # ("Record document dates"); the digest resolver below is main's.
+      - name: Check out release tooling (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.config_sha }}
+          path: release-tooling
           persist-credentials: false
 
       # Runs repository code, so it runs before any Google credential exists.
@@ -220,20 +236,50 @@ jobs:
           sbom: true
           provenance: mode=max
 
+      # Buildx pushes an OCI index (the image plus SBOM/provenance attestation
+      # manifests). Cloud Run runs the index's linux/amd64 image and records
+      # that digest on the revision, so the scan, the deploy and the release's
+      # check all use the runtime digest. src/release/digest.py proves the
+      # index bytes read here are the index Buildx built (their sha256 is its
+      # digest) and fails closed unless it names exactly one linux/amd64 image.
+      # Earlier steps ran the released commit's code, which could have written
+      # $GITHUB_ENV / $GITHUB_PATH. So this step drops BASH_ENV/ENV, and runs
+      # python and curl by absolute path, python isolated (-I: no PYTHON*
+      # variables, no user site, no script-directory import), on the script file.
       - name: Record image digests
         id: refs
+        working-directory: release-tooling
+        shell: /usr/bin/env -u BASH_ENV -u ENV /bin/bash --noprofile --norc -eo pipefail {0}
         env:
           BACKEND_DIGEST: ${{ steps.backend.outputs.digest }}
           FRONTEND_DIGEST: ${{ steps.frontend.outputs.digest }}
         run: |
           set -euo pipefail
-          for d in "$BACKEND_DIGEST" "$FRONTEND_DIGEST"; do
-            echo "$d" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "::error::bad digest '$d'"; exit 1; }
+          token="$(gcloud auth print-access-token)"
+          echo "::add-mask::$token"
+          # The token goes to curl through a private file, not its command line.
+          header="$RUNNER_TEMP/registry-auth-header"
+          (umask 077 && printf 'Authorization: Bearer %s\n' "$token" > "$header")
+          trap 'rm -f "$header"' EXIT
+          host="${REGISTRY%%/*}"; repo_path="${REGISTRY#*/}"
+          indexes="$RUNNER_TEMP/image-indexes"; mkdir -p "$indexes"
+          for pair in "backend=$BACKEND_DIGEST" "frontend=$FRONTEND_DIGEST"; do
+            name="${pair%%=*}"; index="${pair#*=}"
+            [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad $name index digest '$index'"; exit 1; }
+            /usr/bin/curl --fail --silent --show-error --proto '=https' --max-time 60 --retry 2 \
+              -H @"$header" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+              -o "$indexes/$name.json" \
+              "https://$host/v2/$repo_path/$name/manifests/$index"
+            runtime="$(/usr/bin/python3 -I src/release/digest.py --index-digest "$index" --manifest "$indexes/$name.json")"
+            [[ "$runtime" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad $name runtime digest '$runtime'"; exit 1; }
+            echo "${name}=${REGISTRY}/${name}@${runtime}" >> "$GITHUB_OUTPUT"
+            echo "${name}_index=${index}" >> "$GITHUB_OUTPUT"
+            echo "$name: index $index -> linux/amd64 runtime $runtime"
           done
-          echo "backend=${REGISTRY}/backend@${BACKEND_DIGEST}" >> "$GITHUB_OUTPUT"
-          echo "frontend=${REGISTRY}/frontend@${FRONTEND_DIGEST}" >> "$GITHUB_OUTPUT"
 
-      # The scan reads the pushed digest, so what passed is byte-for-byte what deploys.
+      # The scan reads the runtime digest, so what passed is byte-for-byte what
+      # Cloud Run runs.
       - name: Scan the pushed digests (Trivy)
         env:
           BACKEND: ${{ steps.refs.outputs.backend }}
@@ -266,6 +312,8 @@ jobs:
           CONFIG_SHA: ${{ needs.verify.outputs.config_sha }}
           BACKEND: ${{ steps.refs.outputs.backend }}
           FRONTEND: ${{ steps.refs.outputs.frontend }}
+          BACKEND_INDEX: ${{ steps.refs.outputs.backend_index }}
+          FRONTEND_INDEX: ${{ steps.refs.outputs.frontend_index }}
         run: |
           {
             echo "### Up for approval"
@@ -273,8 +321,10 @@ jobs:
             echo "|---|---|"
             echo "| Image source commit | \`$SHA\` |"
             echo "| Release config commit (main) | \`$CONFIG_SHA\` |"
-            echo "| Backend image (scanned) | \`$BACKEND\` |"
-            echo "| Frontend image (scanned) | \`$FRONTEND\` |"
+            echo "| Backend runtime image (scanned, deployed) | \`$BACKEND\` |"
+            echo "| Backend index (SBOM/provenance) | \`$BACKEND_INDEX\` |"
+            echo "| Frontend runtime image (scanned, deployed) | \`$FRONTEND\` |"
+            echo "| Frontend index (SBOM/provenance) | \`$FRONTEND_INDEX\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload scan reports
@@ -299,14 +349,18 @@ jobs:
           SHA: ${{ needs.verify.outputs.sha }}
           BACKEND: ${{ needs.build.outputs.backend_image }}
           FRONTEND: ${{ needs.build.outputs.frontend_image }}
+          BACKEND_INDEX: ${{ needs.build.outputs.backend_index }}
+          FRONTEND_INDEX: ${{ needs.build.outputs.frontend_index }}
         run: |
           {
             echo "### Approved release"
             echo "| | |"
             echo "|---|---|"
             echo "| Commit | \`$SHA\` |"
-            echo "| Backend image | \`$BACKEND\` |"
-            echo "| Frontend image | \`$FRONTEND\` |"
+            echo "| Backend runtime image | \`$BACKEND\` |"
+            echo "| Backend index | \`$BACKEND_INDEX\` |"
+            echo "| Frontend runtime image | \`$FRONTEND\` |"
+            echo "| Frontend index | \`$FRONTEND_INDEX\` |"
             echo "| Run started by | ${GITHUB_TRIGGERING_ACTOR} (approver is recorded on the deployment) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -490,6 +544,8 @@ jobs:
           SHA: ${{ needs.verify.outputs.sha }}
           BACKEND_IMAGE: ${{ needs.build.outputs.backend_image }}
           FRONTEND_IMAGE: ${{ needs.build.outputs.frontend_image }}
+          BACKEND_INDEX: ${{ needs.build.outputs.backend_index }}
+          FRONTEND_INDEX: ${{ needs.build.outputs.frontend_index }}
           DB_STATE: ${{ needs.migrate.outputs.db_state }}
         run: |
           # Only a manual rollback onto a newer, expand-only schema (proved by the
@@ -499,7 +555,9 @@ jobs:
           python3 -m src.release.cloudrun release "${schema_ahead[@]}" \
             --commit "$SHA" \
             --backend-config deploy/cloudrun/backend.toml --backend-image "$BACKEND_IMAGE" \
+            --backend-index-digest "$BACKEND_INDEX" \
             --frontend-config deploy/cloudrun/frontend.toml --frontend-image "$FRONTEND_IMAGE" \
+            --frontend-index-digest "$FRONTEND_INDEX" \
             --evidence release-evidence.json
 
       - name: Release summary
@@ -519,7 +577,10 @@ jobs:
             echo "| Workflow run | $RUN_URL |"
             if [ -s release-evidence.json ]; then
               echo "| Outcome | $(jq -r .outcome release-evidence.json) |"
-              jq -r '.services[] | "| \(.service) | image `\(.image)`; candidate `\(.candidate_revision // "-")`; rollback target `\(.previous_revision // "-")`; steps \(.traffic_steps_completed); restored \(.restored) |"' release-evidence.json
+              echo "| Production traffic restored | $(jq -r 'if .traffic_restored == null then "n/a" else .traffic_restored end' release-evidence.json) |"
+              echo "| Candidate tag cleanup complete | $(jq -r 'if .cleanup_complete == null then "n/a" else .cleanup_complete end' release-evidence.json) |"
+              jq -r '.services[] | "| \(.service) | runtime image `\(.image)`; index `\(.index_digest // "-")`; candidate `\(.candidate_revision // "-")`; rollback target `\(.previous_revision // "-")`; steps \(.traffic_steps_completed); restored \(.restored); tag removed \(if .tag_removed == null then "n/a" else .tag_removed end) |"' release-evidence.json
+              jq -r '.services[] | select(.cleanup_error) | "| \(.service) cleanup | \(.cleanup_error) |"' release-evidence.json
               jq -r 'select(.failure) | "| Failure | \(.failure) |"' release-evidence.json
             else
               echo "| Outcome | release did not start |"

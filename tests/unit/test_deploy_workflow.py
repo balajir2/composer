@@ -89,8 +89,9 @@ def _checkouts(job: str) -> list[dict[str, Any]]:
 
 def test_images_and_migrations_come_from_the_verified_commit() -> None:
     sha = "${{ needs.verify.outputs.sha }}"
-    (build,) = _checkouts("build")
-    assert build["with"]["ref"] == sha
+    source = [c for c in _checkouts("build") if "path" not in c["with"]]
+    assert len(source) == 1
+    assert source[0]["with"]["ref"] == sha
     target = next(c for c in _checkouts("migrate") if c["with"].get("path") == "target")
     assert target["with"]["ref"] == sha
     for job in ("build", "migrate", "release"):
@@ -198,9 +199,23 @@ def test_images_are_built_once_without_mutable_tags() -> None:
 
 
 def test_the_scanned_digest_is_the_deployed_digest() -> None:
-    refs = _step("build", "Record image digests")["run"]
-    assert "backend@${BACKEND_DIGEST}" in refs
-    assert "^sha256:[0-9a-f]{64}$" in refs
+    # The scan, the deploy and the release's Cloud Run check all use the
+    # linux/amd64 runtime digest resolved from the pushed index (2026-12-18:
+    # deploying the index digest made Cloud Run record a different digest).
+    refs = _step("build", "Record image digests")
+    assert refs["id"] == "refs"
+    assert refs["env"]["BACKEND_DIGEST"] == "${{ steps.backend.outputs.digest }}"
+    assert refs["env"]["FRONTEND_DIGEST"] == "${{ steps.frontend.outputs.digest }}"
+    run = refs["run"]
+    assert "/usr/bin/python3 -I src/release/digest.py" in run
+    assert 'echo "${name}=${REGISTRY}/${name}@${runtime}"' in run
+    assert 'echo "${name}_index=${index}"' in run
+    assert "^sha256:[0-9a-f]{64}$" in run
+    assert JOBS["build"]["outputs"]["backend_image"] == "${{ steps.refs.outputs.backend }}"
+    assert JOBS["build"]["outputs"]["backend_index"] == "${{ steps.refs.outputs.backend_index }}"
+    assert JOBS["build"]["outputs"]["frontend_index"] == (
+        "${{ steps.refs.outputs.frontend_index }}"
+    )
     scan = _step("build", "Scan the pushed digests (Trivy)")
     assert scan["env"]["BACKEND"] == "${{ steps.refs.outputs.backend }}"
     assert scan["env"]["FRONTEND"] == "${{ steps.refs.outputs.frontend }}"
@@ -208,6 +223,183 @@ def test_the_scanned_digest_is_the_deployed_digest() -> None:
     release = _step("release", "Release")
     assert release["env"]["BACKEND_IMAGE"] == "${{ needs.build.outputs.backend_image }}"
     assert release["env"]["FRONTEND_IMAGE"] == "${{ needs.build.outputs.frontend_image }}"
+    assert release["env"]["BACKEND_INDEX"] == "${{ needs.build.outputs.backend_index }}"
+    assert release["env"]["FRONTEND_INDEX"] == "${{ needs.build.outputs.frontend_index }}"
+    assert '--backend-index-digest "$BACKEND_INDEX"' in release["run"]
+    assert '--frontend-index-digest "$FRONTEND_INDEX"' in release["run"]
+
+
+def test_the_resolver_is_mains_release_tooling_not_the_released_commit() -> None:
+    # Google credentials exist from the auth step on; only main's verified
+    # tooling runs after it, as in the release job.
+    tooling = next(c for c in _checkouts("build") if c["with"].get("path") == "release-tooling")
+    assert tooling["with"]["ref"] == "${{ needs.verify.outputs.config_sha }}"
+    assert tooling["with"]["persist-credentials"] == "false"
+    refs = _step("build", "Record image digests")
+    assert refs["working-directory"] == "release-tooling"
+    names = [s.get("name") for s in _steps("build")]
+    assert names.index("Authenticate to Google Cloud (builder)") < names.index(
+        "Record image digests"
+    )
+    assert names.index("Record image digests") < names.index("Scan the pushed digests (Trivy)")
+    # The index is read from the registry by digest, over https only, and the
+    # access token is masked before anything can print it.
+    run = refs["run"]
+    assert "--proto '=https'" in run
+    assert "--max-time 60" in run
+    assert '/manifests/$index"' in run
+    assert run.index('echo "::add-mask::$token"') < run.index("curl ")
+    # The token reaches curl through a 0600 file, never its command line.
+    assert '-H @"$header"' in run
+    assert 'Bearer $token"' not in run
+    assert "umask 077" in run
+    # Earlier steps ran the released commit's code and could have set BASH_ENV
+    # or PATH/PYTHON* through $GITHUB_ENV / $GITHUB_PATH.
+    assert refs["shell"].startswith("/usr/bin/env -u BASH_ENV -u ENV /bin/bash ")
+    assert "/usr/bin/curl " in run
+    assert "python3 -m" not in run
+
+
+def test_index_and_runtime_digests_are_shown_and_recorded_everywhere() -> None:
+    summary = _step("build", "Summarise what is up for approval")
+    assert summary["env"]["BACKEND_INDEX"] == "${{ steps.refs.outputs.backend_index }}"
+    assert summary["env"]["FRONTEND_INDEX"] == "${{ steps.refs.outputs.frontend_index }}"
+    assert "$BACKEND_INDEX" in summary["run"] and "$FRONTEND_INDEX" in summary["run"]
+    approved = _step("approve", "Record what was approved")
+    assert approved["env"]["BACKEND_INDEX"] == "${{ needs.build.outputs.backend_index }}"
+    assert approved["env"]["FRONTEND_INDEX"] == "${{ needs.build.outputs.frontend_index }}"
+    assert "$BACKEND_INDEX" in approved["run"] and "$FRONTEND_INDEX" in approved["run"]
+    record = _step("release", "Release summary")["run"]
+    for field in ("index_digest", "traffic_restored", "cleanup_complete", "tag_removed"):
+        assert field in record, field
+    # jq's `//` treats false like null; a failed restore must never print "n/a".
+    assert ".traffic_restored //" not in record
+    assert ".cleanup_complete //" not in record
+    assert ".tag_removed //" not in record
+
+
+def _index_bytes(children: list[dict[str, Any]]) -> bytes:
+    import json
+
+    doc = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "manifests": children,
+    }
+    return json.dumps(doc, indent=2).encode()
+
+
+def _child(digest: str, os_: str = "linux", arch: str = "amd64") -> dict[str, Any]:
+    return {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": digest,
+        "size": 1,
+        "platform": {"os": os_, "architecture": arch},
+    }
+
+
+def _attestation(subject: str) -> dict[str, Any]:
+    return {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": "sha256:" + "9" * 64,
+        "size": 1,
+        "annotations": {
+            "vnd.docker.reference.digest": subject,
+            "vnd.docker.reference.type": "attestation-manifest",
+        },
+        "platform": {"os": "unknown", "architecture": "unknown"},
+    }
+
+
+@pytest.mark.parametrize("frontend_ok", [True, False], ids=["both-resolve", "frontend-ambiguous"])
+def test_the_resolve_step_outputs_runtime_digests_or_fails_closed(
+    tmp_path: Path, frontend_ok: bool
+) -> None:
+    """Run the step's real script with stub gcloud/curl and the real resolver."""
+    import hashlib
+
+    bash = _bash()
+    if bash is None:
+        pytest.skip("bash unavailable")
+    backend_rt, frontend_rt = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+    bodies = {
+        "backend": _index_bytes([_child(backend_rt), _attestation(backend_rt)]),
+        "frontend": _index_bytes(
+            [_child(frontend_rt), _attestation(frontend_rt)]
+            if frontend_ok
+            else [_child(frontend_rt), _child("sha256:" + "3" * 64)]
+        ),
+    }
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    digests: dict[str, str] = {}
+    for name, raw in bodies.items():
+        hexd = hashlib.sha256(raw).hexdigest()
+        digests[name] = "sha256:" + hexd
+        (registry / hexd).write_bytes(raw)
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    python = Path(sys.executable).as_posix()
+    scripts = {
+        "gcloud": 'echo "ya29.stub-token"',
+        # Serve /v2/<repo>/<name>/manifests/sha256:<hex> from the fake registry.
+        "curl": f"""out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -H) case "$2" in @*) grep -qx "Authorization: Bearer ya29.stub-token" "${{2#@}}" || exit 9 ;; esac; shift 2 ;;
+    --proto|--max-time|--retry) shift 2 ;;
+    https://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+case "$url" in https://us-docker.pkg.dev/v2/p/r/*/manifests/sha256:*) ;; *) echo "bad url $url" >&2; exit 22 ;; esac
+cp "{registry.as_posix()}/${{url##*sha256:}}" "$out" || exit 22""",
+        "python3": f'exec "{python}" "$@"',
+    }
+    for name, body in scripts.items():
+        (stubs / name).write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8", newline="\n")
+        (stubs / name).chmod(0o755)
+    out, temp = tmp_path / "output", tmp_path / "runner-temp"
+    temp.mkdir()
+    script = tmp_path / "step.sh"
+    # Stubs first, set inside bash: Git Bash puts its own curl ahead of PATH.
+    prelude = (
+        f"stubs='{stubs.as_posix()}'\n"
+        'if command -v cygpath >/dev/null; then stubs="$(cygpath -u "$stubs")"; fi\n'
+        'export PATH="$stubs:$PATH"\n'
+    )
+    # The step pins /usr/bin/python3 and /usr/bin/curl; point them at the stubs.
+    body = (
+        _step("build", "Record image digests")["run"]
+        .replace("/usr/bin/python3", "python3")
+        .replace("/usr/bin/curl", "curl")
+    )
+    script.write_text(prelude + body, encoding="utf-8", newline="\n")
+    env = {
+        **os.environ,
+        "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+        "REGISTRY": "us-docker.pkg.dev/p/r",
+        "BACKEND_DIGEST": digests["backend"],
+        "FRONTEND_DIGEST": digests["frontend"],
+        "RUNNER_TEMP": temp.as_posix(),
+        "GITHUB_OUTPUT": out.as_posix(),
+    }
+    result = subprocess.run(  # fixed interpreter, test-owned script; cwd = the tooling
+        [bash, script.as_posix()], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60
+    )
+    written = out.read_text(encoding="utf-8") if out.exists() else ""
+    assert "ya29.stub-token" not in result.stdout.replace("::add-mask::ya29.stub-token", "")
+    assert f"backend=us-docker.pkg.dev/p/r/backend@{backend_rt}" in written
+    assert f"backend_index={digests['backend']}" in written
+    if frontend_ok:
+        assert result.returncode == 0, result.stderr
+        assert f"frontend=us-docker.pkg.dev/p/r/frontend@{frontend_rt}" in written
+        assert f"frontend_index={digests['frontend']}" in written
+    else:
+        assert result.returncode != 0
+        assert "found 2" in result.stderr
+        assert "frontend=" not in written
 
 
 def test_migration_uses_the_direct_endpoint_and_checks_head() -> None:
