@@ -58,7 +58,7 @@
 - Triage direct versus transitive and production versus development-only exposure.
 - Upgrade the frontend in controlled steps, prioritizing Next.js and Auth.js. Preserve NextAuth behavior with authentication regression tests.
 - Upgrade Python dependencies to patched compatible versions and regenerate `uv.lock`.
-- Evaluate replacing `python-jose` with a maintained JWT implementation if its open advisory cannot be mitigated.
+- Evaluate replacing `python-jose` with a maintained JWT implementation if its open advisory cannot be mitigated. *(Done 2026-12-18: replaced by PyJWT; `python-jose`, `ecdsa` and `rsa` left the lock and their allowlist entries were removed. See CHANGELOG.)*
 - Add dependency-audit jobs to CI with a documented allowlist containing owner, rationale, expiry date, and affected surface for any temporary exception.
 
 **Done when**
