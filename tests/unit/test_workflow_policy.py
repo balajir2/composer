@@ -135,6 +135,39 @@ def test_ci_runs_every_required_gate() -> None:
     assert "Run smoke specs" in steps["e2e-smoke"]
     assert any("No secret values" in s for s in steps["e2e-smoke"])
     assert any(s.startswith("Audit") for s in steps["dependency-audit"])
+    assert "Audit the full npm tree, dev dependencies included" in steps["tooling-audit"]
+
+
+def _run_of(job: dict[str, Any], step_name: str) -> str:
+    return str(next(s for s in _steps(job) if s.get("name") == step_name)["run"])
+
+
+def test_npm_is_audited_twice_and_the_gate_not_npm_decides() -> None:
+    """Production-only audit stays; the full-tree audit adds dev tooling on top.
+
+    `npm audit` exits non-zero on any finding (even low), so its status is ignored
+    with `|| true` and the gate decides. That only works if the gate's verdict is
+    what fails the step, so the gate command must be the last thing that runs and
+    must not be softened.
+    """
+    jobs = _jobs(_load(ROOT / ".github/workflows/ci.yml"))
+    production = _run_of(jobs["dependency-audit"], "Audit npm production dependencies")
+    full = _run_of(jobs["tooling-audit"], "Audit the full npm tree, dev dependencies included")
+
+    assert "npm audit --omit=dev --json" in production
+    assert "npm audit --json --prefix frontend" in full
+    assert "--omit" not in full and "--audit-level" not in full
+    for run in (production, full):
+        gate = run.strip().splitlines()
+        assert "src.security.dependency_audit npm" in " ".join(gate[-3:])
+        assert "--allowlist security/audit-allowlist.json" in run
+        tail = run[run.index("src.security.dependency_audit") :]
+        assert "|| true" not in tail and "|| exit 0" not in tail and "; true" not in tail
+    upload = next(
+        s for s in _steps(jobs["tooling-audit"]) if s.get("name") == "Upload tooling audit report"
+    )
+    assert upload["if"] == "always()"
+    assert upload["with"]["path"] == "audit-reports/"
 
 
 def test_ci_scans_the_full_history() -> None:

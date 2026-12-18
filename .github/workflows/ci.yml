@@ -192,6 +192,51 @@ jobs:
           path: audit-reports/
           retention-days: 90
 
+  # The production audit above leaves out devDependencies because they never ship.
+  # Build and test tooling still runs on developer machines and CI runners (a Vite
+  # dev-server RCE and Windows cross-spawn injection went unflagged that way), so
+  # this job audits the whole npm tree through the same gate and allowlist. npm's
+  # own exit status never decides: the gate fails on critical/high and treats a
+  # report it cannot trust (registry error, unknown format) as an error.
+  tooling-audit:
+    name: Tooling audit (npm full tree, incl. dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Audit the full npm tree, dev dependencies included
+        run: |
+          mkdir -p audit-reports
+          npm ci --ignore-scripts --prefix frontend
+          # npm exits 1 when it finds advisories; the gate below decides.
+          npm audit --json --prefix frontend > audit-reports/npm-full-audit.json || true
+          test -s audit-reports/npm-full-audit.json
+          python -m src.security.dependency_audit npm audit-reports/npm-full-audit.json \
+            --allowlist security/audit-allowlist.json --label "npm (full tree, incl. dev)" \
+            --report audit-reports/npm-full-audit-report.md
+
+      - name: Upload tooling audit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tooling-audit-report
+          path: audit-reports/
+          retention-days: 90
+
   secret-scan:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest

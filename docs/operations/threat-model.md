@@ -26,7 +26,7 @@ Each row names what an attacker wants, how they would try, what stops them, and 
 | A secret is committed (even briefly) | gitleaks pre-commit hook; gitleaks over full history in CI with a detector self-test; GitHub secret scanning and push protection; `.env*` untracked and excluded from both Docker contexts | Hook is opt-in per clone |
 | A malicious or careless change to workflows, Dockerfiles, migrations, auth or config | CODEOWNERS on those paths; workflow and migration policy tests | Branch protection does not yet require reviews, code owners, checks or resolved conversations, and admins can bypass (operator action) |
 | A pull request (or fork) reads secrets or cloud credentials | CI reads no secrets; policy test fails if a PR-triggered workflow references any; no `pull_request_target`; cloud auth only in the deploy workflow | Same-repo branches still see repository-level secrets until provider keys move to the `live-providers` environment |
-| Dependency or action supply chain | Actions pinned to full commit SHAs; images and tools pinned by digest; Dependabot PRs pass the same CI; pip-audit and npm audit gate with expiring exceptions | Dependabot PRs still need human review |
+| Dependency or action supply chain | Actions pinned to full commit SHAs; images and tools pinned by digest; Dependabot PRs pass the same CI; pip-audit and npm audit gate with expiring exceptions (each needs owner, reachability, compensating control and expiry); npm is audited twice, production-only and full tree including dev tooling; a report the gate cannot read fails | Dependabot PRs still need human review |
 
 ### 2. CI and release (GitHub Actions)
 

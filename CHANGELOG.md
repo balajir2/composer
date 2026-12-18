@@ -8,6 +8,16 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Security — patched frontend tooling, and CI now audits dev dependencies too (2026-12-18)
+
+- **Why:** 9 of 11 open Dependabot alerts were in frontend build and test tooling: Vite (critical, dev-server remote code execution), cross-spawn (critical and two high, Windows command injection), brace-expansion, minimatch and postcss-selector-parser. CI never flagged them, because its npm audit runs with `--omit=dev`. None of them ships in the runtime image, and Vite never runs as a server here (only inside Vitest), but the tooling runs on developer machines and CI runners. Separately, the audit gate turned a report it could not read into a pass: an npm registry error (`{"error": ...}`) parsed as "no findings". Inventory and decisions: `docs/architect/2026-12-17-dependency-alert-inventory.md`.
+- **What:**
+  - **Upgrades, all within the same major version:** Vite to 8.4.4, cross-spawn to 7.1.2, brace-expansion, minimatch and semver. An npm `overrides` entry lifts the copy of postcss-selector-parser that `@tailwindcss/typography` pins at 6.0.10 to the patched 6.x line; `npm audit fix` would have downgraded the plugin instead.
+  - **New CI job "Tooling audit (npm full tree, incl. dev)":** it audits the whole npm tree through the same gate and allowlist, fails on critical and high, and uploads its report as the `tooling-audit-report` artifact. The production-only audit is unchanged.
+  - **The gate fails closed:** an npm error object, an unknown report format, a summary that counts advisories the parser cannot find, or a pip-audit report with no dependencies now exits 2 instead of passing. Severities other than info, low and moderate gate, so an unrecognised one is not dropped.
+  - **Every allowlist exception now needs a `compensating_control`.**
+  - **Still open:** zod (high; the fix is zod 4, a separate change) and python-jose/ecdsa (no fixed release; replaced by PyJWT in a separate change).
+
 ### Fixed — releases deploy and verify the image's runtime digest; failed candidates lose their tag (2026-12-18)
 
 - **Why:** the first keyless production release (run 50285930277) was refused by its own digest check and rolled back with no traffic moved. Buildx pushes an OCI image index (image plus SBOM/provenance attestations); Cloud Run ran the index's `linux/amd64` image and recorded that image's digest, which never equals the index digest the release deployed by. The rollback also left the candidate's `c-<sha12>` tag URL behind, because the candidate was registered for cleanup only after that check.

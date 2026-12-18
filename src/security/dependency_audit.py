@@ -9,11 +9,18 @@ the advisory fails the build again until someone re-reviews it.
     python -m src.security.dependency_audit pypi pip-audit.json \
         --allowlist security/audit-allowlist.json --report pip-audit-report.md
     python -m src.security.dependency_audit npm npm-audit.json \
-        --allowlist security/audit-allowlist.json
+        --allowlist security/audit-allowlist.json --label "npm (full tree, incl. dev)"
 
-Scope: pip-audit has no severity field, so every advisory counts; for npm only
-`high` and `critical` advisories gate the build (run `npm audit --omit=dev` so
-dev-only tooling that never ships is out of scope).
+Scope: pip-audit has no severity field, so every advisory counts. For npm,
+`high`, `critical` and any severity this module does not recognise gate the
+build; `info`, `low` and `moderate` do not. CI runs npm twice: once with
+`--omit=dev` (what ships) and once over the full tree (build and test tooling,
+which runs on developer machines and CI runners), both through this gate.
+
+A report the gate cannot trust is an error (exit 2), never a pass: npm's error
+object, a missing or unknown report format, a summary that counts high or
+critical advisories the parser did not find, or a pip-audit report that lists
+no dependencies. Otherwise a failed registry call would read as "no findings".
 """
 
 from __future__ import annotations
@@ -27,12 +34,27 @@ from pathlib import Path
 from typing import Any, cast
 
 MAX_ALLOWLIST_DAYS = 365
-_NPM_GATING_SEVERITIES = frozenset({"high", "critical"})
-_REQUIRED_FIELDS = ("id", "ecosystem", "package", "owner", "rationale", "surface", "expires")
+# Deny-list of severities that do NOT gate, so an unknown or new severity fails closed.
+_NPM_NON_GATING_SEVERITIES = frozenset({"info", "low", "moderate"})
+_NPM_REPORT_VERSION = 2
+_TEXT_FIELDS = (
+    "id",
+    "ecosystem",
+    "package",
+    "owner",
+    "rationale",
+    "surface",
+    "compensating_control",
+)
+_REQUIRED_FIELDS = (*_TEXT_FIELDS, "expires")
 
 
 class AllowlistError(ValueError):
     """The allowlist file is malformed, expired, or too permissive."""
+
+
+class ReportError(ValueError):
+    """The audit report is an error, malformed or self-inconsistent, so it proves nothing."""
 
 
 @dataclass(frozen=True)
@@ -56,6 +78,7 @@ class AllowlistEntry:
     owner: str
     rationale: str
     surface: str
+    compensating_control: str
     expires: date
 
 
@@ -80,8 +103,13 @@ def _as_list(value: object) -> list[Any]:
 
 
 def parse_pip_audit(report: dict[str, Any]) -> list[Finding]:
+    dependencies = report.get("dependencies")
+    if not isinstance(dependencies, list) or not dependencies:
+        # The production lock always has dependencies; an empty or missing list means
+        # pip-audit audited nothing, which must not read as "no advisories".
+        raise ReportError("pip-audit report lists no dependencies, so it audited nothing")
     findings: list[Finding] = []
-    for dep_raw in _as_list(report.get("dependencies")):
+    for dep_raw in cast("list[Any]", dependencies):
         dep = _as_dict(dep_raw)
         vulns = [_as_dict(v) for v in _as_list(dep.get("vulns"))]
         if not vulns:
@@ -106,13 +134,42 @@ def parse_pip_audit(report: dict[str, Any]) -> list[Finding]:
     return findings
 
 
+def _npm_summary(report: dict[str, Any]) -> dict[str, Any]:
+    if "error" in report:
+        summary = str(_as_dict(report["error"]).get("summary", "")).strip()[:200]
+        raise ReportError(
+            f"npm audit returned an error instead of a report: {summary or 'unknown'}"
+        )
+    if report.get("auditReportVersion") != _NPM_REPORT_VERSION:
+        raise ReportError(
+            f"unsupported npm audit report format {report.get('auditReportVersion')!r} "
+            f"(this gate reads version {_NPM_REPORT_VERSION})"
+        )
+    if not isinstance(report.get("vulnerabilities"), dict):
+        raise ReportError("npm audit report has no 'vulnerabilities' object")
+    counts = _as_dict(_as_dict(report.get("metadata")).get("vulnerabilities"))
+    if not counts:
+        raise ReportError("npm audit report has no metadata.vulnerabilities summary")
+    return counts
+
+
+def _count(counts: dict[str, Any], severity: str) -> int:
+    value = counts.get(severity, 0)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ReportError(f"npm audit summary has an invalid {severity!r} count: {value!r}")
+    return value
+
+
 def parse_npm_audit(report: dict[str, Any]) -> list[Finding]:
+    counts = _npm_summary(report)
     findings: dict[tuple[str, frozenset[str]], Finding] = {}
     for node_raw in _as_dict(report.get("vulnerabilities")).values():
         for via_raw in _as_list(_as_dict(node_raw).get("via")):
-            via = _as_dict(via_raw)  # plain strings just point at another package
-            severity = str(via.get("severity", ""))
-            if severity not in _NPM_GATING_SEVERITIES:
+            if not isinstance(via_raw, dict):
+                continue  # a plain string just points at another package's entry
+            via = cast("dict[str, Any]", via_raw)
+            severity = str(via.get("severity", "")).strip().lower()
+            if severity in _NPM_NON_GATING_SEVERITIES:
                 continue
             url = str(via.get("url", ""))
             advisory_id = url.rstrip("/").rsplit("/", 1)[-1]
@@ -128,6 +185,13 @@ def parse_npm_audit(report: dict[str, Any]) -> list[Finding]:
                 severity=severity,
                 title=str(via.get("title", "")),
             )
+    if (_count(counts, "high") + _count(counts, "critical")) and not findings:
+        # npm's own summary disagrees with what was parsed: the format changed or the
+        # report is damaged. Either way the gate cannot vouch for it.
+        raise ReportError(
+            "npm audit summary counts high/critical advisories but none could be read "
+            "from the report"
+        )
     return list(findings.values())
 
 
@@ -142,7 +206,7 @@ def load_allowlist(path: Path, *, today: date) -> list[AllowlistEntry]:
         for name in _REQUIRED_FIELDS:
             if name not in item:
                 raise AllowlistError(f"allowlist entry is missing required field {name!r}: {item}")
-        for name in ("id", "ecosystem", "package", "owner", "rationale", "surface"):
+        for name in _TEXT_FIELDS:
             if not str(item[name]).strip():
                 raise AllowlistError(f"allowlist entry has a blank {name!r}: {item}")
         try:
@@ -168,6 +232,7 @@ def load_allowlist(path: Path, *, today: date) -> list[AllowlistEntry]:
             owner=str(item["owner"]).strip(),
             rationale=str(item["rationale"]).strip(),
             surface=str(item["surface"]).strip(),
+            compensating_control=str(item["compensating_control"]).strip(),
             expires=expires,
         )
         key = (entry.ecosystem, entry.package, entry.id)
@@ -210,6 +275,16 @@ def render_report(result: GateResult, *, ecosystem: str, today: date) -> str:
     lines = [f"# Dependency audit — {ecosystem} ({today})", ""]
     lines.append(f"**Result: {'PASS' if result.passed else 'FAIL'}**")
     lines.append("")
+    return _render_body(result, lines)
+
+
+def render_error(message: str, *, ecosystem: str, today: date) -> str:
+    return "\n".join(
+        [f"# Dependency audit — {ecosystem} ({today})", "", "**Result: ERROR**", "", message, ""]
+    )
+
+
+def _render_body(result: GateResult, lines: list[str]) -> str:
 
     def section(title: str, rows: list[str]) -> None:
         if rows:
@@ -225,7 +300,8 @@ def render_report(result: GateResult, *, ecosystem: str, today: date) -> str:
         "Accepted (time-boxed exceptions)",
         [
             f"{fmt(f)}\n  - owner: {e.owner}; expires {e.expires}; surface: {e.surface}\n"
-            f"  - rationale: {e.rationale}"
+            f"  - rationale: {e.rationale}\n"
+            f"  - compensating control: {e.compensating_control}"
             for f, e in result.accepted
         ],
     )
@@ -243,9 +319,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allowlist", type=Path, required=True)
     parser.add_argument("--report", dest="report_out", type=Path, default=None)
     parser.add_argument("--today", type=date.fromisoformat, default=None)
+    parser.add_argument(
+        "--label", default=None, help="name for this run in the report (default: the ecosystem)"
+    )
     args = parser.parse_args(argv)
 
     today: date = args.today or date.today()
+    label: str = args.label or args.ecosystem
     try:
         allowlist = [
             e for e in load_allowlist(args.allowlist, today=today) if e.ecosystem == args.ecosystem
@@ -254,8 +334,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ALLOWLIST ERROR: {exc}")
         return 2
 
-    raw = _as_dict(json.loads(args.report.read_text(encoding="utf-8")))
-    findings = parse_pip_audit(raw) if args.ecosystem == "pypi" else parse_npm_audit(raw)
+    try:
+        loaded: object = json.loads(args.report.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise ReportError("audit report is not a JSON object")
+        raw = cast("dict[str, Any]", loaded)
+        findings = parse_pip_audit(raw) if args.ecosystem == "pypi" else parse_npm_audit(raw)
+    except (OSError, json.JSONDecodeError, ReportError) as exc:
+        message = f"{label}: cannot trust the audit report — {exc}"
+        print(f"REPORT ERROR: {message}")
+        if args.report_out is not None:
+            args.report_out.write_text(
+                render_error(message, ecosystem=label, today=today), encoding="utf-8"
+            )
+        return 2
     result = evaluate(findings, allowlist, today=today)
 
     for f in result.unreviewed:
@@ -265,13 +357,13 @@ def main(argv: list[str] | None = None) -> int:
     for e in result.stale:
         print(f"stale allowlist entry (remove): {e.package} {e.id}")
     print(
-        f"{args.ecosystem}: {len(findings)} advisory package(s), {len(result.accepted)} accepted, "
+        f"{label}: {len(findings)} advisory package(s), {len(result.accepted)} accepted, "
         f"{len(result.unreviewed)} unreviewed, {len(result.expired)} expired — "
         f"{'PASS' if result.passed else 'FAIL'}"
     )
     if args.report_out is not None:
         args.report_out.write_text(
-            render_report(result, ecosystem=args.ecosystem, today=today), encoding="utf-8"
+            render_report(result, ecosystem=label, today=today), encoding="utf-8"
         )
     return 0 if result.passed else 1
 
