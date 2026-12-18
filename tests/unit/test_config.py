@@ -37,14 +37,13 @@ def test_bcrypt_rounds_default(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_iep_settings_default_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ["IEP_JWT_ISSUER", "IEP_JWKS_URL", "IEP_SHARED_SECRET", "IEP_UI_ORIGIN"]:
+    for name in ["IEP_JWT_ISSUER", "IEP_SHARED_SECRET", "IEP_UI_ORIGIN"]:
         monkeypatch.delenv(name, raising=False)
     from src.config import get_settings
 
     get_settings.cache_clear()
     settings = get_settings()
     assert settings.iep_jwt_issuer == ""
-    assert settings.iep_jwks_url == ""
     assert settings.iep_shared_secret == ""
     assert settings.iep_ui_origin == ""
 

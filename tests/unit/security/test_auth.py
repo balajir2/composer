@@ -54,7 +54,6 @@ def _mock_settings(
     jwt_algorithm: str = "HS256",
     iep_shared_secret: str = "",
     iep_jwt_issuer: str = "",
-    iep_jwks_url: str = "",
     jwt_access_ttl_seconds: int = 3600,
     jwt_refresh_ttl_seconds: int = 604800,
 ) -> Any:
@@ -65,7 +64,6 @@ def _mock_settings(
     s.jwt_algorithm = jwt_algorithm
     s.iep_shared_secret = iep_shared_secret
     s.iep_jwt_issuer = iep_jwt_issuer
-    s.iep_jwks_url = iep_jwks_url
     s.jwt_access_ttl_seconds = jwt_access_ttl_seconds
     s.jwt_refresh_ttl_seconds = jwt_refresh_ttl_seconds
     return s

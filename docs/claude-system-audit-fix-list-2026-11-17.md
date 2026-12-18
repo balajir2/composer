@@ -302,6 +302,7 @@ Priorities: **P0** is exploitable or corrupts data on the live deployment today.
 
 - Make `environment` a `Literal["development", "staging", "production"]` and require an explicit second setting to enable the unauthenticated development fallback.
 - Either implement JWKS verification for embedded mode or reject JWKS-only configuration at startup. Require `exp` and validate audience.
+  - *Resolved 2026-12-18 (architect decision Q13, PR C):* `IEP_JWKS_URL` was removed rather than implemented; startup refuses it when set, and embedded mode requires `IEP_SHARED_SECRET`.
 - Normalize emails to lower case on write and lookup, with a migration that detects existing case-collisions before applying.
 - **Decision needed:** whether SSO may attach to an existing password account automatically.
 

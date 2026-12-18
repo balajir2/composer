@@ -127,8 +127,8 @@ async def verify_user_token(token: str, settings: Any) -> str:
 async def _verify_embedded_jwt(token: str, settings: Any) -> str:
     """Verify an IEP-signed JWT.
 
-    Phase 7a: HS256 shared-secret path only.
-    Phase 7b (future): adds JWKS/RS256 path via settings.iep_jwks_url.
+    Shared-secret HMAC path only (IEP_SHARED_SECRET). There is no JWKS/RS256
+    path: IEP_JWKS_URL was removed on 2026-12-18 and is refused at startup.
 
     Raises AuthError when:
     - iep_shared_secret is not configured
@@ -137,10 +137,7 @@ async def _verify_embedded_jwt(token: str, settings: Any) -> str:
     - the 'sub' claim is absent
     """
     if not settings.iep_shared_secret:
-        raise AuthError(
-            "embedded mode: no IEP JWT verification configured "
-            "(set IEP_JWKS_URL or IEP_SHARED_SECRET)"
-        )
+        raise AuthError("embedded mode: no IEP JWT verification configured (set IEP_SHARED_SECRET)")
 
     claims = _decode_hmac(token, settings.iep_shared_secret)
 

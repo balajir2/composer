@@ -34,7 +34,7 @@ We provision a Composer environment dedicated to your organisation. Today this i
 Composer slots into a larger internal platform as a module. Auth, tenancy, billing, and operational ownership roll up to the host platform's team.
 
 - **Tenancy boundary**: IE's tenant model. Each IE customer maps to a Composer "deployment" boundary in the same way as a single-tenant managed deployment.
-- **Auth**: NextAuth → IE-issued JWTs (Composer's "embedded" deployment mode). The `IEP_JWT_ISSUER` and `IEP_JWKS_URL` settings wire Composer to IE's trust store.
+- **Auth**: NextAuth → IE-issued JWTs (Composer's "embedded" deployment mode). The `IEP_JWT_ISSUER` and `IEP_SHARED_SECRET` settings wire Composer to IE's tokens (HMAC shared secret; `IEP_JWKS_URL` was removed on 2026-12-18 because JWKS/RS256 verification was never implemented).
 - **Customer signs**: the IE master agreement; Composer-specific addendum if needed.
 
 ## Why we're not multi-tenant yet

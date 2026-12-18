@@ -8,6 +8,17 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Removed — the unimplemented `IEP_JWKS_URL` setting (2026-12-18, architect decision Q13)
+
+- **Why:** embedded mode accepted `IEP_JWKS_URL` as configuration, and the startup check even took it *instead of* `IEP_SHARED_SECRET`, but JWKS/RS256 verification was never built. A deployment configured that way started cleanly and then refused every embedded token. The setting advertised a capability that did not exist.
+- **What:**
+  - The field is gone from `Settings`, the configuration reference and the active docs. Embedded mode now requires `IEP_SHARED_SECRET`, its only verification method.
+  - Because `Settings` silently ignores unknown variables, startup now **refuses** a non-blank `IEP_JWKS_URL` from the environment or `.env` (any letter case, either deployment mode) with a message saying it was removed (`RETIRED_SETTINGS` in `src/config.py`). A blank value is treated as unset.
+  - `tests/unit/test_iep_jwks_removed.py` pins the behaviour.
+  - JWKS support was not implemented speculatively; a future IEP integration that needs it is a new, reviewed feature.
+- **Kept:** `IEP_SHARED_SECRET` and embedded mode. The mode is implemented and covered by unit and integration tests, but production runs `standalone` (`deploy/cloudrun/backend.toml`); the architect decides whether embedded mode stays (Q14).
+- **Migration:** any environment that sets `IEP_JWKS_URL` must unset it before deploying this change, or the new revision will not start (Cloud Run keeps the previous one). The repository's deploy configuration does not set it.
+
 ### Security — PyJWT replaces python-jose; JWT_ALGORITHM limited to HS256/HS384/HS512; legacy Azure SSO removed (2026-12-18)
 
 - **Why:** python-jose 3.5.0 has CVE-2026-85394 (PYSEC-2026-4298: HMAC verification accepts a DER-encoded public key as the secret, the algorithm-confusion shape) with no fixed release, and it pulls in `ecdsa` (CVE-2024-23342, no fix), `rsa` and `pyasn1`. Composer was not exploitable (every decode pins its algorithms and the HMAC keys are random secrets), but the two audit exceptions only deferred the problem.
