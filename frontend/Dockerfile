@@ -64,10 +64,10 @@ WORKDIR /app
 # The build cache can replay an old `apk upgrade` layer after a fix is published,
 # so the floors are stated explicitly: raising one changes this step and forces a
 # fresh upgrade (OpenSSL: CVE-2026-107494, CVE-2026-124709 fixed in 3.5.10-r0;
-# BusyBox: CVE-2026-38754 fixed in 1.37.0-r33).
+# BusyBox: CVE-2026-38754 fixed in 1.37.0-r33, CVE-2026-124747 fixed in 1.37.0-r35).
 RUN apk upgrade --no-cache \
     && apk add --no-cache 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
-       'busybox>=1.37.0-r33' 'busybox-binsh>=1.37.0-r33' 'ssl_client>=1.37.0-r33'
+       'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35'
 
 # The runtime only runs `node server.js`. npm/npx/corepack/yarn are not needed and
 # ship their own vendored dependencies (tar, glob, minimatch, ...) that scanners
