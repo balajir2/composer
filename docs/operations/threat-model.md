@@ -5,7 +5,7 @@
 
 Composer's repository is public and has one maintainer. Production is two Cloud Run services and a Neon Postgres database, deployed from GitHub Actions. On 2026-12-09 a provider key was stolen from a developer machine and abused for real money, so this model assumes **any credential can leak**. The goal is that a leaked credential is worth little, cannot reach production by itself, and is noticed quickly.
 
-Each row names what an attacker wants, how they would try, what stops them, and what is still open. "Open" items are tracked in the compliance report for ADR-0045 and in [`../deferred-backlog.md`](../deferred-backlog.md).
+Each row names what an attacker wants, how they would try, what stops them, and what is still open. "Open" items are tracked in [`../deferred-backlog.md`](../deferred-backlog.md#-security-follow-ups-after-the-keyless-cutover-2026-12-18).
 
 ## Assets
 
@@ -80,6 +80,27 @@ Each row names what an attacker wants, how they would try, what stops them, and 
 |---|---|---|
 | A provider key leaks and is abused | Keys held centrally (Secret Manager or encrypted in Postgres); separate keys per environment; provider budgets and quotas; leaked-key runbook | Per-subsystem keys and quotas not yet applied everywhere |
 | CI spends provider money | Pull-request CI has no provider keys; live-provider tests run weekly or on demand from a protected environment with a 20-minute limit | |
+
+## Dependency vulnerabilities and audit exceptions
+
+CI audits dependencies on every run through one gate, `src/security/dependency_audit.py`:
+
+- **Python** (`pip-audit`): every advisory fails the build, because pip-audit reports no severity.
+- **npm, twice:** once with `--omit=dev` (what ships in the images), and once over the full tree ("Tooling audit"), which covers the build and test tooling that runs on developer machines and CI runners. `high`, `critical` and any severity the gate does not recognise fail the build; `info`, `low` and `moderate` do not.
+- **A report the gate cannot trust fails** (exit 2): an npm error object, an unknown format, a summary that counts advisories the parser did not find, or a pip-audit report that lists no dependencies.
+
+Fix a finding by upgrading, within the same major version where possible. An exception goes in `security/audit-allowlist.json` only when no fix exists or the fix is a separate, larger change. Every entry needs all of these, or the gate refuses the file:
+
+| Field | What it must say |
+|---|---|
+| `id`, `ecosystem`, `package` | The advisory and the affected package |
+| `owner` | The person who re-reviews it |
+| `rationale` | Why it is not exploitable here: the reachability analysis in this codebase, not the advisory's general severity |
+| `surface` | The files or dependency chain affected |
+| `compensating_control` | What stops exploitation until the fix lands, and how the entry will be removed |
+| `expires` | At most 365 days out; keep it short. An expired entry fails CI again until someone re-reviews it |
+
+Never relax the gate or a detector just to make CI pass. The allowlist file is the only record of current exceptions and their reasoning; the CHANGELOG records when entries were added and removed.
 
 ## Out of scope here
 

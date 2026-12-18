@@ -375,3 +375,31 @@ them before embedded mode is used for real:
 - no active-user check for embedded callers;
 - no user rows, so an embedded caller can never be an administrator;
 - the shared HMAC secret means rotating it needs coordinated redeploys of Composer and the host platform.
+
+## 🔴 Security follow-ups after the keyless cutover (2026-12-18)
+
+The keyless, approved, canary release (ADR-0045) is live; the first such release reached `promoted` on 2026-12-18. These items remain. Procedures live in the linked runbooks; this list only tracks what is still open.
+
+**Operator actions (each needs explicit approval; none is automated):**
+
+- **Bootstrap phases 5 and 6** ([gcp-cloud-run-setup.md](operations/gcp-cloud-run-setup.md)): strip the legacy roles, release once more to prove the narrow roles suffice, then delete the deployer JSON key and `GCP_SA_KEY`.
+- **Provider keys:** rotate the pre-theft keys, move the live-test keys to the `live-providers` environment and delete the repository copies ([secrets.md](operations/secrets.md#credential-inventory-and-rotation)).
+- **Disabled secret versions:** destroy version 1 of `composer-database-url` and `composer-database-migrator-url`, which hold the revoked database password ([incident record](archive/incident-history/2026-12-18-neon-credential-exposure.md)).
+- **`composer-encryption-key` version 1:** still enabled. Disable it only after a decrypt check proves no stored data needs it; never rotate `ENCRYPTION_KEY` blindly.
+- **Branch protection on `main`:** require the "CI required" check in place of the individual jobs, plus the code-owner and conversation rules. Decide how a solo maintainer approves (required checks, code owners and environment approval now; a second reviewer later).
+- **App Engine default service account** holds `roles/editor` and is unused by Composer: remove the role or the account.
+- **Google Picker key:** keep its API and referrer restrictions; remove the `localhost` referrer from the production key.
+- **`JWT_SECRET`** is exactly 32 bytes, the HS256 minimum. Use a longer random key at the next approved rotation (it signs everyone out once).
+
+**Engineering:**
+
+- **Leak and redaction review:** re-audit logs, traces, exceptions and API responses, and add redaction regression tests for workflow documents, execution events and rendered config.
+- **Rate limits:** audit admin key verification and provider calls (auth, password reset and run routes are already limited).
+- **Audit log of privileged actions** and key lifecycle: new `audit_events` table (actor, action, target, request id, no secret values), with retention. Needs an Alembic revision and a scope decision.
+- **Provider kill switch** that works without a deploy, for example an admin-only database flag checked in `build_chat_model` and the tool providers.
+- **Encryption key rotation tooling:** ciphertext has no key id, so rotation needs a versioned format and a re-encryption job.
+- **Neon roles:** split a schema-owner role for the migrator from a DML-only application role.
+- **Artifact Registry retention:** keep recorded rollback targets (for example the last 10 released digests) when a cleanup policy is added.
+- **Deploy workflow:** move "Record document dates" into its own job, so released code never runs in a job that later authenticates to Google. Pass the migrator database URL without a shell variable.
+- **Release tests not yet automated:** a real fork pull request against the secret boundary, and the previous release's code against a newly migrated schema.
+- **Release speed:** shard the backend test job; skip re-testing on `main` when the pushed tree equals a pull-request merge tree that already passed (needs a security review, because deploys trust push CI); consider a shorter observation window at 5%.

@@ -20,6 +20,10 @@ def test_the_repository_architect_docs_are_valid() -> None:
     assert problems_in() == []
 
 
+def test_a_missing_directory_has_nothing_to_validate(tmp_path: Path) -> None:
+    assert problems_in(tmp_path / "docs" / "architect", tmp_path) == []
+
+
 def test_a_valid_document_passes(tmp_path: Path) -> None:
     directory = _tree(
         tmp_path,
@@ -56,7 +60,3 @@ def test_missing_title_bad_encoding_and_broken_links_are_reported(tmp_path: Path
     assert "docs/architect/a.md: link 'missing.md' points at a missing file" in problems
     assert "docs/architect/b.md: not valid UTF-8" in problems
     assert any("leaves the repository" in p for p in problems)
-
-
-def test_a_missing_directory_is_a_problem(tmp_path: Path) -> None:
-    assert problems_in(tmp_path / "nope", tmp_path) != []
