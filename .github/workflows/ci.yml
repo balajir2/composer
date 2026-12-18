@@ -9,10 +9,78 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request supersedes the old run. Runs for main
+# are never cancelled: deploy-gcp.yml releases a commit only after its run
+# completes successfully.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # ─── Change classification (cost control) ─────────────────────────────
+  # A follow-up push to a pull request that touches only docs/architect/** (the
+  # builder-architect working notes, not shipped in the product) skips the heavy
+  # jobs below. Everything else, including every push to main, opened/reopened
+  # pull requests, and any diff that cannot be read, runs full CI. Logic and its
+  # tests: src/ci/changes.py, tests/unit/ci/test_changes.py.
+  classify-changes:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      architect_docs_only: ${{ steps.classify.outputs.architect_docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Classify the pushed range
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_ACTION: ${{ github.event.action }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: python -m src.ci.changes classify
+
+  # Runs on every commit: the architect documents are the one path that may skip
+  # heavy CI, so they get their own cheap check (src/ci/architect_docs.py).
+  architect-docs:
+    name: Architect documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Validate docs/architect
+        run: python -m src.ci.architect_docs
+
   lint-typecheck-test:
     name: Lint, typecheck, and test
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
 
     services:
       postgres:
@@ -34,17 +102,11 @@ jobs:
       DATABASE_URL: postgresql://composer_test:composer_test@localhost:5432/composer_test
       JWT_SECRET: ci-test-only-not-a-real-secret
       ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-      # Phase 2: LLM + Tavily keys (from repo secrets). Tests skip gracefully
-      # when a secret isn't set.
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-      SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
-      FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
-      BROWSERLESS_API_KEY: ${{ secrets.BROWSERLESS_API_KEY }}
-      LANGCHAIN_API_KEY: ${{ secrets.LANGCHAIN_API_KEY }}
+      # No provider API keys here on purpose. This job runs on every pull
+      # request and excludes `live` tests; every other test uses fake keys.
+      # Real-provider tests run in live-provider-smoke.yml, the only workflow
+      # that reads the provider secrets. The app itself never reads GitHub
+      # secrets: admins enter keys in the UI (src/security/key_sync.py).
 
     steps:
       - name: Checkout
@@ -95,7 +157,14 @@ jobs:
   # then the same gates a developer runs locally.
   frontend:
     name: Frontend (format, types, unit tests, build)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend
@@ -137,7 +206,14 @@ jobs:
   # (src/security/dependency_audit.py). Reports are kept as an artifact.
   dependency-audit:
     name: Dependency audit (pip-audit + npm audit)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -182,14 +258,96 @@ jobs:
           path: audit-reports/
           retention-days: 90
 
+  # The production audit above leaves out devDependencies because they never ship.
+  # Build and test tooling still runs on developer machines and CI runners (a Vite
+  # dev-server RCE and Windows cross-spawn injection went unflagged that way), so
+  # this job audits the whole npm tree through the same gate and allowlist. npm's
+  # own exit status never decides: the gate fails on critical/high and treats a
+  # report it cannot trust (registry error, unknown format) as an error.
+  tooling-audit:
+    name: Tooling audit (npm full tree, incl. dev)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Audit the full npm tree, dev dependencies included
+        run: |
+          mkdir -p audit-reports
+          npm ci --ignore-scripts --prefix frontend
+          # npm exits 1 when it finds advisories; the gate below decides.
+          npm audit --json --prefix frontend > audit-reports/npm-full-audit.json || true
+          test -s audit-reports/npm-full-audit.json
+          python -m src.security.dependency_audit npm audit-reports/npm-full-audit.json \
+            --allowlist security/audit-allowlist.json --label "npm (full tree, incl. dev)" \
+            --report audit-reports/npm-full-audit-report.md
+
+      - name: Upload tooling audit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tooling-audit-report
+          path: audit-reports/
+          retention-days: 90
+
   secret-scan:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout (full history)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # Proves the rules still catch a real-looking credential with this repo's
+      # config (allowlist included), so a too-broad allowlist entry cannot turn
+      # the scan below into a silent pass. The secrets are generated here, at
+      # random, and never written into the repository.
+      - name: Detector self-test (synthetic secrets must fail)
+        run: |
+          set -euo pipefail
+          probe="$RUNNER_TEMP/gitleaks-probe"
+          mkdir -p "$probe"
+          python3 - "$probe/leak.env" <<'PY'
+          import secrets, string, sys
+          b32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+          alnum = string.ascii_letters + string.digits
+          aws = "AKIA" + "".join(secrets.choice(b32) for _ in range(16))
+          gh = "ghp_" + "".join(secrets.choice(alnum) for _ in range(36))
+          with open(sys.argv[1], "w") as fh:
+              fh.write(f"AWS_ACCESS_KEY_ID={aws}\nGITHUB_TOKEN={gh}\n")
+          PY
+          set +e
+          docker run --rm -v "$probe:/probe" -v "$PWD/.gitleaks.toml:/cfg.toml:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.0@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 \
+            dir /probe --config /cfg.toml --redact --no-banner --exit-code 1
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "::error::gitleaks did not flag synthetic secrets (exit $code); the rules or allowlist are broken."
+            exit 1
+          fi
+          echo "gitleaks flagged the synthetic secrets as expected."
 
       # Pinned by digest; rules + the reviewed placeholder allowlist live in
       # .gitleaks.toml. Scans every commit, so a secret that was committed and
@@ -216,7 +374,14 @@ jobs:
   # packages). Exceptions go in .trivyignore.yaml with an expiry date.
   container-scan:
     name: Container scan (Trivy)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -289,11 +454,17 @@ jobs:
   # candidates for a nightly job rather than every PR.
   e2e-smoke:
     name: E2E smoke (Playwright)
+    needs: classify-changes
+    # Skipped only for a pull-request push that changes nothing but docs/architect/**
+    # (src/ci/changes.py). The "CI required" job fails if this is skipped otherwise.
+    if: needs.classify-changes.outputs.architect_docs_only != 'true'
     # Pinned, not ubuntu-latest: `latest` moved to Ubuntu 26.04, which Playwright
     # 1.59 cannot install browser dependencies for. Move this back (or bump
     # Playwright) once the supported-OS list includes it.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
 
     services:
       postgres:
@@ -395,6 +566,24 @@ jobs:
           PW_BASE_URL: http://localhost:3000
         run: npx playwright test e2e/auth.spec.ts e2e/security-headers.spec.ts e2e/builder-race.spec.ts e2e/docs.spec.ts e2e/shell.spec.ts
 
+      # The secrets above are throwaway values, so they double as canaries: none
+      # may appear in server logs, Playwright output, or the public JavaScript.
+      - name: No secret values in logs, artifacts or the client bundle
+        if: always()
+        env:
+          NEXTAUTH_SECRET: ci-e2e-smoke-only-not-a-real-secret-0123456789
+        run: |
+          set -uo pipefail
+          paths=("$RUNNER_TEMP/uvicorn.log" "$RUNNER_TEMP/next.log" frontend/playwright-report frontend/test-results frontend/.next/static)
+          found=0
+          for value in "$JWT_SECRET" "$ENCRYPTION_KEY" "$NEXTAUTH_SECRET"; do
+            if grep -rqF -- "$value" "${paths[@]}" 2>/dev/null; then
+              echo "::error::a test secret value was found in logs, artifacts or the client bundle"
+              found=1
+            fi
+          done
+          exit "$found"
+
       - name: Upload Playwright artifacts and server logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -407,3 +596,41 @@ jobs:
             ${{ runner.temp }}/next.log
           if-no-files-found: ignore
           retention-days: 14
+
+  # ─── One stable required check ───────────────────────────────────────
+  # Branch protection should require only this job. It always runs, and it fails
+  # when classification failed, when any job failed or was cancelled, or when a
+  # heavy job was skipped for a change that needed full CI (src/ci/changes.py
+  # `verdict`), so an intentional skip can never turn a code change green.
+  ci-required:
+    name: CI required
+    if: always()
+    needs:
+      - classify-changes
+      - architect-docs
+      - secret-scan
+      - lint-typecheck-test
+      - frontend
+      - dependency-audit
+      - tooling-audit
+      - container-scan
+      - e2e-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check every job's result
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.classify-changes.outputs.architect_docs_only }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: python -m src.ci.changes verdict

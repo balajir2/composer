@@ -50,9 +50,7 @@ unless noted.
 | `NEXT_PUBLIC_COMPOSER_API_URL` | HTTPS URL of the deployed backend (e.g. the Cloud Run `composer-backend` URL) — used by the API client and the NextAuth Credentials provider |
 | `NEXTAUTH_SECRET` | 32-byte hex string — generate with `openssl rand -hex 32`. Unique per environment. |
 | `NEXTAUTH_URL` | The frontend's own public URL (e.g. `https://composer.example.com`) |
-| `AZURE_AD_TENANT_ID` / `AZURE_AD_CLIENT_ID` / `AZURE_AD_CLIENT_SECRET` | Only if Azure SSO is enabled — see [azure-sso.md](azure-sso.md) |
 | `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY` | Optional: the Google Picker API key for the Drive folder picker (the Cloud Run pipeline passes it as a build arg) |
-| `NEXT_PUBLIC_AZURE_SSO_ENABLED` | `true` to show the "Continue with Azure" button on `/login`; `false` otherwise |
 
 All backend-side concerns — `DATABASE_URL`, `JWT_SECRET`, `ENCRYPTION_KEY`, LLM provider keys,
 LangSmith tracing — belong to the backend's own host, not this Vercel project. See
@@ -128,6 +126,5 @@ implemented, and would break real-time execution streaming.
 - [postgres-setup.md](postgres-setup.md) — Neon provisioning, `DATABASE_URL` format
 - [llm-keys.md](llm-keys.md) — LLM key storage; `composer keys sync --target vercel` (a secondary
   key-distribution channel, independent of where the backend itself runs)
-- [azure-sso.md](azure-sso.md) — Azure AD env vars referenced in §2
 - [admin-operations.md](admin-operations.md) — post-deploy admin tasks
 - [monitoring.md](monitoring.md) — log drain, LangSmith, error rate setup

@@ -100,7 +100,7 @@ The whole loop is what most agentic-AI teams build from scratch: prompt + tool d
 ### Authentication & authorisation
 
 - **Three-layer auth**: NextAuth v5 (frontend session) → Composer JWT HS256 (backend) → per-user API keys (`ck_...`, bcrypt-hashed) for external invokes
-- **SSO support**: Azure AD via NextAuth's AzureAD provider, plus username/password fallback
+- **Sign-in**: email and password (standalone) or the host platform's JWT (embedded); no SSO integration (the legacy Azure AD path was removed on 2026-12-18)
 - **RBAC**: admin / member roles with explicit `Depends(ensure_admin)` enforcement at every API surface
 - **404 not 403** on cross-user reads — existence isn't leaked
 - **Owner-only delete** even for admins — protects against accidental erasure of another user's work
@@ -170,7 +170,7 @@ cd frontend && npm run dev                          # frontend (in another termi
 
 Open http://localhost:3000 and click into the Templates gallery to start building. Full walkthrough: [`docs/getting-started.md`](docs/getting-started.md).
 
-In **dev mode** (no `ENVIRONMENT=production` env var set) Composer accepts an unauthenticated fallback user `dev`, so you can start clicking around immediately without provisioning Azure SSO.
+In **dev mode** (no `ENVIRONMENT=production` env var set) Composer accepts an unauthenticated fallback user `dev`, so you can start clicking around immediately without creating an account.
 
 ---
 
@@ -222,7 +222,7 @@ Deeper architecture: [`docs/architecture.md`](docs/architecture.md).
 | **Vector DBs** | Pinecone · Qdrant · Chroma · Weaviate · Milvus (query + upsert) |
 | **Tool providers** | Tavily · Firecrawl · Serper · Browserless · Gamma · Arcade · MCP (static + OAuth) |
 | **Frontend** | Next.js 16 App Router, React 19, TypeScript 5.9, Tailwind 4, shadcn/ui, React Flow (Node 24) |
-| **Auth** | NextAuth v5 (Azure AD / Credentials) · Composer JWT (HS256) · per-user API keys |
+| **Auth** | NextAuth v5 (Credentials) · Composer JWT (HS256) · per-user API keys |
 | **Real-time** | WebSocket — node-by-node execution events |
 | **Encryption at rest** | `cryptography` AES-256-GCM |
 | **Sandboxing** | `simpleeval` (expressions); `e2b-code-interpreter` is a declared dependency but no node uses it |
@@ -322,7 +322,7 @@ Composer is **operational end-to-end** and in early commercial hardening:
 
 - **Backend**: FastAPI + Postgres + LangGraph, all node types implemented + tested
 - **Frontend**: Next.js 16 canvas + runs page + admin console, all role-aware audiences shipped
-- **Auth**: standalone username/password, Azure AD SSO, embedded JWT (for hosting Composer as a module inside a larger platform), per-user API keys
+- **Auth**: standalone username/password, embedded JWT (for hosting Composer as a module inside a larger platform), per-user API keys
 - **Reference content**: 21 templates seed into every fresh deployment
 - **Operations**: full runbook collection + DR procedures + incident-response playbook
 - **SaaS readiness**: security / privacy / compliance / SLA / pricing / legal templates ready for customer review

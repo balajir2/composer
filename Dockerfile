@@ -62,8 +62,9 @@ WORKDIR /app
 # CI and deploy builds use a layer cache keyed on this instruction's text, so
 # without a changing input this upgrade layer is reused forever and new
 # security fixes never land. Bump SECURITY_REFRESH whenever the image scan
-# reports a fixed OS package (last bumped for CVE-2026-124851, libzstd1).
-ARG SECURITY_REFRESH=2026-11-28
+# reports a fixed OS package (last bumped for CVE-2026-136270, libc-bin, and
+# CVE-2026-107494 / CVE-2026-124709, openssl).
+ARG SECURITY_REFRESH=2026-12-11
 RUN echo "security refresh ${SECURITY_REFRESH}" \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \

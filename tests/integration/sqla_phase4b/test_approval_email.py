@@ -10,9 +10,9 @@ import logging
 import time
 from datetime import UTC, datetime, timedelta
 
+import jwt as pyjwt
 import pytest
 from httpx import AsyncClient
-from jose import jwt as jose_jwt
 
 from src.config import get_settings
 from src.security.jwt import ApprovalEmailTokenPayload
@@ -86,7 +86,7 @@ async def build_invalid_case(
             iat=now,
             exp=now + 3600,
         )
-        return eid, jose_jwt.encode(claims.model_dump(), "other", algorithm="HS256")
+        return eid, pyjwt.encode(claims.model_dump(), "other", algorithm="HS256")
     if case == "expired":
         ttl = get_settings().approval_link_ttl_hours
         with monkeypatch.context() as m:

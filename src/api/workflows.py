@@ -909,7 +909,7 @@ async def grant_workflow_assignment(
             # is in a state the grant cannot record. Never names the target.
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "your account has no user record; sign in through SSO before granting access",
+                "your account has no user record; sign in with a Composer account before granting access",
             ) from exc
         raise HTTPException(404, f"Workflow {workflow_id!r} not found.") from exc
     except AlreadyExists as exc:

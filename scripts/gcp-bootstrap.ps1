@@ -47,7 +47,7 @@ param(
     [string]$FrontendDomain = "",         # optional custom domain, e.g. composer.example.com
     [switch]$SkipSecrets,
     [switch]$SkipBuild,
-    [switch]$AllowUnauthenticated = $true # Cloud Run public access; flip false for SSO-only deployments
+    [switch]$AllowUnauthenticated = $true # Cloud Run public access
 )
 
 $ErrorActionPreference = 'Stop'

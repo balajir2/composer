@@ -66,7 +66,7 @@ def test_forgot_password_unknown_email_still_returns_204_no_email_sent(
     mock_send.assert_not_awaited()
 
 
-def test_forgot_password_sso_only_account_returns_204_no_email_sent(
+def test_forgot_password_passwordless_account_returns_204_no_email_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, _ = _client(monkeypatch)

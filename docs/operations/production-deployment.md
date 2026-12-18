@@ -2,7 +2,7 @@
 
 > **Maintained by:** Balaji Rajan (`balajirajan@gmail.com`)
 > **Audience:** the engineer or platform team standing up Composer for production traffic.
-> **Companion runbooks:** [postgres-setup.md](postgres-setup.md), [llm-keys.md](llm-keys.md), [vercel-setup.md](vercel-setup.md), [azure-sso.md](azure-sso.md), [monitoring.md](monitoring.md), [admin-operations.md](admin-operations.md), [incident-response.md](incident-response.md), [disaster-recovery.md](disaster-recovery.md), [observability.md](observability.md), [scaling.md](scaling.md).
+> **Companion runbooks:** [postgres-setup.md](postgres-setup.md), [llm-keys.md](llm-keys.md), [vercel-setup.md](vercel-setup.md), [monitoring.md](monitoring.md), [admin-operations.md](admin-operations.md), [incident-response.md](incident-response.md), [disaster-recovery.md](disaster-recovery.md), [observability.md](observability.md), [scaling.md](scaling.md).
 
 This runbook is the **end-to-end checklist** for going live. It is not a replacement for the per-component runbooks above — those have the deep detail. This one keeps the order and the cross-component dependencies in one place so nothing gets skipped.
 
@@ -20,7 +20,7 @@ Decisions you'll be locked into until the next major maintenance window. Make th
 | Database host | Neon (recommended) / RDS / self-hosted Postgres | Neon's branching + PITR shorten DR drills considerably. |
 | Backend host | Fly / Render / Cloud Run / your container platform | Must be **long-lived** for WebSocket support; not Vercel Serverless Functions. |
 | Frontend host | GCP Cloud Run (current deployment); Vercel is supported as an alternate | The frontend is a Next.js 16 App Router server application, not a static-only export. |
-| Auth mode | Standalone (username/password) / Azure AD SSO / Embedded (IE-issued JWT) | SSO recommended for any customer-facing deployment. See [azure-sso.md](azure-sso.md). |
+| Auth mode | Standalone (username/password) / Embedded (IE-issued JWT) | Composer has no SSO integration: the legacy Azure AD path was removed on 2026-12-18. |
 | LangSmith tracing | Enabled / disabled | Strongly recommended; opt out only if your privacy policy demands it. |
 | Initial admin email | A real human's email | Not a shared inbox; promote a second admin on Day 1 ([../admin-guide.md](../admin-guide.md)). |
 | Backup region | Same as primary / cross-region | Cross-region adds resilience at the cost of egress fees. |
@@ -42,11 +42,11 @@ Walk through [postgres-setup.md](postgres-setup.md). The end state:
 
 ### 1.1a Apply release migrations before backend startup
 
-**On GCP Cloud Run with the GitHub Actions pipeline, this happens automatically.** `.github/workflows/deploy-gcp.yml` runs `uv run alembic upgrade head`, then `uv run alembic current`, against the `composer-database-url` secret (direct, non-pooler endpoint) right before `gcloud run deploy`. Alembic is the only migration tool (Prisma was removed in SQLAlchemy migration phase 6; before that the workflow also ran `prisma migrate deploy`). If a migration fails, the deploy stops and the previous revision keeps serving. Since the old revision briefly runs against the new schema, migrations must be additive and backward-compatible. The one deliberate exception is `0006_drop_legacy_tables` (phase 7), a contract step that the previous image tolerates only for runs that aren't resumed or deleted during the swap; it shipped with no active runs and no approvals or deletes until the `/ready` smoke test passed (see "Rolling back across the phase 7 cleanup"). Run the steps below by hand for first-time setup, for other hosts, or to check a database.
+**On GCP Cloud Run with the GitHub Actions pipeline, this happens automatically.** The release workflow's `migrate` job (migrator identity, after approval) runs `uv run alembic upgrade head` against the Neon direct endpoint in the secret `composer-database-migrator-url`, then `python -m src.db.migration_status` proves the database is at the code's head, all before any revision is deployed. (A manual rollback to an older commit is the one exception: see [Rollback](#rollback).) Alembic is the only migration tool. If a migration fails, the release stops and the previous revision keeps serving. Because the old revision runs on the new schema during and after every release, migrations must be expand-only (see [Deploy flow](#deploy-flow)). Run the steps below by hand for first-time setup, for other hosts, or to check a database.
 
-Deploys are serialised: the workflow's `concurrency` group (`deploy-gcp-production`, no cancellation) makes a second push to `main` wait for the running deploy rather than run alongside it. If several pushes queue up, only the newest waiting run deploys, which is the latest `main`.
+Releases are serialised: the workflow's `concurrency` group (`deploy-gcp-production`, no cancellation) makes a later run wait for the running release rather than run alongside it. A newer pending run replaces an older pending one, and the release skips a commit that is no longer the head of `main`.
 
-If `alembic upgrade head` fails, fix the cause and re-run the deploy job: the step is idempotent, and each revision runs in one transaction, so a failed revision leaves nothing half-applied. Rolling back a Cloud Run revision needs no database action (see [Rollback](#rollback)).
+If `alembic upgrade head` fails, fix the cause and dispatch the release again: the step is idempotent, and each revision runs in one transaction, so a failed revision leaves nothing half-applied. Rolling back a Cloud Run revision needs no database action (see [Rollback](#rollback)).
 
 **The image does not contain `alembic.ini`** (the Dockerfile copies only `pyproject.toml`, `uv.lock`, `README.md` and `src/`), so the `alembic` CLI cannot run inside the container, for example through `gcloud run jobs execute` or a shell in the instance. Migrations run only from a repository checkout: the deploy workflow's checkout, or yours.
 
@@ -106,14 +106,14 @@ Walk through [vercel-setup.md](vercel-setup.md). The end state:
 
 ## Phase 2 — Configure environment variables
 
-Set the following on the backend host's environment. Anything marked **required** must be set; anything marked **recommended** has a sensible default but you almost always want to override it.
+On Cloud Run the environment is declared in `deploy/cloudrun/backend.toml` and `frontend.toml` (plain values under `[env]`, Secret Manager references pinned to a version under `[secrets]`) and applied whole by every release; change it by pull request, not on the service. Outside Cloud Run, set the following on the backend host's environment. Anything marked **required** must be set; anything marked **recommended** has a sensible default but you almost always want to override it.
 
 ### Required — application
 
 ```bash
 DATABASE_URL=postgresql://user:pass@host/composer  # 1.1 above
 JWT_SECRET=<openssl rand -hex 32>                  # session signing
-ENCRYPTION_KEY=<openssl rand -hex 32>              # secrets at rest (AES-256-GCM)
+ENCRYPTION_KEY=<openssl rand -base64 32>           # secrets at rest (AES-256-GCM); base64 of 32 bytes
 ENVIRONMENT=production                             # disables dev-mode auth fallback
 COMPOSER_DEPLOYMENT_MODE=standalone                # or 'embedded' if running inside IE
 ```
@@ -126,16 +126,6 @@ ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 These can be added after deployment via the admin UI (Admin → Models & keys → API keys), but at least one must be set or admins can't run a smoke test.
-
-### Recommended — SSO
-
-```bash
-SSO_ENABLED=true
-SSO_AZURE_AD_TENANT_ID=...
-SSO_AZURE_AD_EXPECTED_AUDIENCE=...
-```
-
-These are the backend variables. The frontend (NextAuth) needs its own `AZURE_AD_CLIENT_ID`, `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_SECRET` and `NEXT_PUBLIC_AZURE_SSO_ENABLED`; see [azure-sso.md](azure-sso.md) for both sets and a known build-time gap. Set even if you're rolling out SSO post-launch — turning it on is a settings change, not a redeploy.
 
 ### Recommended — observability
 
@@ -203,12 +193,7 @@ Standalone deployments:
 3. Sign out and sign back in. The admin nav appears.
 4. Rotate the password to something the human will remember.
 
-Azure SSO deployments:
-
-1. Sign in via `https://composer.your-org.com/auth/sso-callback` with the admin's Azure AD account.
-2. The first SSO sign-in auto-creates the user with `member` role.
-3. Promote via SQL as above.
-4. Subsequent admins are promoted via the admin UI (Admin → Users → role toggle).
+Subsequent admins are promoted via the admin UI (Admin → Users → role toggle).
 
 **Done when**: the admin can see Admin → Users, Admin → Models & keys, Admin → Tools & MCP in the left nav.
 
@@ -224,16 +209,9 @@ If you've also set the keys as backend env vars (Phase 2), the `composer keys sy
 
 **Done when**: Admin → Models & keys → Models shows at least one verified model, with `verificationStatus=ok`.
 
-## Phase 6 — Configure SSO (if not done in Phase 1)
+## Phase 6 — Single sign-on (not offered)
 
-Walk through [azure-sso.md](azure-sso.md). End state:
-
-- Azure AD app registered with the right reply URLs
-- `SSO_ENABLED`, `SSO_AZURE_AD_TENANT_ID` and `SSO_AZURE_AD_EXPECTED_AUDIENCE` set on the backend, and the `AZURE_AD_*` variables on the frontend
-- A test sign-in from a non-admin Azure account succeeds and creates a `member` user
-- The admin UI shows the new user
-
-**Done when**: a clean-slate test user can sign in via SSO and reach the runs page.
+Composer has no single sign-on: the legacy Azure AD path was removed on 2026-12-18 (see the CHANGELOG). Users sign in with email and password (standalone) or through the host platform (embedded). A future SSO integration will be designed and reviewed as a new feature. Go on to Phase 7.
 
 ## Phase 7 — Wire monitoring + alerting
 
@@ -342,17 +320,99 @@ Startup budget: the SQLAlchemy connect retry and the saver pool open retry run i
 - Never run `AsyncPostgresSaver.setup()`; the saver's tables are Alembic revision 0004, and the app checks the saver schema version at startup.
 - Never point a 2 s Cloud Run startup probe at `/ready`. Occasional Neon cold-start 503s from `/ready` are accepted; a short probe would turn them into restart loops.
 
+## Deploy flow
+
+Production releases are keyless, gated and reversible (ADR-0045). The workflow is `.github/workflows/deploy-gcp.yml`. One-time setup (Workload Identity Federation, identities, GitHub environments, the smoke account) is in [gcp-cloud-run-setup.md](gcp-cloud-run-setup.md#step-5--keyless-deploys-github-actions); none of this works until that bootstrap is done.
+
+### How a release flows
+
+A release starts when **CI finishes successfully for a push to `main`** (`workflow_run`), or when you dispatch the workflow by hand with a commit SHA. Every commit on `main` releases, docs-only commits included. Only one release runs at a time and none is cancelled midway; a newer pending run replaces an older pending one, and a commit that is no longer the head of `main` is skipped.
+
+| Job | Identity / environment | What it does |
+|---|---|---|
+| `verify` | none (no cloud access) | Confirms the CI run succeeded for a push to this repository's `main` and that the commit is `main`'s head (manual runs: the commit is on `main` and has a successful CI run). |
+| `build` | `composer-builder`, `production-build` | Builds each image once from that commit, pushes it tagged by commit SHA (never `latest`) with SBOM and provenance attestations, then resolves the pushed image index to its single `linux/amd64` image and scans that **runtime digest** with Trivy. Every later step deploys and verifies the runtime digest; the index digest is kept as the SBOM/provenance anchor. |
+| `approve` | `production` (required reviewer) | Waits for a human. Holds no secrets and no cloud access. |
+| `migrate` | `composer-migrator`, `production-migrate` | Reads the Neon **direct** URL from the secret `composer-database-migrator-url`, checks the database state, runs `alembic upgrade head`, then `python -m src.db.migration_status` to prove the database is at the code's head. A manual dispatch of an older commit may meet a newer schema; it then skips migrations and records a warning, unless the rollback would cross a contract step, which fails the job (see "The database during a rollback" under [Rollback](#rollback)). |
+| `release` | `composer-deployer`, `production-deploy` | `python3 -m src.release.cloudrun release`: canary deploy, smoke tests, traffic shift, automatic rollback (below). |
+
+The release runs from this commit's checkout, so the code, the migration and the service configs in `deploy/cloudrun/backend.toml` and `frontend.toml` always match.
+
+### Approving a release
+
+Open the workflow run (Actions → Deploy to production). The `build` job's summary ("Up for approval") shows the commit the images were built from, the `main` commit the release configuration comes from, and, for the backend and frontend, the scanned runtime image (what Cloud Run will run) and the index it came from (where the SBOM and provenance live); its Trivy reports are the `release-trivy-reports` artifact. Check that the commit is the one you expect and the scan is clean, then use Review deployments → `production` → Approve. Rejecting stops the release before anything touches the database. The approval times out; dispatch again if it lapses.
+
+**Re-runs are refused.** `migrate` and `release` fail on any re-run attempt, because re-running one job would reuse an earlier run's approval and outputs. Every release, including a retry, is a new dispatch with the commit SHA, through verification and approval again.
+
+### What the release does
+
+For the backend, then the frontend:
+
+1. Records the revision serving 100% of traffic (the rollback target). If traffic on a service is already **split**, the release refuses to start: an earlier release or an operator is mid-change (see [When a release fails mid-way](#when-a-release-fails-mid-way)).
+2. Deploys a candidate revision with `--no-traffic` and the tag `c-<first 12 characters of the SHA>`, from the complete declarative config in one `gcloud run deploy`. Nothing configured by hand on the service survives; production settings change by pull request in `deploy/cloudrun/*.toml`. Secrets are pinned to version numbers, and the services run as `composer-backend-runtime` and `composer-frontend-runtime`.
+3. Registers the candidate and its tag for cleanup, then verifies Cloud Run recorded exactly the scanned runtime image, by full reference (`spec.containers[0].image` and `status.imageDigest`). Why the runtime digest and not the index: Buildx pushes an OCI index whenever it attaches an SBOM or provenance, and Cloud Run resolves an index to its `linux/amd64` image and records that image's digest. `src/release/digest.py` picks that image in the `build` job, after checking the index bytes it read hash to the digest Buildx reported, and fails closed unless there is exactly one `linux/amd64` image. The 2026-12-18 first keyless canary deployed the index digest and was refused here.
+4. Smoke-tests the candidate's tag URL. Backend: `GET /ready`, `POST /auth/login` with the dedicated non-admin smoke account, `GET /auth/me`, `GET /workflows`. Frontend: `/login` returns 200 and carries the Content-Security-Policy header.
+5. Shifts traffic 5%, then 25%, then 100%, probing the **public** URL during an observation window (120 s by default) at each step with liveness (`/health`) and the authenticated reads; not `/ready`, because the previous revision shares that URL and its `/ready` is 503 once the schema moved past it. The frontend shifts only after the backend has been promoted.
+
+### Reading the release summary and evidence
+
+- **Job summary** (bottom of the run page): the "Approved release" table (commit, runtime images and their indexes, who started it) and the "Release record" table: commit, database revision, actor, run link, outcome, whether production traffic was restored and whether candidate-tag cleanup completed, and per service the runtime image, index digest, candidate revision, rollback target, traffic steps completed, whether it was restored and whether its tag was removed. A failure adds a "Failure" row with the reason, and a failed tag removal its own row.
+- **`release-evidence` artifact** (`release-evidence.json`, kept 400 days): the same facts as JSON, including each candidate's Cloud Run conditions when it failed. `outcome` is `promoted`, `rolled_back` (traffic restored and every candidate tag removed), `rolled_back_cleanup_incomplete` (traffic restored, but a candidate tag URL is still live: remove it, below), `rollback_failed` (traffic could not be restored: act at once, see break-glass), `rollback_interrupted` (a second cancel or an unexpected error cut the rollback short: check both services' traffic and tags by hand at once) or `not_started` (refused before any candidate was deployed, for example because traffic was already split). `traffic_restored` and `cleanup_complete` report the two halves separately. Once a rollback starts, the release ignores further cancel signals so it can finish.
+
+### Automatic rollback
+
+Any failure after the first revision is deployed (a failed deploy, a wrong digest, a failed smoke test, a failed probe during the shift) restores **both** services to their recorded revisions at 100% and fails the workflow. A service whose traffic never moved is left alone (no `update-traffic` call); a restored one is re-read to prove it serves 100% on its old revision. Every candidate tag the release created is then removed, found from the live service rather than from bookkeeping, so a deploy that failed part-way loses its tag too. The database is not touched: migrations are expand-only, so the previous revision keeps working on the new schema. If a migration or an earlier job fails, no revision has been deployed and the old one keeps serving.
+
+### Migrations are expand-only
+
+The previous revision serves on the new schema throughout a release and after a rollback, so every migration must be backward compatible: add columns and tables, do not remove or rename what the running revision uses. `tests/unit/test_migration_policy.py` refuses a destructive upgrade unless the revision declares `CONTRACT_STEP = "<what is removed>; unused since <release>"`; ship the contract step in a later release, after no running revision needs the old shape. The same marker blocks any later rollback to code older than that revision. Every revision after `0008` must also classify itself: exactly one of `EXPAND_ONLY = True` or `CONTRACT_STEP` (see "Writing a migration" in [getting-started.md](../getting-started.md#writing-a-migration)); CI fails otherwise, and a rollback across an unclassified revision is refused like one across a contract step. **Production is never downgraded.** `alembic downgrade` stays a development tool; a bad migration is fixed forward with a new revision, or in the worst case recovered by point-in-time restore ([disaster-recovery.md](disaster-recovery.md)).
+
+`src/db/migrations/env.py` takes an advisory lock so two migrations cannot run at once, and bounds the run: it waits at most 120 s for the lock (`advisory_lock_wait`), sets `lock_timeout` to 10 s for the DDL and `statement_timeout` to 10 min. A failure there stops the release safely; dispatch it again. The workflow does not pass overrides: a migration known to need longer is run by hand first, through the migrator's direct endpoint, with `alembic -x key=value upgrade head` (for example `-x statement_timeout=30min`). An unknown key is refused, so a typo cannot silently keep the default.
+
 ## Rollback
 
-If the deployment misbehaves materially:
+Prefer rollback over forward-fix during an incident, then investigate calmly. In order of preference:
+
+1. **Automatic.** A release that fails restores the previous revisions by itself. Check the release summary shows `rolled_back`.
+2. **Dispatch an older tested commit.** Actions → Deploy to production → Run workflow, with the full 40-character SHA of an earlier commit on `main` that passed CI. It goes through the same verification, build, approval, migrate, canary and checks, and leaves a release record. This is the normal manual rollback (see the note on the database below). Only the **images** come from the older commit: the release configuration (`deploy/cloudrun/*.toml`, pinned secret versions, CORS origins) and the release tooling come from `main` as verified, so a rollback never brings back a rotated (possibly leaked) secret version. If the older code needs a setting `main` has since removed, its candidate fails its checks and nothing changes.
+3. **Break-glass: move traffic by hand.** When Actions or WIF is unavailable:
+
+   ```bash
+   gcloud run revisions list --service=composer-backend --region=us-central1
+   gcloud run services update-traffic composer-backend --region=us-central1 \
+     --to-revisions=<previous-revision>=100
+   # repeat for composer-frontend if it was released too
+   ```
+
+   Roll the frontend back with the backend only if the release changed the API contract. Record what you did in the incident notes, then fix the cause and release normally.
+
+**The database during a rollback.** Rolling back the image never rolls back the database. An older commit usually does not know the newest Alembic revision; the `migrate` job sees that (state `newer`), skips migrations, records a warning in the summary, and tells the release so. Only a manual dispatch may do this: an automatic release that meets an unknown revision fails before deploying. It is safe only because the revisions in between are expand-only, so older code runs on the newer schema, and the workflow checks that rather than assuming it. Before anything deploys, `migration_status --allow-newer` runs the contract guard (`src/db/rollback_guard.py`) against `main`'s revision history. It walks from the database revision down to the target commit's head and **refuses the rollback if any revision in between declares `CONTRACT_STEP`**, printing `Rollback refused:` with each blocking revision and its description. It also refuses when a revision in between declares neither `EXPAND_ONLY = True` nor `CONTRACT_STEP` (only `0001`–`0008` may, being older than the rule), and when it cannot prove the history linear and complete: several heads, a merge or branch point, a missing or duplicated revision, a target head that `main` does not know or that is not an ancestor of the database revision, or a malformed marker. The `migrate` job then fails, so the `release` job never starts: no candidate revision, no traffic change. There is no flag to skip the guard. If it refuses, do not try to work around it: roll forward with a fix, or restore the database from a point in time before the contract step ([disaster-recovery.md](disaster-recovery.md)) and only then deploy the older image. Today the one contract step in the history is `0006_drop_legacy_tables`, so any commit whose head is older than 0006 is refused. The older candidate's `/ready` truthfully reports `schema: mismatch` (503); the release accepts exactly that answer (database and runtime ready, schema mismatch) and only when the `migrate` job proved the schema is newer. While traffic is split, the release probes the public URL with `/health` and authenticated reads, never `/ready`, because the revision not yet replaced shares that URL. Do not make `/ready` the Cloud Run startup probe.
+
+### When a release fails mid-way
+
+- **Rolled back cleanly** (`rolled_back`): production is on the old revisions at 100% and no candidate tag URL is left. Read the failure row, fix, and release again. The candidate revision itself lingers with no traffic; its conditions are in the evidence.
+- **Rolled back, cleanup incomplete** (`rolled_back_cleanup_incomplete`): production is on the old revisions at 100%, but a candidate is still reachable at its `c-<sha12>` tag URL. Remove only the tag, which changes no traffic: `gcloud run services update-traffic <service> --region=us-central1 --remove-tags=c-<sha12>`, then confirm with `gcloud run services describe <service> --region=us-central1 --format='yaml(status.traffic)'` that the old revision still has 100% and the tag is gone.
+- **Traffic is split** (a run was cancelled or killed mid-shift, or `rollback_failed`): the next release refuses with "traffic is split". Look at `gcloud run services describe <service> --region=us-central1 --format='yaml(status.traffic)'`, decide which revision should serve, and set it with `update-traffic --to-revisions=<rev>=100` for **each** service. Then dispatch a release. Do not delete the candidate before you have read its conditions in the evidence or `gcloud run revisions describe`.
+- **Migration job failed:** nothing was deployed. Fix and dispatch again; the upgrade is idempotent and each revision runs in one transaction. Locks that time out (10 s) mean a writer held a table: dispatch again.
+- **Approval or build failed:** nothing was deployed or changed.
+
+### Break-glass access
+
+Normal operation needs no human cloud credentials. If the pipeline is unavailable and you must act (revoke traffic, deploy a known-good revision), do it as a project Owner with your own gcloud login, use the narrowest command (`update-traffic`, `services update-traffic`), and write down what you did and why. Never create a service-account key for this; if WIF is the broken part, disable the provider rather than working around it ([incident-response.md](incident-response.md#a-deploy-credential-or-the-release-pipeline-is-compromised)).
+
+### Other failure modes
 
 | Failure mode | Rollback path |
 |---|---|
-| Backend won't start / crashes on boot | Roll back the container image to the previous tag; investigate offline. |
-| Database migration applied something destructive | Restore from PITR to a pre-migration timestamp ([disaster-recovery.md](disaster-recovery.md)); fix the migration in code; re-apply. |
-| Frontend renders white screen after deploy | On Cloud Run, shift `composer-frontend` traffic to the previous revision (`gcloud run services update-traffic composer-frontend --to-revisions=<previous-rev>=100 --region=<REGION>`). On the alternate Vercel path, roll back the Vercel deployment (one click in the Vercel UI). |
-| Auth misconfigured (nobody can sign in) | If you have backend SSH/exec, fix env vars + restart. If not, redeploy with corrected env. |
-| Encryption key rotated incorrectly (existing secrets unreadable) | Restore database from backup, restore prior encryption key, retry rotation more carefully. **The key is more important than any single secret encrypted with it** — never rotate without a tested restore plan. |
+| Backend won't start / crashes on boot | The candidate fails its checks and the release rolls back by itself. If a bad revision is already serving, dispatch an older commit or shift traffic as above. |
+| Database migration applied something destructive | Restore from PITR to a pre-migration timestamp ([disaster-recovery.md](disaster-recovery.md)); fix the migration in code with a new revision; release. The expand-only policy and `CONTRACT_STEP` check exist to stop this. |
+| Frontend renders white screen after deploy | Shift `composer-frontend` traffic to the previous revision (`gcloud run services update-traffic composer-frontend --to-revisions=<previous-rev>=100 --region=<REGION>`). On the alternate Vercel path, roll back the Vercel deployment (one click in the Vercel UI). |
+| Auth misconfigured (nobody can sign in) | Settings are in `deploy/cloudrun/*.toml` and Secret Manager: fix by pull request and release, or shift traffic back. |
+| Encryption key rotated incorrectly (existing secrets unreadable) | Restore database from backup, restore prior encryption key, retry rotation more carefully. **The key is more important than any single secret encrypted with it** — never rotate without a tested restore plan ([secrets.md](secrets.md#credential-inventory-and-rotation)). |
+
+### Historical notes: rolling back across older migrations
+
+The sections below record how earlier migrations were handled before the expand-only release flow. They describe `alembic downgrade` commands that are **not** part of a production release now (production is never downgraded, above); keep them for reading a database or image from that period, and for a deliberate break-glass recovery. The lock timeout in the Insights notes was 5 s then; it is 10 s now.
 
 ### Rolling back across the Prisma removal (SQLAlchemy migration phase 6)
 
@@ -398,7 +458,6 @@ The general principle: **prefer rollback over forward-fix during an incident**. 
 - [postgres-setup.md](postgres-setup.md) — Phase 1.1
 - [llm-keys.md](llm-keys.md) — Phase 5
 - [vercel-setup.md](vercel-setup.md) — Phase 1.3
-- [azure-sso.md](azure-sso.md) — Phase 1 / Phase 6
 - [monitoring.md](monitoring.md) — Phase 7
 - [admin-operations.md](admin-operations.md) — Phase 4 + ongoing
 - [incident-response.md](incident-response.md) — what to do when go-live goes sideways

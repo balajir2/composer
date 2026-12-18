@@ -1523,23 +1523,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/sso-exchange": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sso Exchange */
-        post: operations["sso_exchange_auth_sso_exchange_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/health": {
         parameters: {
             query?: never;
@@ -3499,11 +3482,6 @@ export interface components {
             /** Sloweststeps */
             slowestSteps: components["schemas"]["StepSpeed"][];
             approvalWait: components["schemas"]["ApprovalWait"];
-        };
-        /** SsoExchangeRequest */
-        SsoExchangeRequest: {
-            /** Azuretoken */
-            azureToken: string;
         };
         /** StandaloneMeResponse */
         StandaloneMeResponse: {
@@ -7015,39 +6993,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StandaloneMeResponse"] | components["schemas"]["EmbeddedMeResponse"];
-                };
-            };
-        };
-    };
-    sso_exchange_auth_sso_exchange_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SsoExchangeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenPairResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -16,20 +16,20 @@ The component-specific runbooks the deployment checklist depends on:
 2. **[`operations/llm-keys.md`](operations/llm-keys.md)** — Set LLM API keys in Postgres (the source of truth) and sync to your runtime env vars.
 3. **[`operations/gcp-cloud-run-setup.md`](operations/gcp-cloud-run-setup.md)** — End-to-end Cloud Run deployment: Dockerfiles, secrets, bootstrap script, GitHub Actions CI/CD, custom-domain mapping. The recommended path.
 4. **[`operations/vercel-setup.md`](operations/vercel-setup.md)** — Alternate path: Vercel for the frontend + a separate long-lived backend host.
-5. **[`operations/azure-sso.md`](operations/azure-sso.md)** *(optional, recommended for prod)* — Register Azure AD app, wire NextAuth, validate JWTs.
-6. **[`operations/monitoring.md`](operations/monitoring.md)** — Turn on LangSmith tracing and Vercel log drains, set alerts.
+5. **[`operations/monitoring.md`](operations/monitoring.md)** — Turn on LangSmith tracing and Vercel log drains, set alerts.
 
 A completed deployment passes all of these smoke tests:
 
 - `GET /health` returns 200 while the process responds (liveness)
 - `GET /ready` returns 200 only after the database schema and critical runtime initialization are ready
-- A test user can register / sign in via SSO
+- A test user can register and sign in
 - Admin can save an LLM API key via Admin → Models & keys → API keys and a designer can run a workflow that uses it
 - An external invoke (`POST /api/run/{slug}` with `Bearer ck_...`) executes successfully
 - `POST /internal/sweep` returns 200 when called with a valid OIDC token from the `composer-sweep` Cloud Scheduler job (or, in local/dev where Cloud Tasks isn't provisioned, the `execution_sweeper: started ...` boot log line appears for the in-process fallback loop)
 
 ## Production operations
 
+- **[`operations/secrets.md`](operations/secrets.md)** — Where secrets live, the safeguards against leaks, developer-machine setup, and the runbook for a leaked or abused key.
 - **[`operations/incident-response.md`](operations/incident-response.md)** — Detect → Acknowledge → Triage → Mitigate → Resolve → Postmortem. The runbook for "production is broken right now."
 - **[`operations/disaster-recovery.md`](operations/disaster-recovery.md)** — Backups, restore procedures by failure class, the DR drill cadence.
 - **[`operations/observability.md`](operations/observability.md)** — What to look at: logs, metrics, traces. The reference for "I see X, what does it mean?"
@@ -41,7 +41,7 @@ A completed deployment passes all of these smoke tests:
 | Concern | Source of truth | Synced to |
 |---|---|---|
 | Workflow definitions | Postgres `workflows` table | — |
-| User accounts | Postgres `users` (standalone) or Azure AD (SSO) | Postgres User row created on first SSO login |
+| User accounts | Postgres `users` | Created by registration (standalone) |
 | LLM API keys | Postgres `llm_api_keys` (AES-256-GCM) | Read directly by Cloud Run at startup + on every Admin UI save (no restart needed); `composer keys sync --target vercel` is an optional secondary channel only if you also run Vercel-hosted infra |
 | Per-user API keys | Postgres `api_keys` (bcrypt-hashed) | — |
 | MCP servers + OAuth tokens | Postgres `mcp_servers` + `mcp_oauth_tokens` (encrypted) | — |
@@ -81,7 +81,7 @@ COMPOSER_DEPLOYMENT_MODE=standalone   # or 'embedded' if running inside IE
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-For Azure SSO add `AUTH_AZURE_AD_*` plus the NextAuth secret. For LangSmith tracing add `LANGCHAIN_*`. The runbooks above walk through each in context.
+The frontend also needs the NextAuth secret. For LangSmith tracing add `LANGCHAIN_*`. The runbooks above walk through each in context.
 
 ## Routine checks
 

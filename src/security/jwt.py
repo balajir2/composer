@@ -3,14 +3,15 @@
 Phase 1 ships these as library code only — no FastAPI dependency is wired
 to routes (per ADR-0005). Phase 7 assembles them into middleware.
 
-HS256 via python-jose. Token shape mirrors IE's DES-004 pattern: a simple
-subject + type + iat/exp set.
+HMAC via PyJWT: HS256 by default, HS384 or HS512 when JWT_ALGORITHM says so.
+Token shape mirrors IE's DES-004 pattern: a simple subject + type + iat/exp set.
 """
 
 import time
+from collections.abc import Sequence
+from typing import Any
 
-from jose import JWTError, jwt
-from jose.exceptions import ExpiredSignatureError
+import jwt as pyjwt
 from pydantic import BaseModel, ValidationError
 
 from src.config import get_settings
@@ -62,6 +63,35 @@ class TokenExpiredError(TokenVerificationError):
     """Raised specifically when a token is well-formed but past its `exp`."""
 
 
+# The only algorithms an HMAC decode may allow. JWT_ALGORITHM is held to the
+# same set at startup (src/config.py), so an asymmetric algorithm or "none" can
+# never reach a decode keyed with a shared secret.
+HMAC_ALGORITHMS: frozenset[str] = frozenset({"HS256", "HS384", "HS512"})
+
+
+def decode_hmac_jwt(token: str, secret: str, algorithms: Sequence[str]) -> dict[str, Any]:
+    """Verify an HMAC-signed JWT with `secret` and return its claims.
+
+    The signature is checked against an explicit allowlist whose entries must
+    all be HS* algorithms, then `exp`, `nbf` and `iat`. No audience is
+    expected, so a token carrying any `aud` claim is refused, and so is one
+    carrying `at_hash` (there is no access token to check it against). Both
+    refusals keep python-jose's behaviour from before the PyJWT migration:
+    PyJWT alone would accept an empty `aud` and ignore `at_hash`.
+
+    Raises `jwt.PyJWTError` (`jwt.ExpiredSignatureError` for an expired token).
+    """
+    allowed = list(algorithms)
+    if not allowed or any(alg not in HMAC_ALGORITHMS for alg in allowed):
+        raise ValueError(f"HMAC decode allows only HS256/HS384/HS512, got {allowed!r}")
+    claims: dict[str, Any] = pyjwt.decode(token, secret, algorithms=allowed)
+    if "aud" in claims:
+        raise pyjwt.InvalidAudienceError("Invalid audience")
+    if "at_hash" in claims:
+        raise pyjwt.InvalidTokenError("at_hash claim present but no access token to check")
+    return claims
+
+
 def _now() -> int:
     """Indirection for tests to freeze time."""
     return int(time.time())
@@ -69,7 +99,7 @@ def _now() -> int:
 
 def _encode(payload: BaseModel) -> str:
     settings = get_settings()
-    return jwt.encode(
+    return pyjwt.encode(
         payload.model_dump(),
         settings.jwt_secret,
         algorithm=settings.jwt_algorithm,
@@ -79,14 +109,10 @@ def _encode(payload: BaseModel) -> str:
 def _decode(token: str) -> dict[str, object]:
     settings = get_settings()
     try:
-        return jwt.decode(
-            token,
-            settings.jwt_secret,
-            algorithms=[settings.jwt_algorithm],
-        )
-    except ExpiredSignatureError as exc:
+        return decode_hmac_jwt(token, settings.jwt_secret, [settings.jwt_algorithm])
+    except pyjwt.ExpiredSignatureError as exc:
         raise TokenExpiredError(f"Token has expired: {exc}") from exc
-    except JWTError as exc:
+    except pyjwt.PyJWTError as exc:
         raise TokenVerificationError(f"Invalid token: {exc}") from exc
 
 
@@ -185,6 +211,7 @@ def verify_approval_email_token(token: str) -> ApprovalEmailTokenPayload:
 
 
 __all__ = [
+    "HMAC_ALGORITHMS",
     "AccessTokenPayload",
     "ApprovalEmailTokenPayload",
     "PasswordChangeTokenPayload",
@@ -195,6 +222,7 @@ __all__ = [
     "create_approval_email_token",
     "create_password_change_token",
     "create_refresh_token",
+    "decode_hmac_jwt",
     "verify_access_token",
     "verify_approval_email_token",
     "verify_password_change_token",

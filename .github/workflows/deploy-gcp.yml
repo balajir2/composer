@@ -1,80 +1,191 @@
-# Auto-deploy Composer to Google Cloud Run on every push to main.
+# Production release: GCP Cloud Run + Neon (ADR-0045).
 #
-# Setup (one-time): see docs/operations/gcp-cloud-run-setup.md §"GitHub
-# Actions CI/CD".  Summary:
-#   1. Create a JSON key for the composer-deployer service account.
-#   2. Add it as a GitHub Actions secret named `GCP_SA_KEY`.
-#   3. Add the public API URL as a repository variable named
-#      `COMPOSER_API_URL` (e.g. https://api.composer.example.com or
-#      https://composer-backend-<hash>-uc.a.run.app).
-#   4. (Optional) Add the public frontend URL as `COMPOSER_FRONTEND_URL`
-#      so NEXTAUTH_URL points at the right host.
-#   5. (REQUIRED) Add the shared Cloud Tasks/Scheduler service account
-#      email — created by scripts/gcp-bootstrap.ps1's "1a" step — as a
-#      repository variable named `CLOUD_TASKS_SERVICE_ACCOUNT` (e.g.
-#      composer-tasks@composer-497608.iam.gserviceaccount.com). The
-#      deploy fails if it is unset: /internal/* routes reject every call
-#      without it and production refuses to start (src/api/internal.py,
-#      src/config_validation.py).
+# Runs only for a commit that already passed every CI job on a push to main,
+# and deploys exactly that commit:
 #
-# The workflow assumes the bootstrap script has already run (Secret
-# Manager populated, Cloud Run services exist, Cloud Tasks queue +
-# Cloud Scheduler job provisioned).  Day-to-day pushes only rebuild +
-# redeploy the containers.
+#   verify   no cloud access. Confirms the CI run succeeded for a push to this
+#            repository's main, and that the commit is main's head (automatic)
+#            or on main with a successful CI run (manual redeploy/rollback).
+#   build    builder identity. Builds each image ONCE, pushes it by commit tag
+#            (never :latest) with SBOM + SLSA provenance attestations, resolves
+#            the pushed OCI index to its single linux/amd64 runtime image, and
+#            scans that runtime digest. Every later step deploys and verifies
+#            that same runtime digest; the index digest is kept as evidence.
+#   approve  the protected `production` environment: a required reviewer
+#            approves the exact commit and digests shown in the summary.
+#   migrate  migrator identity. Expand-only Alembic upgrade on Neon's direct
+#            endpoint, then proves the database is at the code's head.
+#   release  deployer identity. src/release/cloudrun.py: no-traffic candidates
+#            from deploy/cloudrun/*.toml, smoke checks, 5% -> 25% -> 100% with
+#            observation, automatic rollback to the recorded revisions.
+#
+# Authentication is keyless: GitHub OIDC tokens exchanged through Workload
+# Identity Federation. The provider only trusts this repository, this workflow
+# file on refs/heads/main, and the named environment of each job, so a fork, a
+# pull request, another branch or another workflow gets no Google credential.
+# Bootstrap: docs/operations/gcp-cloud-run-setup.md "Keyless deploys".
+# Runbook (deploy, rollback, break-glass): docs/operations/production-deployment.md.
 
-name: Deploy to GCP Cloud Run
+name: Deploy to production
 
-# Production deploys run one at a time.  Two merges close together would
-# otherwise run two `alembic upgrade head` and two `gcloud run deploy` against
-# production in parallel.  cancel-in-progress is false on purpose: cancelling a
-# deploy mid-migration is worse than queueing.  GitHub keeps only one *pending*
-# run per group, so a third queued run replaces the second; that is fine because
-# the latest pending run deploys the latest main.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-character commit SHA on main that passed CI (redeploy or roll back)"
+        required: true
+        type: string
+
+# Nothing by default; each job asks for exactly what it uses.
+permissions: {}
+
+# One release at a time, never cancelled: stopping mid-migration or mid-traffic
+# shift is worse than queueing. A newer pending run replaces an older pending
+# one, and `verify` skips a commit that is no longer main's head.
 concurrency:
   group: deploy-gcp-production
   cancel-in-progress: false
 
-on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-  workflow_dispatch:
-    inputs:
-      deploy_backend:
-        description: "Deploy backend"
-        type: boolean
-        default: true
-      deploy_frontend:
-        description: "Deploy frontend"
-        type: boolean
-        default: true
-
 env:
   PROJECT_ID: composer-497608
   REGION: us-central1
-  ARTIFACT_REPO: composer
-  BACKEND_SERVICE: composer-backend
-  FRONTEND_SERVICE: composer-frontend
+  REGISTRY: us-central1-docker.pkg.dev/composer-497608/composer
+  WIF_PROVIDER: projects/1048110582195/locations/global/workloadIdentityPools/github-actions/providers/composer-repo
+  BUILDER_SA: composer-builder@composer-497608.iam.gserviceaccount.com
+  MIGRATOR_SA: composer-migrator@composer-497608.iam.gserviceaccount.com
+  DEPLOYER_SA: composer-deployer@composer-497608.iam.gserviceaccount.com
 
 jobs:
-  deploy-backend:
-    name: Build + deploy backend
+  verify:
+    name: Verify the tested commit
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'push' || github.event.inputs.deploy_backend == 'true' }}
+    timeout-minutes: 5
+    # A CI run for a pull request whose head branch is called "main" (a fork can
+    # do that) also matches `branches: [main]`; the event/repository checks here
+    # and in the step below reject it.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+      # main's head when verified. Release config (deploy/cloudrun/*.toml) and
+      # tooling come from here, so a rollback to an older image never also
+      # rolls back pinned secret versions, CORS origins or the release logic.
+      config_sha: ${{ steps.check.outputs.config_sha }}
+      deploy: ${{ steps.check.outputs.deploy }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify commit, branch and CI result
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          INPUT_SHA: ${{ inputs.sha }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          head=$(git rev-parse origin/main)
+          if [ "$EVENT" = "workflow_run" ]; then
+            sha="$RUN_SHA"
+            [ "$RUN_CONCLUSION" = "success" ] || fail "CI concluded $RUN_CONCLUSION"
+            [ "$RUN_EVENT" = "push" ] || fail "CI ran for '$RUN_EVENT', not a push to main"
+            [ "$RUN_BRANCH" = "main" ] || fail "CI ran on '$RUN_BRANCH', not main"
+            [ "$RUN_REPO" = "$REPO" ] || fail "CI ran for '$RUN_REPO', not $REPO"
+            [ "$RUN_PATH" = ".github/workflows/ci.yml" ] || fail "triggering workflow is $RUN_PATH"
+            if [ "$sha" != "$head" ]; then
+              # A newer commit is on main; its own CI run will release it.
+              echo "::notice::$sha is no longer main's head ($head); skipping."
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            sha="$INPUT_SHA"
+            [ "$REF" = "refs/heads/main" ] || fail "run this workflow from main, not $REF"
+            echo "$sha" | grep -Eq '^[0-9a-f]{40}$' || fail "sha must be a full 40-character commit SHA"
+            git merge-base --is-ancestor "$sha" "$head" || fail "$sha is not on main"
+            passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&status=success" --jq '.total_count')
+            [ "$passed" -ge 1 ] || fail "no successful CI run for a push of $sha"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "config_sha=$head" >> "$GITHUB_OUTPUT"
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "Releasing image source \`$sha\` with release config from main \`$head\`" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build, attest and scan images
+    needs: verify
+    if: needs.verify.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production-build
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      # repository@<linux/amd64 runtime digest>: scanned, deployed, verified.
+      backend_image: ${{ steps.refs.outputs.backend }}
+      frontend_image: ${{ steps.refs.outputs.frontend }}
+      # The OCI index each runtime image came from: SBOM/provenance anchor.
+      backend_index: ${{ steps.refs.outputs.backend_index }}
+      frontend_index: ${{ steps.refs.outputs.frontend_index }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.verify.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Authenticate to Google Cloud
+      # Release tooling from main as verified, like the release job. The
+      # released commit's own code runs only before Google credentials exist
+      # ("Record document dates"); the digest resolver below is main's.
+      - name: Check out release tooling (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.config_sha }}
+          path: release-tooling
+          persist-credentials: false
+
+      # Runs repository code, so it runs before any Google credential exists.
+      - name: Record document dates
+        run: python3 scripts/record_doc_dates.py
+
+      - name: Required repository variables
+        env:
+          API_URL: ${{ vars.COMPOSER_API_URL }}
+        run: |
+          case "$API_URL" in
+            https://*) ;;
+            *) echo "::error::Repository variable COMPOSER_API_URL must be the public https API URL."; exit 1 ;;
+          esac
+
+      - name: Authenticate to Google Cloud (builder)
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.BUILDER_SA }}
 
       - name: Set up gcloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
@@ -87,344 +198,400 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Record document dates
-        run: python3 scripts/record_doc_dates.py
-
+      # Images are tagged with the commit only. No :latest, and the release
+      # never deploys a tag: it deploys the digest this step returns.
       - name: Build and push backend image
+        id: backend
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
           push: true
-          tags: |
-            ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPO }}/backend:${{ github.sha }}
-            ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPO }}/backend:latest
-          # GHA cache: scoped per image so backend + frontend don't clobber each
-          # other.  `mode=max` exports intermediate layers too — important
-          # because our Dockerfile has a few expensive layers (uv sync).
+          tags: ${{ env.REGISTRY }}/backend:${{ needs.verify.outputs.sha }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
-          # Supply-chain evidence (audit P1-5): BuildKit attaches an SPDX SBOM
-          # and SLSA provenance (inputs, builder, source commit) to the pushed
-          # image as OCI attestations, stored in Artifact Registry next to the
-          # image digest. Inspect with:
+          # SPDX SBOM + SLSA provenance, stored as OCI attestations next to the
+          # digest in Artifact Registry. Inspect with
           #   docker buildx imagetools inspect <image>@<digest> --format '{{ json .SBOM }}'
-          #   docker buildx imagetools inspect <image>@<digest> --format '{{ json .Provenance }}'
           sbom: true
           provenance: mode=max
 
-      - name: Export backend image ref
-        run: |
-          echo "BACKEND_IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPO }}/backend:${{ github.sha }}" >> $GITHUB_ENV
-
-      # Audit P0-1: fail before anything is built or deployed if the
-      # internal-route identity is missing, instead of discovering it
-      # mid-deploy (new revision would crash-loop at boot — see
-      # src/config_validation.py — or serve /internal/* unauthenticated).
-      - name: Preflight — required repository variables
-        env:
-          CLOUD_TASKS_SERVICE_ACCOUNT: ${{ vars.CLOUD_TASKS_SERVICE_ACCOUNT }}
-        run: |
-          if [ -z "$CLOUD_TASKS_SERVICE_ACCOUNT" ]; then
-            echo "::error::Repository variable CLOUD_TASKS_SERVICE_ACCOUNT is unset or empty. Set it (e.g. composer-tasks@${{ env.PROJECT_ID }}.iam.gserviceaccount.com) before deploying."
-            exit 1
-          fi
-
-      # Apply pending Alembic migrations BEFORE the new revision takes traffic. The
-      # models select every mapped column, so code that is ahead of the database breaks
-      # even plain reads (2026-11-19: GET/POST /executions returned 500 for a missing
-      # column). A failed migration fails the job here, so the previous revision keeps
-      # serving. Migrations must stay additive/backward-compatible, because the old
-      # revision runs against the new schema until the deploy finishes. The URL comes
-      # from the same Secret Manager entry the backend uses; the Neon "-pooler" host is
-      # swapped for the direct endpoint, since migrations take a lock that PgBouncer
-      # transaction pooling breaks.
-      - name: Set up Python (for migrations)
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Install uv (for migrations)
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-
-      - name: Apply database migrations
-        env:
-          # Alembic is the first connection to Neon; allow a cold start (env.py also floors it at 15 s).
-          DB_CONNECT_TIMEOUT_SECONDS: "15"
-        run: |
-          DATABASE_URL="$(gcloud secrets versions access latest \
-            --secret=composer-database-url \
-            --project=${{ env.PROJECT_ID }} | sed 's/-pooler\././')"
-          if [ -z "$DATABASE_URL" ]; then
-            echo "::error::Secret composer-database-url is empty or unreadable."
-            exit 1
-          fi
-          echo "::add-mask::$DATABASE_URL"
-          export DATABASE_URL
-          uv sync --frozen
-          # Alembic is the only migration tool (phase 6). On an empty database 0001 creates the base schema.
-          uv run alembic upgrade head
-          uv run alembic current
-
-      - name: Deploy to Cloud Run
-        run: |
-          gcloud run deploy ${{ env.BACKEND_SERVICE }} \
-            --image="$BACKEND_IMAGE" \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --platform=managed \
-            --quiet
-
-      # BACKEND_PUBLIC_URL is used server-side to build the links inside
-      # emailed approve/reject notifications (src/engine/approval_email.py).
-      # It defaults to http://localhost:8000 (src/config.py) when unset, so
-      # without this step every deploy silently regresses to broken email
-      # links even though the app otherwise looks fine — bootstrap set it
-      # once by hand and no automated step kept it in sync since. Re-set it
-      # on every deploy so it can never silently drift again.
-      - name: Set BACKEND_PUBLIC_URL
-        run: |
-          if [ -n "${{ vars.COMPOSER_API_URL }}" ]; then
-            URL="${{ vars.COMPOSER_API_URL }}"
-          else
-            URL=$(gcloud run services describe ${{ env.BACKEND_SERVICE }} \
-              --region=${{ env.REGION }} \
-              --project=${{ env.PROJECT_ID }} \
-              --format='value(status.url)')
-          fi
-          gcloud run services update ${{ env.BACKEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --update-env-vars="BACKEND_PUBLIC_URL=$URL" \
-            --quiet
-          echo "BACKEND_PUBLIC_URL set to: $URL"
-
-      # Same story as BACKEND_PUBLIC_URL above: frontend_url (src/config.py)
-      # defaults to http://localhost:3000 and is used to build the
-      # post-decision redirect after an emailed approve/reject link
-      # resolves (src/api/approval_email.py's _redirect). Found missing in
-      # production on 2026-07-11 — the redirect was sending reviewers to
-      # localhost:3000 after a successful approval.
-      - name: Set FRONTEND_URL
-        if: vars.COMPOSER_FRONTEND_URL != ''
-        run: |
-          gcloud run services update ${{ env.BACKEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --update-env-vars="FRONTEND_URL=${{ vars.COMPOSER_FRONTEND_URL }}" \
-            --quiet
-          echo "FRONTEND_URL set to: ${{ vars.COMPOSER_FRONTEND_URL }}"
-
-      # GCP_PROJECT_ID/GCP_REGION are what enqueue_execution()
-      # (src/execution/cloud_tasks.py) uses to build the Cloud Tasks queue
-      # path; they're already known to this job as env.PROJECT_ID/env.REGION,
-      # so no new repo variable is needed for those two.
-      # CLOUD_TASKS_SERVICE_ACCOUNT is what _verify_internal_oidc()
-      # (src/api/internal.py) matches the incoming OIDC token's `email`
-      # claim against — read from a repo variable (vars.*, not secrets.*)
-      # since a service account email is an identifier, not a credential,
-      # matching this workflow's existing COMPOSER_API_URL/
-      # COMPOSER_FRONTEND_URL convention. Unconditional (unlike the
-      # FRONTEND_URL step above): GCP_PROJECT_ID/GCP_REGION are always
-      # available. The variable is REQUIRED (audit P0-1): an unset
-      # vars.CLOUD_TASKS_SERVICE_ACCOUNT resolves to an empty string, which
-      # would overwrite the live value, leave /internal/* unable to
-      # authenticate callers, and (src/config_validation.py) crash-loop the
-      # backend at boot. The step fails before touching Cloud Run instead —
-      # see scripts/gcp-bootstrap.ps1's section 1a for how this value is
-      # provisioned (queue + service account created together; not
-      # automated here — set this repo variable by hand after running that
-      # script once).
-      - name: Set Cloud Tasks env vars
-        env:
-          CLOUD_TASKS_SERVICE_ACCOUNT: ${{ vars.CLOUD_TASKS_SERVICE_ACCOUNT }}
-        run: |
-          if [ -z "$CLOUD_TASKS_SERVICE_ACCOUNT" ]; then
-            echo "::error::Repository variable CLOUD_TASKS_SERVICE_ACCOUNT is unset or empty; refusing to overwrite the production value. Set it (e.g. composer-tasks@${{ env.PROJECT_ID }}.iam.gserviceaccount.com) and re-run."
-            exit 1
-          fi
-          gcloud run services update ${{ env.BACKEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --update-env-vars="GCP_PROJECT_ID=${{ env.PROJECT_ID }},GCP_REGION=${{ env.REGION }},CLOUD_TASKS_SERVICE_ACCOUNT=${{ vars.CLOUD_TASKS_SERVICE_ACCOUNT }}" \
-            --quiet
-          echo "GCP_PROJECT_ID/GCP_REGION/CLOUD_TASKS_SERVICE_ACCOUNT set"
-
-      - name: Print backend URL
-        run: |
-          URL=$(gcloud run services describe ${{ env.BACKEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --format='value(status.url)')
-          echo "Backend deployed: $URL"
-          echo "BACKEND_URL=$URL" >> $GITHUB_STEP_SUMMARY
-
-      - name: Smoke test /ready
-        run: |
-          URL=$(gcloud run services describe ${{ env.BACKEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --format='value(status.url)')
-          # Health probe may need a moment for traffic to roll over.
-          for i in 1 2 3 4 5; do
-            if curl -fsS --max-time 30 "$URL/ready" > /dev/null; then
-              echo "Readiness probe passed"
-              exit 0
-            fi
-            echo "Health probe attempt $i failed, retrying in 5s..."
-            sleep 5
-          done
-          echo "Readiness probe never passed" >&2
-          exit 1
-
-  deploy-frontend:
-    name: Build + deploy frontend
-    runs-on: ubuntu-latest
-    # Run when this is a push, OR when manually dispatched with deploy_frontend=true.
-    # `always() &&` is needed so a skipped `deploy-backend` (dispatch with
-    # deploy_backend=false) doesn't cascade-skip this job through `needs:`.
-    if: |
-      always()
-      && (needs.deploy-backend.result == 'success' || needs.deploy-backend.result == 'skipped')
-      && (github.event_name == 'push' || github.event.inputs.deploy_frontend == 'true')
-    needs: deploy-backend   # frontend bakes the backend URL at build time
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
-
-      - name: Set up gcloud CLI
-        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        with:
-          project_id: ${{ env.PROJECT_ID }}
-
-      - name: Configure Docker auth for Artifact Registry
-        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
-
-      - name: Resolve backend URL for build-arg
-        id: api
-        run: |
-          # Prefer the COMPOSER_API_URL repository variable (custom domain).
-          # Fall back to the backend's *.run.app URL if not set.
-          if [ -n "${{ vars.COMPOSER_API_URL }}" ]; then
-            URL="${{ vars.COMPOSER_API_URL }}"
-          else
-            URL=$(gcloud run services describe ${{ env.BACKEND_SERVICE }} \
-              --region=${{ env.REGION }} \
-              --project=${{ env.PROJECT_ID }} \
-              --format='value(status.url)')
-          fi
-          echo "url=$URL" >> $GITHUB_OUTPUT
-          echo "Frontend will call API at: $URL"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
+      # NEXT_PUBLIC_* values are compiled into public JavaScript. The Picker key
+      # is public by design and must stay restricted to the Picker API and
+      # Composer's own referrers (docs/operations/secrets.md). Nothing else
+      # secret may be passed here (tests/unit/test_secret_hygiene.py).
       - name: Build and push frontend image
+        id: frontend
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: frontend
           file: frontend/Dockerfile
           push: true
           build-args: |
-            NEXT_PUBLIC_COMPOSER_API_URL=${{ steps.api.outputs.url }}
+            NEXT_PUBLIC_COMPOSER_API_URL=${{ vars.COMPOSER_API_URL }}
             NEXT_PUBLIC_GOOGLE_PICKER_API_KEY=${{ secrets.GOOGLE_PICKER_API_KEY }}
-          tags: |
-            ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPO }}/frontend:${{ github.sha }}
-            ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPO }}/frontend:latest
-          # If the backend URL changes, only the layers that consume the
-          # build-arg invalidate — earlier layers (npm install, etc.) stay
-          # cached.
+          tags: ${{ env.REGISTRY }}/frontend:${{ needs.verify.outputs.sha }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
-          # SBOM + SLSA provenance attestations — see the backend step.
           sbom: true
           provenance: mode=max
 
-      - name: Export frontend image ref
+      # Buildx pushes an OCI index (the image plus SBOM/provenance attestation
+      # manifests). Cloud Run runs the index's linux/amd64 image and records
+      # that digest on the revision, so the scan, the deploy and the release's
+      # check all use the runtime digest. src/release/digest.py proves the
+      # index bytes read here are the index Buildx built (their sha256 is its
+      # digest) and fails closed unless it names exactly one linux/amd64 image.
+      # Earlier steps ran the released commit's code, which could have written
+      # $GITHUB_ENV / $GITHUB_PATH. So this step drops BASH_ENV/ENV, and runs
+      # python and curl by absolute path, python isolated (-I: no PYTHON*
+      # variables, no user site, no script-directory import), on the script file.
+      - name: Record image digests
+        id: refs
+        working-directory: release-tooling
+        shell: /usr/bin/env -u BASH_ENV -u ENV /bin/bash --noprofile --norc -eo pipefail {0}
+        env:
+          BACKEND_DIGEST: ${{ steps.backend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.frontend.outputs.digest }}
         run: |
-          echo "FRONTEND_IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPO }}/frontend:${{ github.sha }}" >> $GITHUB_ENV
+          set -euo pipefail
+          token="$(gcloud auth print-access-token)"
+          echo "::add-mask::$token"
+          # The token goes to curl through a private file, not its command line.
+          header="$RUNNER_TEMP/registry-auth-header"
+          (umask 077 && printf 'Authorization: Bearer %s\n' "$token" > "$header")
+          trap 'rm -f "$header"' EXIT
+          host="${REGISTRY%%/*}"; repo_path="${REGISTRY#*/}"
+          indexes="$RUNNER_TEMP/image-indexes"; mkdir -p "$indexes"
+          for pair in "backend=$BACKEND_DIGEST" "frontend=$FRONTEND_DIGEST"; do
+            name="${pair%%=*}"; index="${pair#*=}"
+            [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad $name index digest '$index'"; exit 1; }
+            /usr/bin/curl --fail --silent --show-error --proto '=https' --max-time 60 --retry 2 \
+              -H @"$header" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+              -o "$indexes/$name.json" \
+              "https://$host/v2/$repo_path/$name/manifests/$index"
+            runtime="$(/usr/bin/python3 -I src/release/digest.py --index-digest "$index" --manifest "$indexes/$name.json")"
+            [[ "$runtime" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad $name runtime digest '$runtime'"; exit 1; }
+            echo "${name}=${REGISTRY}/${name}@${runtime}" >> "$GITHUB_OUTPUT"
+            echo "${name}_index=${index}" >> "$GITHUB_OUTPUT"
+            echo "$name: index $index -> linux/amd64 runtime $runtime"
+          done
 
-      - name: Deploy to Cloud Run
+      # The scan reads the runtime digest, so what passed is byte-for-byte what
+      # Cloud Run runs.
+      - name: Scan the pushed digests (Trivy)
+        env:
+          BACKEND: ${{ steps.refs.outputs.backend }}
+          FRONTEND: ${{ steps.refs.outputs.frontend }}
         run: |
-          gcloud run deploy ${{ env.FRONTEND_SERVICE }} \
-            --image="$FRONTEND_IMAGE" \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --platform=managed \
-            --quiet
+          set -uo pipefail
+          mkdir -p scan-reports
+          failed=0
+          for pair in "backend=$BACKEND" "frontend=$FRONTEND"; do
+            name="${pair%%=*}"; image="${pair#*=}"
+            docker pull --quiet "$image"
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$PWD/.trivyignore.yaml:/.trivyignore.yaml:ro" \
+              -v "$PWD/scan-reports:/out" \
+              aquasec/trivy:0.58.0@sha256:b88012e2a0a309d6a8a00463d4e63e5e513377fb74eccbc8f9b0f8f81940ebeb \
+              image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+              --ignorefile /.trivyignore.yaml --exit-code 1 \
+              --format table --output "/out/trivy-$name.txt" "$image" \
+              || failed=1
+            cat "scan-reports/trivy-$name.txt"
+          done
+          exit "$failed"
 
-      - name: Update NEXTAUTH_URL if configured
-        if: vars.COMPOSER_FRONTEND_URL != ''
+      # Written here, before the approval gate, so the reviewer sees exactly
+      # which commit and digests they are approving.
+      - name: Summarise what is up for approval
+        env:
+          SHA: ${{ needs.verify.outputs.sha }}
+          CONFIG_SHA: ${{ needs.verify.outputs.config_sha }}
+          BACKEND: ${{ steps.refs.outputs.backend }}
+          FRONTEND: ${{ steps.refs.outputs.frontend }}
+          BACKEND_INDEX: ${{ steps.refs.outputs.backend_index }}
+          FRONTEND_INDEX: ${{ steps.refs.outputs.frontend_index }}
         run: |
-          gcloud run services update ${{ env.FRONTEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --update-env-vars="NEXTAUTH_URL=${{ vars.COMPOSER_FRONTEND_URL }}" \
-            --quiet
+          {
+            echo "### Up for approval"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image source commit | \`$SHA\` |"
+            echo "| Release config commit (main) | \`$CONFIG_SHA\` |"
+            echo "| Backend runtime image (scanned, deployed) | \`$BACKEND\` |"
+            echo "| Backend index (SBOM/provenance) | \`$BACKEND_INDEX\` |"
+            echo "| Frontend runtime image (scanned, deployed) | \`$FRONTEND\` |"
+            echo "| Frontend index (SBOM/provenance) | \`$FRONTEND_INDEX\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Print frontend URL
-        run: |
-          URL=$(gcloud run services describe ${{ env.FRONTEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --format='value(status.url)')
-          echo "Frontend deployed: $URL"
-          echo "FRONTEND_URL=$URL" >> $GITHUB_STEP_SUMMARY
+      - name: Upload scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-trivy-reports
+          path: scan-reports/
+          retention-days: 90
 
-  update-backend-cors:
-    name: Update backend CORS allowlist
+  approve:
+    name: Approve production release
+    needs: [verify, build]
     runs-on: ubuntu-latest
-    needs: deploy-frontend
-    # Same pattern as deploy-frontend: don't let cascading skips kill this job
-    # when the user explicitly dispatched it.
-    if: |
-      always()
-      && needs.deploy-frontend.result == 'success'
-      && (github.event_name == 'push' || github.event.inputs.deploy_frontend == 'true')
+    timeout-minutes: 5
+    # Required reviewers, deployment branch main only. No secrets live here.
+    environment: production
+    permissions: {}
+    steps:
+      - name: Record what was approved
+        env:
+          SHA: ${{ needs.verify.outputs.sha }}
+          BACKEND: ${{ needs.build.outputs.backend_image }}
+          FRONTEND: ${{ needs.build.outputs.frontend_image }}
+          BACKEND_INDEX: ${{ needs.build.outputs.backend_index }}
+          FRONTEND_INDEX: ${{ needs.build.outputs.frontend_index }}
+        run: |
+          {
+            echo "### Approved release"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | \`$SHA\` |"
+            echo "| Backend runtime image | \`$BACKEND\` |"
+            echo "| Backend index | \`$BACKEND_INDEX\` |"
+            echo "| Frontend runtime image | \`$FRONTEND\` |"
+            echo "| Frontend index | \`$FRONTEND_INDEX\` |"
+            echo "| Run started by | ${GITHUB_TRIGGERING_ACTOR} (approver is recorded on the deployment) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migrate:
+    name: Migrate database (expand only)
+    needs: [verify, approve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production-migrate
     permissions:
       contents: read
+      id-token: write
+    outputs:
+      db_revision: ${{ steps.status.outputs.revision }}
+      db_state: ${{ steps.status.outputs.state }}
     steps:
-      - name: Authenticate to Google Cloud
+      # Re-running only this job would reuse an earlier run's approval and
+      # outputs. Every release, rollbacks included, is a new run through verify
+      # and approve: dispatch the workflow instead of re-running a job.
+      - name: Refuse re-runs
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::Re-runs are refused (attempt $GITHUB_RUN_ATTEMPT). Dispatch a new run with the commit SHA."
+            exit 1
+          fi
+
+      - name: Check out release config and tooling (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.config_sha }}
+          persist-credentials: false
+
+      # Migrations come from the commit being released: its Alembic scripts
+      # define the schema its code expects.
+      - name: Check out the released commit's migrations
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          path: target
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud (migrator)
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.MIGRATOR_SA }}
 
       - name: Set up gcloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           project_id: ${{ env.PROJECT_ID }}
 
-      - name: Resolve frontend origins
-        id: origins
-        run: |
-          # Always allow the *.run.app URL — even when a custom domain is
-          # used, the Run URL stays valid and admins occasionally hit it
-          # for smoke tests.  If COMPOSER_FRONTEND_URL is set as a repo
-          # variable, append that too.
-          RUN_URL=$(gcloud run services describe ${{ env.FRONTEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --format='value(status.url)')
-          ORIGINS="$RUN_URL"
-          if [ -n "${{ vars.COMPOSER_FRONTEND_URL }}" ] && [ "${{ vars.COMPOSER_FRONTEND_URL }}" != "$RUN_URL" ]; then
-            ORIGINS="$ORIGINS,${{ vars.COMPOSER_FRONTEND_URL }}"
-          fi
-          echo "origins=$ORIGINS" >> $GITHUB_OUTPUT
-          echo "Backend CORS allowlist: $ORIGINS"
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
 
-      - name: Update backend env
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # Migrations must be backward compatible: the previous revision keeps
+      # serving on the new schema until the release finishes, and keeps serving
+      # if it fails. tests/unit/test_migration_policy.py refuses a destructive
+      # revision that is not marked as a contract step. A failure here stops the
+      # workflow before any revision is deployed. Nothing downgrades production.
+      #
+      # A manual dispatch of an older commit (rollback) meets a database that
+      # newer code already migrated: this code does not know that revision
+      # (state "newer"). An automatic release never accepts it. For a dispatch,
+      # --allow-newer always runs the contract guard (src/db/rollback_guard.py)
+      # against main's history, from this root checkout: it refuses if any
+      # revision between the commit's head and the database declares
+      # CONTRACT_STEP, or if the history is not provably linear. There is no
+      # override. Refusal fails this job, so release never starts: no candidate
+      # is deployed and no traffic moves. Nothing upgrades or downgrades here.
+      - name: Apply database migrations
+        id: status
+        env:
+          # Alembic is the first connection to Neon; allow a cold start (env.py floors it at 15 s).
+          DB_CONNECT_TIMEOUT_SECONDS: "15"
+          EVENT: ${{ github.event_name }}
         run: |
-          # `^@^` switches gcloud's --update-env-vars delimiter from `,` to `@`
-          # so commas inside the value (multiple origins) aren't parsed as
-          # separators between env-var pairs.
-          gcloud run services update ${{ env.BACKEND_SERVICE }} \
-            --region=${{ env.REGION }} \
-            --project=${{ env.PROJECT_ID }} \
-            --update-env-vars="^@^COMPOSER_FRONTEND_ORIGINS=${{ steps.origins.outputs.origins }}" \
-            --quiet
+          set -euo pipefail
+          # Install before the database URL is in the environment.
+          uv sync --frozen
+          (cd target && uv sync --frozen)
+          read -r secret version < <(python3 -m src.release.cloudrun migrator-secret deploy/cloudrun/backend.toml)
+          DATABASE_URL="$(gcloud secrets versions access "$version" --secret="$secret" --project="$PROJECT_ID")"
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Secret $secret version $version is empty or unreadable."
+            exit 1
+          fi
+          echo "::add-mask::$DATABASE_URL"
+          case "$DATABASE_URL" in
+            *-pooler.*) echo "::error::$secret must be Neon's direct endpoint, not -pooler."; exit 1 ;;
+          esac
+          export DATABASE_URL
+          ini=target/alembic.ini
+          state=$(uv run python -m src.db.migration_status --ini "$ini" --state)
+          case "$state" in
+            behind|at-head)
+              # Alembic is the only migration tool. env.py holds an advisory lock and
+              # sets lock_timeout/statement_timeout for the whole upgrade.
+              (cd target && uv run alembic upgrade head)
+              revision=$(uv run python -m src.db.migration_status --ini "$ini")
+              ;;
+            newer)
+              if [ "$EVENT" != "workflow_dispatch" ]; then
+                echo "::error::The database is at a revision this commit does not know; only a manual rollback may deploy onto it."
+                exit 1
+              fi
+              revision=$(uv run python -m src.db.migration_status --ini "$ini" --allow-newer)
+              echo "::warning::Rollback onto a newer schema ($revision): no contract step crossed; migrations skipped, nothing downgraded."
+              ;;
+            *)
+              echo "::error::Database state: $state"
+              exit 1
+              ;;
+          esac
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "Database at Alembic revision \`$revision\` (state before release: $state)" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release to Cloud Run (canary, rollback on failure)
+    needs: [verify, build, migrate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production-deploy
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Re-running only this job would reuse an earlier run's approval and
+      # outputs. Every release, rollbacks included, is a new run through verify
+      # and approve: dispatch the workflow instead of re-running a job.
+      - name: Refuse re-runs
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::Re-runs are refused (attempt $GITHUB_RUN_ATTEMPT). Dispatch a new run with the commit SHA."
+            exit 1
+          fi
+
+      # Config and tooling from main as verified; only the images come from
+      # the released commit (by digest).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.config_sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Validate service configuration
+        run: python3 -m src.release.cloudrun check deploy/cloudrun/backend.toml deploy/cloudrun/frontend.toml
+
+      - name: Authenticate to Google Cloud (deployer)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER_SA }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      # Backend then frontend. Each revision is created whole from its config
+      # with --no-traffic, smoke-tested on its private tag URL, then moved
+      # 5% -> 25% -> 100% with the public URL probed at each step. Any failure
+      # (including the frontend's) restores both services to the revisions that
+      # were serving before, so the frontend never goes live on a backend that
+      # failed verification. CORS origins are part of backend.toml: no
+      # post-deploy service mutation.
+      - name: Release
+        env:
+          SMOKE_EMAIL: ${{ vars.PRODUCTION_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.PRODUCTION_SMOKE_PASSWORD }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          BACKEND_IMAGE: ${{ needs.build.outputs.backend_image }}
+          FRONTEND_IMAGE: ${{ needs.build.outputs.frontend_image }}
+          BACKEND_INDEX: ${{ needs.build.outputs.backend_index }}
+          FRONTEND_INDEX: ${{ needs.build.outputs.frontend_index }}
+          DB_STATE: ${{ needs.migrate.outputs.db_state }}
+        run: |
+          # Only a manual rollback onto a newer, expand-only schema (proved by the
+          # migrate job) lets the candidate's /ready report a schema mismatch.
+          schema_ahead=()
+          if [ "$DB_STATE" = "newer" ]; then schema_ahead=(--schema-ahead); fi
+          python3 -m src.release.cloudrun release "${schema_ahead[@]}" \
+            --commit "$SHA" \
+            --backend-config deploy/cloudrun/backend.toml --backend-image "$BACKEND_IMAGE" \
+            --backend-index-digest "$BACKEND_INDEX" \
+            --frontend-config deploy/cloudrun/frontend.toml --frontend-image "$FRONTEND_IMAGE" \
+            --frontend-index-digest "$FRONTEND_INDEX" \
+            --evidence release-evidence.json
+
+      - name: Release summary
+        if: always()
+        env:
+          SHA: ${{ needs.verify.outputs.sha }}
+          DB_REVISION: ${{ needs.migrate.outputs.db_revision }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "### Release record"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | \`$SHA\` |"
+            echo "| Database revision | \`${DB_REVISION:-unknown}\` |"
+            echo "| Actor | ${GITHUB_ACTOR} (triggered by ${GITHUB_TRIGGERING_ACTOR}) |"
+            echo "| Workflow run | $RUN_URL |"
+            if [ -s release-evidence.json ]; then
+              echo "| Outcome | $(jq -r .outcome release-evidence.json) |"
+              echo "| Production traffic restored | $(jq -r 'if .traffic_restored == null then "n/a" else .traffic_restored end' release-evidence.json) |"
+              echo "| Candidate tag cleanup complete | $(jq -r 'if .cleanup_complete == null then "n/a" else .cleanup_complete end' release-evidence.json) |"
+              jq -r '.services[] | "| \(.service) | runtime image `\(.image)`; index `\(.index_digest // "-")`; candidate `\(.candidate_revision // "-")`; rollback target `\(.previous_revision // "-")`; steps \(.traffic_steps_completed); restored \(.restored); tag removed \(if .tag_removed == null then "n/a" else .tag_removed end) |"' release-evidence.json
+              jq -r '.services[] | select(.cleanup_error) | "| \(.service) cleanup | \(.cleanup_error) |"' release-evidence.json
+              jq -r 'select(.failure) | "| Failure | \(.failure) |"' release-evidence.json
+            else
+              echo "| Outcome | release did not start |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep release evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-evidence
+          path: release-evidence.json
+          if-no-files-found: ignore
+          retention-days: 400

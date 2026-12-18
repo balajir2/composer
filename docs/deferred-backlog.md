@@ -362,3 +362,16 @@ use light themes.
 A real dark mode needs: a `ThemeProvider` from `next-themes` with `attribute="class"`, a toggle in the
 shell, and a check of every `dark:` class and every hard-coded light colour (brand gradients, the
 canvas, node visuals, the docs prose) against the `.dark` tokens.
+
+## 🔴 Embedded deployment mode: kept, with known gaps (owner decision 2026-12-18, Q14)
+
+`COMPOSER_DEPLOYMENT_MODE=embedded` (ADR-0014) is implemented and tested, but production runs `standalone`. On
+2026-12-18 the owner decided to **keep embedded mode as is** (architect question Q14). Its unused `IEP_JWKS_URL`
+setting was removed in Q13; `IEP_SHARED_SECRET` stays.
+
+These gaps from the 2026-11-17 audit (`docs/claude-system-audit-fix-list-2026-11-17.md`, P1-8) remain open. Close
+them before embedded mode is used for real:
+
+- no active-user check for embedded callers;
+- no user rows, so an embedded caller can never be an administrator;
+- the shared HMAC secret means rotating it needs coordinated redeploys of Composer and the host platform.

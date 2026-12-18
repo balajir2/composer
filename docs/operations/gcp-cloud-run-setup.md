@@ -40,10 +40,10 @@ End-to-end recipe for running Composer on GCP. Cheapest possible setup that's st
                                               file-triggers)   └───────────────────────────┘
 
   Secret Manager      Artifact Registry      GitHub Actions
-  (DATABASE_URL,      (composer/backend,     (build + push +
-   JWT_SECRET,         composer/frontend     deploy on push
-   ENCRYPTION_KEY,     images, tagged        to main)
-   LLM keys, etc.)     by SHA + latest)
+  (DATABASE_URL,      (composer/backend,     (keyless: build, approve,
+   JWT_SECRET,         composer/frontend     migrate, canary release
+   ENCRYPTION_KEY,     images, tagged        after CI passes on main)
+   LLM keys, etc.)     by commit SHA)
 ```
 
 Cloud Tasks and Cloud Scheduler both push to the backend as real, OIDC-authenticated inbound HTTP requests (`POST /internal/claim-and-run`, `POST /internal/sweep`, `POST /internal/poll-file-triggers`) — this is what keeps a Cloud Run instance alive for the duration of an execution even at `--min-instances=0`, instead of relying on a detached background task that scale-to-zero could kill mid-flight (ADR-0033). Locally or in CI, none of this needs to be provisioned: `enqueue_execution()` falls back to in-process `asyncio` dispatch whenever `CLOUD_TASKS_SERVICE_ACCOUNT` is unset.
@@ -55,7 +55,7 @@ Already done (per the GCP one-time setup you executed previously):
 - [x] GCP project `composer-497608` exists with billing linked
 - [x] APIs enabled: `run`, `artifactregistry`, `secretmanager`, `cloudbuild`, `iam`, `iamcredentials`, `logging`, `monitoring`, `cloudtasks`, `cloudscheduler` (the last two back the durable-execution queue + sweep/poll jobs — see Step 2's "1a"/"3c"/"3d")
 - [x] Artifact Registry repo `composer` in `us-central1`
-- [x] Service account `composer-deployer@composer-497608.iam.gserviceaccount.com` with the four deploy roles
+- [x] Service account `composer-deployer@composer-497608.iam.gserviceaccount.com` (no key; it is reached only through Workload Identity Federation after [Step 5](#step-5--keyless-deploys-github-actions))
 - [x] gcloud CLI installed + authenticated locally
 - [x] Neon Postgres reachable via `DATABASE_URL` (the one you've been using locally)
 
@@ -73,7 +73,7 @@ The bootstrap script reads from the repo-root `.env` and pushes those values to 
 # Required
 DATABASE_URL=postgresql://...                  # Neon connection string
 JWT_SECRET=<openssl rand -hex 32>              # session signing
-ENCRYPTION_KEY=<openssl rand -hex 32>          # secrets at rest (AES-256-GCM)
+ENCRYPTION_KEY=<openssl rand -base64 32>       # secrets at rest (AES-256-GCM); base64 of 32 bytes
 NEXTAUTH_SECRET=<openssl rand -hex 32>         # frontend session signing
 ANTHROPIC_API_KEY=sk-ant-...                   # at least one LLM provider
 
@@ -95,7 +95,7 @@ Anything missing in `.env` is skipped quietly (the script logs which were skippe
 
 ## Step 2 — Run the first deploy
 
-Apply `uv run alembic upgrade head` against the intended database **before** running the deploy script for this release (the GitHub deploy workflow does this automatically; use the direct non-pooler host). Alembic is the only migration tool: on an empty database revision `0001_baseline` creates the base schema, then the later revisions run. Confirm with `uv run alembic current` that it prints the head revision (`uv run alembic heads`): new code and workers require the columns and tables that revisions up to head create, for example the nullable `running_since` and `failure_code` columns (in the `0001_baseline` schema) and the `execution_attempts` table (`0005_execution_attempts`). There is no client to generate: the backend image contains no Prisma and no Node.js, and migrations are not run from it (it contains the `alembic` package and revisions, which `/ready` reads, but no `alembic.ini`; see the note in [production-deployment.md](production-deployment.md#phase-3--run-migrations--seed-templates)). Historical rows are preserved without backfill. New claims and approval resumes stamp fresh attempt timestamps; inspect legacy running rows without `runningSince` separately. See [production deployment order](production-deployment.md#phase-3--run-migrations--seed-templates).
+Apply `uv run alembic upgrade head` against the intended database **before** running the deploy script for this release (the GitHub release workflow does this automatically as its `migrate` job, with the migrator identity and the direct non-pooler host). Alembic is the only migration tool: on an empty database revision `0001_baseline` creates the base schema, then the later revisions run. Confirm with `uv run alembic current` that it prints the head revision (`uv run alembic heads`): new code and workers require the columns and tables that revisions up to head create, for example the nullable `running_since` and `failure_code` columns (in the `0001_baseline` schema) and the `execution_attempts` table (`0005_execution_attempts`). There is no client to generate: the backend image contains no Prisma and no Node.js, and migrations are not run from it (it contains the `alembic` package and revisions, which `/ready` reads, but no `alembic.ini`; see the note in [production-deployment.md](production-deployment.md#phase-3--run-migrations--seed-templates)). Historical rows are preserved without backfill. New claims and approval resumes stamp fresh attempt timestamps; inspect legacy running rows without `runningSince` separately. See [production deployment order](production-deployment.md#phase-3--run-migrations--seed-templates).
 
 The backend uses these three timing settings:
 
@@ -211,55 +211,46 @@ The frontend bakes `NEXT_PUBLIC_COMPOSER_API_URL` at build time. With a custom b
 
 Or set the `COMPOSER_API_URL` repository variable in GitHub (Settings → Variables → Actions) to `https://api.composer.your-domain.com` and push to `main` — GitHub Actions will rebuild + redeploy with the right URL.
 
-## Step 5 — GitHub Actions CI/CD
+## Step 5 — Keyless deploys (GitHub Actions)
 
-After the first deploy works, hand subsequent deploys over to GitHub Actions. One-time setup:
+After the first deploy works, hand subsequent deploys over to GitHub Actions. **There is no stored Google credential.** `.github/workflows/deploy-gcp.yml` signs in with a short-lived GitHub OIDC token exchanged through Workload Identity Federation (WIF), and each job gets its own least-privilege service account. Do not create a JSON key for any service account (ADR-0045; see also [secrets.md](secrets.md)).
 
-### 5.1 — Create a JSON key for the deploy service account
+How a release runs is in [production-deployment.md](production-deployment.md#deploy-flow). This section is the one-time operator bootstrap, done by a project Owner with [`scripts/gcp-keyless-bootstrap.sh`](../../scripts/gcp-keyless-bootstrap.sh). The script prints its commands and changes nothing unless you set `APPLY=1`:
 
-```powershell
-gcloud iam service-accounts keys create composer-deployer-key.json `
-  --iam-account=composer-deployer@composer-497608.iam.gserviceaccount.com
+```bash
+scripts/gcp-keyless-bootstrap.sh <phase>          # print only: read it first
+APPLY=1 scripts/gcp-keyless-bootstrap.sh <phase>  # run it
 ```
 
-This produces a JSON file in the current directory. **Treat it like a password** — don't commit it.
+Run the phases **one at a time, in order**, and check each result before the next.
 
-### 5.2 — Add it to GitHub
-
-GitHub repo → Settings → Secrets and variables → Actions → New repository secret:
-
-| Secret name | Value |
-|---|---|
-| `GCP_SA_KEY` | the full contents of `composer-deployer-key.json` |
-
-Add repository variables (same page, "Variables" tab). The frontend build also reads an optional repository secret `GOOGLE_PICKER_API_KEY` (passed as the `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY` build arg).
-
-| Variable name | Value | Purpose |
+| Phase | What it does | Verify afterwards |
 |---|---|---|
-| `COMPOSER_API_URL` | `https://api.composer.your-domain.com` (or the backend `*.run.app` URL) | Baked into the frontend image as `NEXT_PUBLIC_COMPOSER_API_URL`, **and** set as `BACKEND_PUBLIC_URL` on the backend Cloud Run service every deploy (used to build the links inside emailed approve/reject notifications — see `src/engine/approval_email.py`) |
-| `CLOUD_TASKS_SERVICE_ACCOUNT` | `composer-tasks@composer-497608.iam.gserviceaccount.com` (created by the bootstrap script's step 1a) | **Required.** The workflow's preflight step fails the deploy when it is unset or empty, and a later step writes it onto the backend as `CLOUD_TASKS_SERVICE_ACCOUNT`, together with `GCP_PROJECT_ID` and `GCP_REGION`. `/internal/*` rejects every call without it and production refuses to start (`src/config_validation.py`) |
-| `COMPOSER_FRONTEND_URL` | `https://composer.your-domain.com` (or the frontend `*.run.app` URL) | Set as `NEXTAUTH_URL` on the frontend Cloud Run service, **and** as `FRONTEND_URL` on the backend Cloud Run service every deploy (used to redirect reviewers after an emailed approve/reject link resolves — see `src/api/approval_email.py`) |
+| `1-wif` | Creates the Workload Identity pool `github-actions` and the provider `composer-repo`. The provider's attribute condition is the trust boundary: it accepts only this repository (by numeric id), the `deploy-gcp.yml` workflow on `refs/heads/main`, a `workflow_run` or `workflow_dispatch` event, and one of the three job environments. Forks, pull requests, other branches and other workflows get no credential. | `gcloud iam workload-identity-pools providers describe composer-repo --workload-identity-pool=github-actions --location=global` shows the condition and state `ACTIVE`. |
+| `2-identities` | Creates `composer-builder`, `composer-migrator`, `composer-backend-runtime` and `composer-frontend-runtime`; binds each CI identity to exactly one GitHub environment (`production-build`, `production-migrate`, `production-deploy` for the existing `composer-deployer`); gives the builder write access to the one Artifact Registry repository, the deployer `roles/run.developer` on the two services and `serviceAccountUser` on the two runtime accounts only, and each runtime account only its own secrets, queue and log roles. | `gcloud iam service-accounts get-iam-policy` on each identity lists a single `workloadIdentityUser` principal. The deployer holds no project-level role you did not expect. |
+| `3-secrets` | Creates the secret `composer-database-migrator-url` from stdin (never echoed) and lets the migrator read it. The value must be Neon's **direct** endpoint (no `-pooler` in the host), ideally for a role that owns the schema; the script refuses a pooled URL. | `gcloud secrets versions list composer-database-migrator-url` shows version 1 enabled. `deploy/cloudrun/backend.toml` `[migrator]` pins that version. |
+| `4-github` | Creates the GitHub environments: `production` (required reviewer, `main` only, holds no secrets: it is the approval gate), `production-build`, `production-migrate`, `production-deploy` and `live-providers` (all `main` only). | Settings → Environments lists all five; `production` shows a required reviewer. |
 
-### 5.3 — Delete the local key file
+Still in phase 4, finish by hand what the script prints:
 
-```powershell
-Remove-Item composer-deployer-key.json
-```
+- **The smoke account.** In the app, create a standalone, **non-admin** account with no workflows of its own and clear its `must_change_password` flag. Store it as the variable `PRODUCTION_SMOKE_EMAIL` and the secret `PRODUCTION_SMOKE_PASSWORD`, both on the `production-deploy` environment. Every release signs in as this account (`POST /auth/login`, `GET /auth/me`, `GET /workflows`) against the candidate revision, then probes the public URL with it throughout the traffic shift. It needs no admin rights, so a leak of its password exposes almost nothing.
+- **Provider keys for live tests.** Move each provider key from repository secrets to the `live-providers` environment (`gh secret set <NAME> --env live-providers`), then delete the repository-level copy. Pull-request CI gets no provider key.
+- **Repository variables.** `COMPOSER_API_URL` and `COMPOSER_FRONTEND_URL` are still read by the build job (they set the frontend's baked-in API URL). The runtime values the old workflow wrote onto the services (`BACKEND_PUBLIC_URL`, `FRONTEND_URL`, `NEXTAUTH_URL`, `CLOUD_TASKS_SERVICE_ACCOUNT`, the CORS origins) now live in `deploy/cloudrun/*.toml` and change only through a reviewed pull request.
 
-The key is now only in GitHub Secrets where it belongs.
+Then merge the pull request, approve the release when the `production` environment asks, and **let one keyless release finish end to end** (verify, build, approve, migrate, release, `promoted` in the release summary). Only after that:
 
-### 5.4 — Push a commit
+| Phase | What it does | Verify afterwards |
+|---|---|---|
+| `5-strip-legacy` | Removes the broad roles left on old identities: the deployer's project-wide `run.admin`, `iam.serviceAccountUser`, `secretmanager.secretAccessor` and `artifactregistry.writer`; the default compute account's `editor`, `secretAccessor` and `cloudtasks.enqueuer`; and `composer-tasks`'s `cloudtasks.enqueuer`. | **Release again** (dispatch the current `main` commit). The first keyless release still had the deployer's old project-wide roles, so only this second one proves the narrow roles (`run.developer` on the two services, `run.viewer`, `artifactregistry.reader`, `actAs` on the two runtime accounts) are enough. The App Engine default account's `editor` role is not touched by the script; decide on it separately. |
+| `6-revoke-key` | Deletes every user-managed key of `composer-deployer` and the GitHub secret `GCP_SA_KEY`. Run only after the second release succeeded. | `gcloud iam service-accounts keys list --iam-account=composer-deployer@... --managed-by=user` prints nothing. |
 
-Any push to `main` triggers `.github/workflows/deploy-gcp.yml`. It:
+**Do not run phase 5 or 6 early.** Until a keyless release has succeeded, the old key and the old roles are your only way to deploy. If the release after phase 5 fails on a permission, add the missing narrow grant (Policy Troubleshooter names it); do not restore the broad role, and keep the key until it passes. The first release on the new runtime identities is also the check that `composer-backend-runtime` and `composer-frontend-runtime` can read everything they need: if it fails, fix the grant, do not strip roles.
 
-0. Only one deploy runs at a time (`concurrency: deploy-gcp-production`, no cancellation). Pushes that change only `docs/**`, root-level `*.md` files or `.github/ISSUE_TEMPLATE/**` do not trigger it (a Markdown file in a subfolder, such as `frontend/README.md`, still deploys).
-1. Authenticates as `composer-deployer` using the JSON key.
-2. Builds + pushes the backend image to Artifact Registry (tagged with the commit SHA + `latest`, with SBOM and provenance attestations), then fails early if the `CLOUD_TASKS_SERVICE_ACCOUNT` repository variable is unset. The frontend image is built after the backend deploys, because it bakes in the backend URL. The backend runs as a single container: there is no collector sidecar (removed 2026-11-30, ADR-0039). If a `composer-backend` revision created before that date still carries an `otel-collector` sidecar, remove it with a reviewed `gcloud run services replace` or update; the bootstrap script no longer creates one.
-3. Applies database migrations from the workflow's own checkout, against the direct (non-pooler) database URL: `uv run alembic upgrade head`, then `uv run alembic current`. Alembic is the only migration tool.
-4. Deploys the backend (`gcloud run deploy --image=...`), re-sets `BACKEND_PUBLIC_URL`, `FRONTEND_URL` (when `COMPOSER_FRONTEND_URL` is set) and the Cloud Tasks env vars, and smoke-tests `GET /ready` (five attempts, five seconds apart). Then it builds and deploys the frontend (it depends on the backend so it picks up the right API URL), sets `NEXTAUTH_URL`, and finally updates the backend's `COMPOSER_FRONTEND_ORIGINS` CORS allowlist.
-5. The live backend service uses the default TCP startup probe on port 8080 (not `/ready`) and `/health` for liveness; `/ready` is used by the deployment smoke test. Do not make `/ready` the startup probe while a rollback or mixed-version window is possible: an old revision on a migrated database reports a schema mismatch there. See the rollback runbook in [production-deployment.md](production-deployment.md).
+Any push to `main` that passes CI starts a release (docs-only commits included). You can also redeploy or roll back from Actions → Deploy to production → Run workflow, giving a full commit SHA that is on `main` and passed CI.
 
-You can also trigger manually via the Actions tab → Deploy to GCP Cloud Run → Run workflow.
+### If a deploy credential is compromised
+
+Disable the provider (`gcloud iam workload-identity-pools providers disable composer-repo --workload-identity-pool=github-actions --location=global`). Nothing can then mint a Google token from GitHub, and there is no key to find. See [incident-response.md](incident-response.md#a-deploy-credential-or-the-release-pipeline-is-compromised).
 
 ## Step 6 — Going from scale-to-zero to always-warm
 
@@ -309,38 +300,20 @@ Cloud Run doesn't have an explicit "restart" — pushing a new deploy is the equ
 
 ### Rollback
 
-```powershell
-# List recent revisions
-gcloud run revisions list --service=composer-backend --region=us-central1
+The normal way back is another release: Actions → Deploy to production → Run workflow with the full SHA of an older commit that passed CI. It rebuilds that commit's images (same source, new digests, scanned again), goes through the same approval, canary and checks, and leaves a release record. A failed release already restores the previous revisions by itself. The break-glass command, when Actions is unavailable, is:
 
-# Route 100% of traffic to a previous revision
+```powershell
+gcloud run revisions list --service=composer-backend --region=us-central1
 gcloud run services update-traffic composer-backend `
   --region=us-central1 `
   --to-revisions=composer-backend-00007-xyz=100
 ```
 
-Rolling back the image does not roll back the database. If the target revision predates the head migration (`0007_llm_usage` today), read [Rollback in production-deployment.md](production-deployment.md#rollback) first: an image from before the phase 7 cleanup needs `alembic downgrade 0005_execution_attempts` run **before** the traffic swap. Going below `0007_llm_usage` needs the `llm_usage` rows exported and truncated first (the downgrade refuses otherwise).
+Rolling back the image does not roll back the database: migrations are expand-only and are never downgraded in production. Details, including what to do when a release stops mid-way, are in [Rollback in production-deployment.md](production-deployment.md#rollback).
 
 ### Rotate a secret
 
-```powershell
-# Push the new value
-$new = "..."
-$tmp = [System.IO.Path]::GetTempFileName()
-[System.IO.File]::WriteAllText($tmp, $new)
-gcloud secrets versions add composer-jwt-secret --data-file=$tmp
-Remove-Item $tmp
-
-# Force the service to pick up the new version (Cloud Run pins `:latest`
-# at deploy time)
-gcloud run services update composer-backend `
-  --region=us-central1 `
-  --update-secrets=JWT_SECRET=composer-jwt-secret:latest
-```
-
-⚠️ **Rotating `JWT_SECRET` invalidates all active sessions** — users have to sign in again.
-
-⚠️ **Rotating `ENCRYPTION_KEY` will make all encrypted secrets in Postgres unreadable** unless you migrate them first. Don't rotate this without a documented plan.
+Secrets are pinned to a **version number** in `deploy/cloudrun/backend.toml` and `frontend.toml`, never `:latest`, so adding a Secret Manager version changes nothing until a reviewed pull request bumps the number and a release deploys it. The full procedure, the order to rotate in and the traps (`JWT_SECRET` signs everyone out; `ENCRYPTION_KEY` needs a re-encryption plan) are in [secrets.md](secrets.md#credential-inventory-and-rotation).
 
 ### Scale (cost) up or down
 
@@ -356,7 +329,7 @@ The default settings (1 vCPU / 1 GiB / concurrency 80 / max-instances 3) are tun
 
 ### Verify scale-to-zero is still pinned
 
-`min-instances=0` is set by [`scripts/gcp-bootstrap.ps1`](../../scripts/gcp-bootstrap.ps1) and preserved by the GitHub Actions deploy step (`gcloud run deploy --image=...` only swaps the image, keeping every other setting). To confirm:
+`min-instances=0` is set in `deploy/cloudrun/backend.toml` and `frontend.toml`, and every release applies those files whole in one `gcloud run deploy`, so a setting changed by hand on the service does not survive the next release. Change it in the file, by pull request. To confirm what is live:
 
 ```powershell
 gcloud run services describe composer-backend  --region=us-central1 --format='yaml(spec.template.metadata.annotations)' | Select-String "minScale|maxScale"
@@ -406,9 +379,10 @@ gcloud artifacts repositories describe composer --location=us-central1 --format=
 | Who needs it | What to grant |
 |---|---|
 | You (operator) | `roles/owner` on the project (default for the project creator) |
-| GitHub Actions | `roles/run.admin`, `roles/artifactregistry.writer`, `roles/iam.serviceAccountUser`, `roles/secretmanager.secretAccessor` (already granted to `composer-deployer`) |
+| GitHub Actions | Four identities, each reachable from one GitHub environment only: `composer-builder` (Artifact Registry writer on the `composer` repository), `composer-migrator` (read the migrator secret), `composer-deployer` (`roles/run.developer` on the two services, `serviceAccountUser` on the two runtime accounts). No keys. See [Step 5](#step-5--keyless-deploys-github-actions) |
+| Cloud Run runtime | `composer-backend-runtime` (its own secrets, enqueue on the one queue, act as `composer-tasks`, logs and metrics) and `composer-frontend-runtime` (the NextAuth secret only) |
 | Read-only auditor | `roles/run.viewer` + `roles/logging.viewer` |
-| Anyone running the bootstrap script | Project owner or the four roles above |
+| Anyone running the bootstrap scripts | Project owner |
 
 ## Cost summary
 
@@ -432,7 +406,7 @@ Going to always-warm (`min-instances=1` on both): add ~$25–35/month. Going to 
 
 ### `gcloud run deploy` says "Permission denied"
 
-Check who you're authenticated as: `gcloud auth list`. If running locally, your user account needs `roles/run.admin` on the project. If running from CI, confirm `GCP_SA_KEY` is set + the SA has the four deploy roles.
+Check who you're authenticated as: `gcloud auth list`. If running locally, your user account needs `roles/run.admin` on the project. If running from CI, there is no key to check: confirm the job ran from its GitHub environment on `main` (the WIF provider rejects anything else), that the provider is `ACTIVE`, and that the environment's service account still has its bindings from bootstrap phase 2.
 
 ### Build succeeds but `/ready` returns 503
 

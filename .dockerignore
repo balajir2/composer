@@ -49,7 +49,6 @@ docs/*
 !docs/product-capabilities.md
 !docs/user-training-flow-setup.md
 !docs/operations/admin-operations.md
-!docs/operations/azure-sso.md
 !docs/operations/configuration-reference.md
 !docs/operations/disaster-recovery.md
 !docs/operations/gcp-cloud-run-setup.md
@@ -60,6 +59,8 @@ docs/*
 !docs/operations/postgres-setup.md
 !docs/operations/production-deployment.md
 !docs/operations/scaling.md
+!docs/operations/secrets.md
+!docs/operations/threat-model.md
 !docs/operations/telemetry-monthly-maintenance.md
 !docs/operations/telemetry-slos.md
 !docs/operations/vercel-setup.md

@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:3000>. Configure backend and authentication values as described in [Getting Started](../docs/getting-started.md) and [Azure SSO](../docs/operations/azure-sso.md).
+Open <http://localhost:3000>. Configure backend and authentication values as described in [Getting Started](../docs/getting-started.md).
 
 ## Quality gates
 

@@ -1,24 +1,6 @@
 {
-  "_comment": "Time-boxed exceptions for the dependency-audit gate (src/security/dependency_audit.py). Every entry needs an owner, rationale, affected surface and an expiry at most 365 days out; an expired entry fails CI again until re-reviewed. Do not add an entry without reading the advisory and checking reachability in THIS codebase.",
+  "_comment": "Time-boxed exceptions for the dependency-audit gate (src/security/dependency_audit.py). Every entry needs an owner, rationale (with the reachability analysis), affected surface, compensating control and an expiry at most 365 days out; an expired entry fails CI again until re-reviewed. Do not add an entry without reading the advisory and checking reachability in THIS codebase.",
   "entries": [
-    {
-      "id": "PYSEC-2026-1325",
-      "ecosystem": "pypi",
-      "package": "ecdsa",
-      "owner": "balajirajan@gmail.com",
-      "rationale": "CVE-2024-23342 (Minerva timing attack) affects ECDSA signing/key generation/ECDH; upstream declares side channels out of scope and will not fix. Composer never signs with ECDSA: tokens are signed HS256 (src/security/jwt.py) and the only asymmetric use is RS256 signature VERIFICATION of Azure SSO tokens (src/security/sso_azure.py), which the advisory states is unaffected. ecdsa is present only as a transitive dependency of python-jose.",
-      "surface": "python-jose -> ecdsa (transitive); no ES256/ES384/ES512 code path.",
-      "expires": "2027-02-01"
-    },
-    {
-      "id": "PYSEC-2026-4298",
-      "ecosystem": "pypi",
-      "package": "python-jose",
-      "owner": "balajirajan@gmail.com",
-      "rationale": "CVE-2026-85394: HS256 verification accepts a DER public key as the HMAC secret, so an attacker holding a public key could forge tokens when `algorithms` is not restricted. Not exploitable here: every decode call pins `algorithms` explicitly (src/security/jwt.py uses settings.jwt_algorithm, src/security/auth.py defaults to HS256, src/api/auth_common.py HS256, src/security/sso_azure.py RS256 only), and the HS256 keys are random secrets (JWT_SECRET, IEP_SHARED_SECRET), never a public key. No fixed release exists; revisit replacing python-jose (e.g. PyJWT) before expiry.",
-      "surface": "src/security/jwt.py, src/security/auth.py, src/api/auth_common.py, src/security/sso_azure.py",
-      "expires": "2027-02-01"
-    },
     {
       "id": "GHSA-MRHX-C7XC-M3W5",
       "ecosystem": "npm",
@@ -26,7 +8,18 @@
       "owner": "balajirajan@gmail.com",
       "rationale": "Memory exhaustion when zod 3.x validates an oversized collection against a constrained schema. Our schemas are z.object of strings/numbers (lib/start-node-schema.ts) and two react-hook-form resolvers validating the signed-in user's own form input in their own browser; no server path validates attacker-sized arrays with zod. The fix is zod 4 (major), which also requires @hookform/resolvers 5 - deferred to a deliberate migration.",
       "surface": "frontend/lib/start-node-schema.ts and zodResolver forms (client-side input validation)",
+      "compensating_control": "zod runs only in the browser on the signed-in user's own form input; every server-side check is Pydantic in the backend, so a hostile payload never reaches zod on a server. Removal: zod 4 migration (PR B).",
       "expires": "2027-02-01"
+    },
+    {
+      "id": "PYSEC-2026-4406",
+      "ecosystem": "pypi",
+      "package": "orjson",
+      "owner": "balajirajan@gmail.com",
+      "rationale": "Covers PYSEC-2026-4403/4405/4406 (CVE-2026-111182, CVE-2026-111189, CVE-2026-120506). No fixed release exists: 3.13.0, the newest, is still affected, and orjson cannot be removed (langchain-core -> langsmith requires it). Composer never imports orjson. The two loads() bugs (hash-collision key substitution, use-after-free on a released memoryview) only parse LangSmith API responses here, never user-supplied JSON. The dumps() heap overflow on nested arrays IS reachable with workflow data (user input, LLM and HTTP responses) through langsmith's trace serializer, but only when LangSmith tracing is on; Composer keeps it off by default (LANGCHAIN_TRACING_V2 defaults to false, src/config.py). Do not enable LangSmith tracing while this entry stands. Short expiry: upgrade and remove this entry as soon as orjson ships a fix.",
+      "surface": "transitive via langsmith (trace serialization, active only with LANGCHAIN_TRACING_V2=true), langgraph-sdk and langgraph-checkpoint-postgres (paths Composer does not use)",
+      "compensating_control": "LangSmith tracing stays off (LANGCHAIN_TRACING_V2 defaults to false in src/config.py); Composer never imports orjson. Upgrade as soon as orjson ships a fixed release.",
+      "expires": "2027-01-15"
     }
   ]
 }

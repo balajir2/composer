@@ -16,9 +16,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock
 
+import jwt as pyjwt
 import pytest
 from httpx import ASGITransport, AsyncClient
-from jose import jwt as jose_jwt  # pyright: ignore[reportMissingImports, reportMissingTypeStubs]
 
 pytestmark = pytest.mark.integration
 
@@ -51,7 +51,7 @@ def _mk_iep_token(sub: str, *, iss: str = _IEP_ISSUER, ttl_seconds: int = 3600) 
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=ttl_seconds)).timestamp()),
     }
-    return jose_jwt.encode(payload, _IEP_SECRET, algorithm="HS256")
+    return pyjwt.encode(payload, _IEP_SECRET, algorithm="HS256")
 
 
 async def _embedded_client(monkeypatch: pytest.MonkeyPatch) -> AsyncClient:
@@ -117,7 +117,7 @@ async def test_embedded_rejects_bad_signature(monkeypatch: pytest.MonkeyPatch) -
             "iat": int(now.timestamp()),
             "exp": int((now + timedelta(hours=1)).timestamp()),
         }
-        bad = jose_jwt.encode(payload, "wrong-secret", algorithm="HS256")
+        bad = pyjwt.encode(payload, "wrong-secret", algorithm="HS256")
         resp = await client.get("/auth/me", headers={"Authorization": f"Bearer {bad}"})
         assert resp.status_code == 401
     finally:

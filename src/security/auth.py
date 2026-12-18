@@ -12,16 +12,14 @@ Implementation note: Phase 1's jwt.py (_decode) reads settings via
 get_settings() internally and only decodes with Composer's own secret.
 For auth.py we need to decode with arbitrary secrets (IEP's shared secret,
 or to avoid coupling to Phase 1's internal wiring), so we call
-jose.jwt.decode directly — the same library Phase 1 uses.
+`decode_hmac_jwt` with the secret we need, the same PyJWT wrapper Phase 1 uses.
 """
 
 import contextlib
 from typing import Any
 
+import jwt as pyjwt
 from fastapi import Depends, HTTPException, Request, status
-from jose import JWTError
-from jose import jwt as jose_jwt
-from jose.exceptions import ExpiredSignatureError
 from starlette.requests import HTTPConnection
 
 from src.config import Settings, get_settings
@@ -29,6 +27,7 @@ from src.db.repos import users as users_repo
 from src.db.runtime import request_sessionmaker
 from src.security.jwt import (
     TokenVerificationError,
+    decode_hmac_jwt,
     verify_access_token,
     verify_password_change_token,
 )
@@ -56,29 +55,30 @@ def _extract_bearer(request: Request) -> str | None:
     return token or None
 
 
-def _jose_decode(token: str, secret: str, algorithms: list[str] | None = None) -> dict[str, Any]:
-    """Decode and validate a JWT using python-jose.
+def _decode_hmac(token: str, secret: str, algorithms: list[str] | None = None) -> dict[str, Any]:
+    """Decode and validate an HMAC-signed JWT (HS256 unless told otherwise).
 
     Raises AuthError on any failure (expired, bad signature, malformed).
     """
     algs = algorithms or ["HS256"]
     try:
-        result: dict[str, Any] = jose_jwt.decode(token, secret, algorithms=algs)
-        return result
-    except ExpiredSignatureError as exc:
+        return decode_hmac_jwt(token, secret, algs)
+    except pyjwt.ExpiredSignatureError as exc:
         raise AuthError(f"JWT has expired: {exc}") from exc
-    except JWTError as exc:
+    except pyjwt.PyJWTError as exc:
         raise AuthError(f"invalid JWT: {exc}") from exc
     except Exception as exc:
         raise AuthError(f"JWT decode error: {type(exc).__name__}: {exc}") from exc
 
 
 async def _verify_standalone_jwt(token: str, settings: Any) -> str:
-    """Verify an HS256 JWT signed with Composer's own JWT_SECRET.
+    """Verify a session JWT signed with Composer's own JWT_SECRET.
 
-    Returns the 'sub' claim (user_id).  Raises AuthError on any failure.
+    Accepts exactly the algorithm tokens are issued with (`JWT_ALGORITHM`, one of
+    HS256/HS384/HS512, validated at startup), so the signer and this check cannot
+    disagree. Returns the 'sub' claim (user_id).  Raises AuthError on any failure.
     """
-    claims = _jose_decode(token, settings.jwt_secret)
+    claims = _decode_hmac(token, settings.jwt_secret, [settings.jwt_algorithm])
     if claims.get("type") != "access":
         raise AuthError("JWT must be an access token")
     sub = claims.get("sub")
@@ -127,8 +127,8 @@ async def verify_user_token(token: str, settings: Any) -> str:
 async def _verify_embedded_jwt(token: str, settings: Any) -> str:
     """Verify an IEP-signed JWT.
 
-    Phase 7a: HS256 shared-secret path only.
-    Phase 7b (future): adds JWKS/RS256 path via settings.iep_jwks_url.
+    Shared-secret HMAC path only (IEP_SHARED_SECRET). There is no JWKS/RS256
+    path: IEP_JWKS_URL was removed on 2026-12-18 and is refused at startup.
 
     Raises AuthError when:
     - iep_shared_secret is not configured
@@ -137,12 +137,9 @@ async def _verify_embedded_jwt(token: str, settings: Any) -> str:
     - the 'sub' claim is absent
     """
     if not settings.iep_shared_secret:
-        raise AuthError(
-            "embedded mode: no IEP JWT verification configured "
-            "(set IEP_JWKS_URL or IEP_SHARED_SECRET)"
-        )
+        raise AuthError("embedded mode: no IEP JWT verification configured (set IEP_SHARED_SECRET)")
 
-    claims = _jose_decode(token, settings.iep_shared_secret)
+    claims = _decode_hmac(token, settings.iep_shared_secret)
 
     # Issuer check — only enforced when iep_jwt_issuer is configured.
     if settings.iep_jwt_issuer and claims.get("iss") != settings.iep_jwt_issuer:

@@ -112,7 +112,7 @@ Common mitigations by failure class:
 ### Backend won't start / crashes
 
 ```
-1. Roll back to the previous Cloud Run revision (`gcloud run services update-traffic`, see gcp-cloud-run-setup.md) or Vercel deployment. If the bad release applied a migration, read "Rollback" in production-deployment.md first: an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap (going below `0007_llm_usage` first needs the `llm_usage` rows exported and `TRUNCATE llm_usage`, or the downgrade refuses), and `/ready` reports `schema: mismatch` (503) on an older image while it still serves traffic
+1. A failed release rolls itself back; if it did not (or the failure shows later), dispatch the deploy workflow with an older tested SHA, or as break-glass shift traffic with `gcloud run services update-traffic` (see "Rollback" in production-deployment.md), or roll back the Vercel deployment. If the bad release applied a migration, read "Rollback" in production-deployment.md first: an image from before `0006_drop_legacy_tables` needs `alembic downgrade 0005_execution_attempts` before the swap (going below `0007_llm_usage` first needs the `llm_usage` rows exported and `TRUNCATE llm_usage`, or the downgrade refuses), and `/ready` reports `schema: mismatch` (503) on an older image while it still serves traffic
 2. If rollback is unavailable, scale the failing replicas to 0 — this returns 502 honestly instead of intermittent timeouts
 3. Investigate the failing image offline
 ```
@@ -262,10 +262,9 @@ On a non-Cloud-Run host with `EXECUTION_SWEEPER_INTERVAL_SECONDS > 0`, expect `e
 ### Auth misconfigured (no one can sign in)
 
 ```
-1. Check that ENVIRONMENT, JWT_SECRET and ENCRYPTION_KEY are set on the backend, NEXTAUTH_SECRET and NEXTAUTH_URL on the frontend, and (for SSO) SSO_ENABLED, SSO_AZURE_AD_TENANT_ID, SSO_AZURE_AD_EXPECTED_AUDIENCE on the backend and AZURE_AD_* on the frontend
+1. Check that ENVIRONMENT, JWT_SECRET and ENCRYPTION_KEY are set on the backend, NEXTAUTH_SECRET and NEXTAUTH_URL on the frontend
 2. If JWT_SECRET was rotated unintentionally: roll back to the previous secret version (all sessions signed with the new one are lost either way) and tell users to sign in again
-3. If Azure AD app misconfigured: validate the reply URL matches the deployment's hostname exactly; redeploy if needed
-4. Do NOT set ENVIRONMENT=development on a public deployment as an emergency sign-in: it turns on the dev-mode fallback (ADR-0015), under which a request without a token is treated as the `dev` user, and it switches off the production configuration checks. Standalone email + password sign-in still works when SSO is broken; for a locked-out admin, use the SQL promotion in admin-operations.md or a password reset
+3. Do NOT set ENVIRONMENT=development on a public deployment as an emergency sign-in: it turns on the dev-mode fallback (ADR-0015), under which a request without a token is treated as the `dev` user, and it switches off the production configuration checks. Standalone email + password sign-in still works when SSO is broken; for a locked-out admin, use the SQL promotion in admin-operations.md or a password reset
 ```
 
 ## 5. Resolve
@@ -331,6 +330,32 @@ The execution history API maps `failure_code` to the guidance users see (`src/ap
 Attempt rows can also carry `closed_by_reconciliation` (a sweep closed an attempt left open by a rolled-back image; informational).
 
 Separately, a run, publish, admin promote, external invoke or resume can be refused with HTTP 422 before anything runs: a workflow with a missing required branch (for example an approval without a `rejected` edge) or a step whose parallel and alternative inputs cannot be waited for (`join_mixed_inputs`) is only a warning on save but a refusal there. (`join_lane_escapes` is a warning only and never refuses.) The fix is in the workflow, not the platform. A scheduled `composer watch` backs off per workflow after a 422 (doubling, capped at 900 s), so a refused workflow does not hammer the API.
+
+### A deploy credential or the release pipeline is compromised
+
+Production deploys use no stored Google key (ADR-0045): GitHub OIDC tokens are exchanged through Workload Identity Federation, and each job gets one least-privilege service account. So there is no key to hunt down, and no JSON key to create or replace. The response is to cut the trust, then investigate.
+
+```
+1. Disable the provider so no GitHub token can mint a Google credential:
+   gcloud iam workload-identity-pools providers disable composer-repo \
+     --workload-identity-pool=github-actions --location=global --project=<project>
+   (Or remove the workloadIdentityUser binding of the one identity involved: builder, migrator
+   or deployer. Re-enable it only once the cause is fixed.)
+2. Pause the pipeline: cancel running "Deploy to production" runs, and reject any pending
+   `production` approval.
+3. Check what already happened: Actions run history and the `release-evidence` artifacts,
+   Cloud Run revisions (`gcloud run revisions list`), Artifact Registry tags, Cloud Audit Logs
+   for the three service accounts.
+4. If a bad revision is serving, shift traffic back to the last known good one
+   (`gcloud run services update-traffic <service> --to-revisions=<rev>=100`).
+5. Rotate whatever the compromised identity could read. The migrator reads the Neon direct
+   URL (rotate the Neon password); the deployer reads nothing but can run revisions as the
+   runtime accounts; the runtime accounts read the production secrets. See the order in
+   secrets.md "Credential inventory and rotation".
+6. Re-enable the provider only after the workflow file, environments and branch rules have been reviewed.
+```
+
+A leaked `PRODUCTION_SMOKE_PASSWORD` is the lowest-impact case: the account is non-admin and owns nothing. Change its password in the app and update the `production-deploy` environment secret. For leaked provider or application keys, follow [secrets.md](secrets.md#when-a-key-leaks-or-is-abused).
 
 ### "Stuck running" execution rows
 

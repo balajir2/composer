@@ -18,7 +18,7 @@ The full schema is defined by the SQLAlchemy models in [`../../src/db/models/`](
 
 | Table | What it stores | PII? | Lawful basis (GDPR) |
 |---|---|---|---|
-| `users` | Email, name (if SSO supplies it), bcrypt-hashed password (standalone only), role, `isActive` flag, timestamps | Yes — email, name | Contract / legitimate interest |
+| `users` | Email, display name (if the user gives one), bcrypt-hashed password (standalone only), role, `isActive` flag, timestamps | Yes — email, name | Contract / legitimate interest |
 | Frontend NextAuth session | JWT-based browser session handled by NextAuth; no Composer `accounts` or `sessions` table exists in the Composer database schema | Possibly — identity claims | Contract |
 | `api_keys` | bcrypt-hashed key, label, prefix, owner, last-used timestamp, expiry | No (label may include PII if user includes their email) | Contract |
 | `mcp_servers` + `mcp_oauth_tokens` | Encrypted OAuth tokens for the MCP server, scopes, issuer | No directly; tokens grant access to *external* systems whose data may include PII | Contract |

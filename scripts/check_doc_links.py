@@ -64,7 +64,6 @@ ACTIVE_FILES = [
     "docs/decisions.md",
     "docs/archive/README.md",
     "docs/operations/admin-operations.md",
-    "docs/operations/azure-sso.md",
     "docs/operations/disaster-recovery.md",
     "docs/operations/gcp-cloud-run-setup.md",
     "docs/operations/incident-response.md",

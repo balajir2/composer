@@ -1,7 +1,6 @@
 import NextAuth, { type NextAuthConfig } from "next-auth";
-import AzureAD from "next-auth/providers/azure-ad";
 import Credentials from "next-auth/providers/credentials";
-import { composerLogin, composerMe, composerSsoExchange } from "@/lib/composer-api";
+import { composerLogin, composerMe } from "@/lib/composer-api";
 import { refreshComposerTokens, type ComposerJwt } from "@/lib/auth-token-refresh";
 
 /**
@@ -31,15 +30,6 @@ export const authConfig: NextAuthConfig = {
   // missing env var doesn't break a redeploy.
   trustHost: true,
   providers: [
-    ...(process.env.AZURE_AD_CLIENT_ID && process.env.AZURE_AD_TENANT_ID
-      ? [
-          AzureAD({
-            clientId: process.env.AZURE_AD_CLIENT_ID,
-            clientSecret: process.env.AZURE_AD_CLIENT_SECRET!,
-            issuer: `https://login.microsoftonline.com/${process.env.AZURE_AD_TENANT_ID}/v2.0`,
-          }),
-        ]
-      : []),
     Credentials({
       credentials: {
         email: { label: "Email", type: "email" },
@@ -76,7 +66,7 @@ export const authConfig: NextAuthConfig = {
   ],
   session: { strategy: "jwt" },
   callbacks: {
-    async jwt({ token, user, account }) {
+    async jwt({ token, user }) {
       const t = token as ComposerJwt;
 
       // First sign-in (Credentials path) — user carries Composer tokens.
@@ -103,25 +93,6 @@ export const authConfig: NextAuthConfig = {
           t.refreshTokenExpiresAt = u.refreshTokenExpiresAt;
           t.role = u.role;
           t.error = undefined;
-          return t;
-        }
-      }
-
-      // First sign-in (Azure SSO path) — exchange id_token for Composer tokens.
-      if (account?.provider === "azure-ad" && account.id_token && !t.composerAccessToken) {
-        try {
-          const tokens = await composerSsoExchange(account.id_token);
-          const profile = await composerMe(tokens.accessToken);
-          t.composerAccessToken = tokens.accessToken;
-          t.composerRefreshToken = tokens.refreshToken;
-          t.accessTokenExpiresAt = tokens.accessTokenExpiresAt;
-          t.refreshTokenExpiresAt = tokens.refreshTokenExpiresAt;
-          t.role = profile.role;
-          t.sub = profile.id;
-          t.error = undefined;
-          return t;
-        } catch {
-          t.error = "RefreshAccessTokenError";
           return t;
         }
       }

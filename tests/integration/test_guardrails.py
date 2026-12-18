@@ -11,7 +11,9 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
-pytestmark = pytest.mark.integration
+# `live`: calls the real Anthropic API, so it runs on the live-provider-smoke
+# schedule, not on every pull request.
+pytestmark = [pytest.mark.integration, pytest.mark.live]
 
 
 async def _poll_until_status(

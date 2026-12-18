@@ -79,16 +79,6 @@ export async function composerLogin(
   return normalize(body as TokenPairWire);
 }
 
-export async function composerSsoExchange(azureToken: string): Promise<ComposerTokens> {
-  const res = await fetch(`${composerApiUrl}/auth/sso-exchange`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ azureToken }),
-  });
-  if (!res.ok) throw new Error(`sso-exchange failed: ${res.status}`);
-  return normalize((await res.json()) as TokenPairWire);
-}
-
 export async function composerMe(accessToken: string): Promise<ComposerUserProfile> {
   const res = await fetch(`${composerApiUrl}/auth/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },

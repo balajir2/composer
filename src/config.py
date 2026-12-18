@@ -4,11 +4,48 @@ All secrets and environment-specific settings are read via Pydantic Settings.
 This keeps config typed, validated, and documented in one place.
 """
 
+from collections.abc import Mapping
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
+from dotenv import dotenv_values
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Settings that were removed. `Settings` ignores unknown variables, so without
+# this check a leftover value would be dropped silently and an operator could
+# believe a feature is configured when it is not. Startup refuses any of these
+# set to a non-blank value instead (`refuse_retired_settings`).
+RETIRED_SETTINGS: dict[str, str] = {
+    "IEP_JWKS_URL": (
+        "IEP_JWKS_URL was removed on 2026-12-18: RS256/JWKS verification was never "
+        "implemented. Embedded mode verifies IEP tokens with IEP_SHARED_SECRET only. "
+        "Unset IEP_JWKS_URL."
+    ),
+}
+
+
+def retired_settings_in_use(
+    environ: Mapping[str, str], env_file: Path | None = Path(".env")
+) -> list[str]:
+    """Names in RETIRED_SETTINGS set to a non-blank value in the environment or
+    in the `.env` file `Settings` reads, compared case-insensitively as
+    `Settings` does."""
+    values: dict[str, str] = {name.upper(): value for name, value in environ.items()}
+    if env_file is not None and env_file.is_file():
+        for name, value in dotenv_values(env_file).items():
+            values.setdefault(name.upper(), value or "")
+    return sorted(name for name in RETIRED_SETTINGS if values.get(name, "").strip())
+
+
+def refuse_retired_settings(
+    environ: Mapping[str, str], env_file: Path | None = Path(".env")
+) -> None:
+    """Raise RuntimeError when a removed setting is still configured."""
+    in_use = retired_settings_in_use(environ, env_file)
+    if in_use:
+        raise RuntimeError(" ".join(RETIRED_SETTINGS[name] for name in in_use))
 
 
 class Settings(BaseSettings):
@@ -113,7 +150,15 @@ class Settings(BaseSettings):
         default="dev-only-not-for-production",
         description="JWT signing secret. Rotate for production.",
     )
-    jwt_algorithm: str = "HS256"
+    # HMAC only, exact spelling: anything else (RS256, none, hs256, ...) fails
+    # Settings validation, so the app refuses to start. The session-token
+    # decoders key on a shared secret, and an asymmetric or "none" algorithm
+    # there is the algorithm-confusion bug class. Composer verifies no
+    # asymmetric JWTs at all.
+    jwt_algorithm: Literal["HS256", "HS384", "HS512"] = Field(
+        default="HS256",
+        description="HMAC algorithm for Composer-issued JWTs: HS256, HS384 or HS512.",
+    )
     # Access token: 8h — enterprise norm (balance between re-auth friction and
     # blast-radius of a leaked token).  Rotated transparently by the NextAuth
     # JWT callback well before expiry, so users never see 401 in practice.
@@ -205,9 +250,6 @@ class Settings(BaseSettings):
 
     # ─── Embedded-mode (IEP integration) ─────────────
     iep_jwt_issuer: str = Field(default="", description="Expected `iss` claim in IEP-issued JWTs.")
-    iep_jwks_url: str = Field(
-        default="", description="RS256: URL to fetch IEP's public keys (Phase 7b)."
-    )
     iep_shared_secret: str = Field(
         default="", description="HS256: shared secret with IEP (Phase 7a path)."
     )
@@ -411,17 +453,6 @@ class Settings(BaseSettings):
     execution_sweeper_interval_seconds: int = Field(
         default=300,
         description="How often the background sweeper runs. Set 0 to disable.",
-    )
-
-    # ─── SSO (Phase 10a) ────────────────────────
-    sso_enabled: bool = Field(default=False, description="Enable /auth/sso-exchange endpoint.")
-    sso_azure_ad_tenant_id: str = Field(
-        default="",
-        description="Azure AD tenant ID; required when sso_enabled=True.",
-    )
-    sso_azure_ad_expected_audience: str = Field(
-        default="",
-        description="Expected 'aud' claim in Azure-issued JWTs.",
     )
 
 

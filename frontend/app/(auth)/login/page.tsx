@@ -9,7 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ComposerLogo } from "@/components/composer/composer-logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 
 // Next.js 14 production builds require any component reading
@@ -32,8 +31,6 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const returnTo = params.get("returnTo") ?? "/";
-
-  const azureEnabled = process.env.NEXT_PUBLIC_AZURE_SSO_ENABLED === "true";
 
   async function onCredentialsSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,22 +61,6 @@ function LoginForm() {
         <CardTitle className="text-2xl">Sign in to Composer</CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
-        {azureEnabled && (
-          <>
-            <Button
-              className="w-full"
-              variant="outline"
-              onClick={() => signIn("azure-ad", { callbackUrl: returnTo })}
-            >
-              Continue with Azure
-            </Button>
-            <div className="flex items-center gap-4">
-              <Separator className="flex-1" />
-              <span className="text-xs text-muted-foreground">OR</span>
-              <Separator className="flex-1" />
-            </div>
-          </>
-        )}
         <form onSubmit={onCredentialsSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>
