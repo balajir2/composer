@@ -8,6 +8,17 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — architect-notes-only pull-request pushes skip the heavy CI jobs (2026-12-18)
+
+- **Why:** each follow-up commit to a pull request that only updated a builder-architect note (`docs/architect/`) re-ran the whole CI (about 20 minutes of runners, mostly the backend suite) for text that ships nowhere.
+- **What:**
+  - **New first job, "Classify changes"** (`src/ci/changes.py`). It marks a run docs-only only for a `pull_request` *synchronize* whose newly pushed range (`before..after`, diffed with `--no-renames`) touches nothing but Markdown under `docs/architect/`.
+  - **Everything else runs full CI:** pushes to `main` (what `deploy-gcp.yml` releases), opened and reopened pull requests, other actions, malformed or missing SHAs, an empty or unreadable diff, and any other path, including `.github/`, `docs/manifest.json` and the in-app documentation elsewhere in `docs/`.
+  - **What a docs-only run skips:** backend tests, frontend, E2E, both dependency audits and the container scan.
+  - **What still runs on every commit:** gitleaks, plus a new "Architect documents" check (`src/ci/architect_docs.py`: Markdown only, UTF-8, `# ` title, relative links resolve).
+  - **A new always-running "CI required" job** judges every job's result. It fails if classification failed, if any job failed or was cancelled, or if a heavy job was skipped for a change that needed full CI. This makes it the one stable check for branch protection.
+  - Superseded pull-request runs were already cancelled by the existing concurrency group; runs on `main` are never cancelled. There are no `docs/**` or `*.md` path filters.
+
 ### Security — patched frontend tooling, and CI now audits dev dependencies too (2026-12-18)
 
 - **Why:** 9 of 11 open Dependabot alerts were in frontend build and test tooling: Vite (critical, dev-server remote code execution), cross-spawn (critical and two high, Windows command injection), brace-expansion, minimatch and postcss-selector-parser. CI never flagged them, because its npm audit runs with `--omit=dev`. None of them ships in the runtime image, and Vite never runs as a server here (only inside Vitest), but the tooling runs on developer machines and CI runners. Separately, the audit gate turned a report it could not read into a pass: an npm registry error (`{"error": ...}`) parsed as "no findings". Inventory and decisions: `docs/architect/2026-12-17-dependency-alert-inventory.md`.
