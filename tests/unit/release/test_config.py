@@ -89,7 +89,9 @@ def test_the_real_backend_and_frontend_configs_load() -> None:
     assert backend.name == "composer-backend"
     assert backend.smoke.kind == "backend"
     assert backend.env["ENVIRONMENT"] == "production"
-    assert backend.migrator_secret == "composer-database-migrator-url:1"
+    # Version 2 since the 2026-12-18 credential rotation (v1 holds the revoked password).
+    assert backend.secrets["DATABASE_URL"] == "composer-database-url:2"
+    assert backend.migrator_secret == "composer-database-migrator-url:2"
     assert frontend.name == "composer-frontend"
     assert frontend.smoke.kind == "frontend"
     assert frontend.smoke.ready_path == "/login"

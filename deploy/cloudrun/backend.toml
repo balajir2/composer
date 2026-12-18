@@ -52,7 +52,7 @@ CLOUD_TASKS_SERVICE_ACCOUNT = "composer-tasks@composer-497608.iam.gserviceaccoun
 
 [secrets]
 # DATABASE_URL is Neon's POOLED endpoint (-pooler host) for application traffic.
-DATABASE_URL = "composer-database-url:1"
+DATABASE_URL = "composer-database-url:2"
 JWT_SECRET = "composer-jwt-secret:1"
 ENCRYPTION_KEY = "composer-encryption-key:2"
 TAVILY_API_KEY = "composer-tavily-key:1"
@@ -69,4 +69,4 @@ env = ["_ENCRYPTION_KEY_ROTATED_AT", "_KEYS_REENTERED_AT"]
 # Neon's DIRECT endpoint (no -pooler), read only by the migrator identity:
 # Alembic's advisory lock and DDL need a real session, which PgBouncer
 # transaction pooling does not give.
-secret = "composer-database-migrator-url:1"
+secret = "composer-database-migrator-url:2"

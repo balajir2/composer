@@ -655,7 +655,7 @@ def test_cli_migrator_secret_prints_name_and_version(
 ) -> None:
     assert cloudrun.main(["migrator-secret", str(BACKEND_TOML)]) == 0
 
-    assert capsys.readouterr().out == "composer-database-migrator-url 1\n"
+    assert capsys.readouterr().out == "composer-database-migrator-url 2\n"
 
 
 def test_cli_migrator_secret_fails_when_the_config_has_none(
