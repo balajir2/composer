@@ -113,7 +113,15 @@ class Settings(BaseSettings):
         default="dev-only-not-for-production",
         description="JWT signing secret. Rotate for production.",
     )
-    jwt_algorithm: str = "HS256"
+    # HMAC only, exact spelling: anything else (RS256, none, hs256, ...) fails
+    # Settings validation, so the app refuses to start. The session-token
+    # decoders key on a shared secret, and an asymmetric or "none" algorithm
+    # there is the algorithm-confusion bug class. Azure SSO is pinned to RS256
+    # separately (src/security/sso_azure.py) and does not read this.
+    jwt_algorithm: Literal["HS256", "HS384", "HS512"] = Field(
+        default="HS256",
+        description="HMAC algorithm for Composer-issued JWTs: HS256, HS384 or HS512.",
+    )
     # Access token: 8h — enterprise norm (balance between re-auth friction and
     # blast-radius of a leaked token).  Rotated transparently by the NextAuth
     # JWT callback well before expiry, so users never see 401 in practice.

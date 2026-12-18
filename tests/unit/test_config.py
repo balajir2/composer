@@ -177,3 +177,46 @@ def test_env_example_keeps_approval_expiry_disabled(monkeypatch: pytest.MonkeyPa
     assert settings.execution_max_runtime_seconds == 1740
     assert settings.execution_shutdown_grace_seconds == 30
     assert settings.orphaned_running_grace_seconds == 120
+
+
+# ─── JWT_ALGORITHM: HMAC only (PyJWT migration) ──────────────────────────────
+
+
+@pytest.mark.parametrize("value", ["HS256", "HS384", "HS512"])
+def test_jwt_algorithm_accepts_hmac(value: str) -> None:
+    from src.config import Settings
+
+    assert Settings(jwt_algorithm=value).jwt_algorithm == value  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["RS256", "ES256", "PS256", "EdDSA", "none", "None", "", "hs256", "Hs256", "HS256 ", "HS1"],
+)
+def test_jwt_algorithm_refuses_everything_else(value: str) -> None:
+    """Asymmetric, unsigned and mis-spelled algorithms never reach an HMAC decode."""
+    from pydantic import ValidationError
+
+    from src.config import Settings
+
+    with pytest.raises(ValidationError, match="jwt_algorithm"):
+        Settings(jwt_algorithm=value)  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+
+@pytest.mark.parametrize("value", ["RS256", "none", "hs256"])
+def test_app_refuses_to_start_on_bad_jwt_algorithm(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """create_app reads settings first, so a bad JWT_ALGORITHM stops startup."""
+    from pydantic import ValidationError
+
+    from src.config import get_settings
+    from src.main import create_app
+
+    monkeypatch.setenv("JWT_ALGORITHM", value)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ValidationError, match="jwt_algorithm"):
+            create_app()
+    finally:
+        get_settings.cache_clear()

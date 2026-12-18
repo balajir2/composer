@@ -41,7 +41,7 @@ Every environment variable Composer reads, with its default and purpose. The bac
 | Variable | Default | Purpose |
 |---|---|---|
 | `JWT_SECRET` | `dev-only-not-for-production` | **Required in production** (startup refuses the default). JWT signing secret. Rotate for production. |
-| `JWT_ALGORITHM` | `HS256` | JWT signing algorithm. |
+| `JWT_ALGORITHM` | `HS256` | HMAC algorithm for Composer-issued JWTs: exactly `HS256`, `HS384` or `HS512`. Any other value (including `RS256`, `none` or lower case) fails settings validation and the backend refuses to start. Azure SSO is pinned to RS256 separately and does not read this. |
 | `JWT_ACCESS_TTL_SECONDS` | `28800` | Access token: 8h — enterprise norm (balance between re-auth friction and blast-radius of a leaked token). Rotated transparently by the NextAuth JWT callback well before expiry, so users never see 401 in practice. |
 | `JWT_REFRESH_TTL_SECONDS` | `2592000` | Refresh token: 30 days. Idle users must re-auth after this window; active users rotate their refresh token on every /auth/refresh call, so continuous activity extends the window indefinitely. |
 | `JWT_PASSWORD_CHANGE_TTL_SECONDS` | `1800` | Shared by the admin-forced reset (ADR-0024) and self-service email reset (ADR-0027) — 30 min balances the admin-handoff case (interactive, could be shorter) against the email case (user needs time to check their inbox). |
