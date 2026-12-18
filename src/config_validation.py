@@ -22,6 +22,11 @@ _LOCALHOST_MARKERS = ("localhost", "127.0.0.1", "0.0.0.0", "[::1]")
 _DEV_JWT_SECRET = "dev-only-not-for-production"
 _DEV_DATABASE_URL = "postgresql://composer:composer@localhost:5432/composer"
 
+# Minimum JWT_SECRET length per HMAC algorithm, in UTF-8 bytes: the key HMAC
+# actually uses. A key shorter than the hash output weakens every token signed
+# with it (RFC 7518 section 3.2). Architect decision Q9.
+JWT_SECRET_MIN_BYTES: dict[str, int] = {"HS256": 32, "HS384": 48, "HS512": 64}
+
 
 class ProductionConfigError(RuntimeError):
     """Raised when required configuration is missing or unsafe."""
@@ -66,16 +71,48 @@ def validate_hosted_environment(settings: Settings, environ: Mapping[str, str]) 
         )
 
 
+def validate_jwt_secret_present(settings: Settings) -> None:
+    """Refuse an empty (or whitespace-only) JWT_SECRET in every environment.
+
+    An empty HMAC key signs tokens anyone can forge. PyJWT would refuse it at
+    the first sign or verify; failing here stops the process before it serves.
+    """
+    if not settings.jwt_secret.strip():
+        raise ProductionConfigError(
+            "Refusing to start: JWT_SECRET is empty — set a signing secret."
+        )
+
+
+def jwt_secret_length_problem(settings: Settings) -> str | None:
+    """Describe why JWT_SECRET is too short for JWT_ALGORITHM, or return None.
+
+    The message names the setting, the algorithm and the required length only:
+    never the secret, any part of it, or its actual length.
+    """
+    minimum = JWT_SECRET_MIN_BYTES[settings.jwt_algorithm]
+    if len(settings.jwt_secret.encode("utf-8")) < minimum:
+        return (
+            f"JWT_SECRET is shorter than {minimum} bytes, the minimum for "
+            f"JWT_ALGORITHM={settings.jwt_algorithm} — set a longer random secret."
+        )
+    return None
+
+
 def validate_production_config(
     settings: Settings, environ: Mapping[str, str] | None = None
 ) -> None:
     """Raise ProductionConfigError listing every problem found, if any.
 
-    Execution timing is checked in all environments. Production additionally
-    rejects localhost URLs and dev secrets, which remain valid locally.
+    Execution timing and a non-empty JWT_SECRET are checked in all
+    environments. Production additionally rejects localhost URLs, dev secrets
+    and a JWT_SECRET shorter than JWT_ALGORITHM's minimum (Q9), which remain
+    valid locally: CI's unit job and local development use short throwaway
+    secrets with ENVIRONMENT=development, and Cloud Run cannot run outside
+    production (validate_hosted_environment).
     """
     validate_execution_timing(settings)
     validate_hosted_environment(settings, os.environ if environ is None else environ)
+    validate_jwt_secret_present(settings)
     if settings.environment != "production":
         return
 
@@ -95,6 +132,8 @@ def validate_production_config(
         )
     if settings.jwt_secret == _DEV_JWT_SECRET:
         problems.append("JWT_SECRET is still the development default — set a real secret.")
+    if (length_problem := jwt_secret_length_problem(settings)) is not None:
+        problems.append(length_problem)
     if not settings.database_url or settings.database_url == _DEV_DATABASE_URL:
         problems.append("DATABASE_URL is unset or still the local development default.")
     if not settings.encryption_key:
@@ -112,8 +151,11 @@ def validate_production_config(
 
 
 __all__ = [
+    "JWT_SECRET_MIN_BYTES",
     "ProductionConfigError",
+    "jwt_secret_length_problem",
     "validate_execution_timing",
     "validate_hosted_environment",
+    "validate_jwt_secret_present",
     "validate_production_config",
 ]
