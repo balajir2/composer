@@ -315,6 +315,15 @@ Admin role is set on the `User.role` column; admin-only routes use `Depends(ensu
 
 `validate_production_config()` ([`src/config_validation.py`](../src/config_validation.py)) runs at FastAPI startup and refuses to boot with an unsafe production configuration — e.g. a missing JWT secret or the dev-mode auth fallback left enabled — rather than silently running insecurely.
 
+**JWT verification rules.** Every Composer-verified JWT (session, password-change and approval-email tokens, standalone bearer tokens, embedded IEP tokens) goes through `decode_hmac_jwt` in [`src/security/jwt.py`](../src/security/jwt.py), which uses PyJWT with an HS256/HS384/HS512-only allowlist. `JWT_ALGORITHM` must be one of those three, and production refuses to start unless `JWT_SECRET` is at least 32/48/64 bytes for HS256/HS384/HS512; an empty secret refuses to start anywhere. The following are refused on purpose and pinned by tests in `tests/unit/security/test_jwt_hardening.py` (section "Intentional stricter-than-python-jose behaviour (architect Q10)"); a future dependency change that loosens any of them fails CI:
+
+- an `iat` in the future;
+- a token at its `exp` second (expiry is exact, with no extra second of grace);
+- non-numeric `exp`, `nbf` or `iat`, which are a 401, never a 500;
+- a `crit` header naming an extension the verifier does not support, and RFC 7797 `b64: false` tokens;
+- an empty or key-shaped HMAC secret (PEM, SSH public key or JWK JSON; DER bytes too), so a public key can never act as the HMAC secret (algorithm confusion);
+- any `aud` or `at_hash` claim, `alg: none`, any non-HMAC algorithm, and an HMAC algorithm other than the configured one.
+
 ## Frontend
 
 Next.js 16 App Router, three role-aware audiences:

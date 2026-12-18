@@ -60,7 +60,8 @@ Each row names what an attacker wants, how they would try, what stops them, and 
 | Threat | Controls | Open |
 |---|---|---|
 | Code execution in the backend turns into project takeover | Dedicated runtime accounts: backend reads its own secrets, enqueues on one queue, acts as `composer-tasks`; frontend reads one secret. No deploy, IAM or other-secret rights | Effective only after cutover (first keyless release) and phase 6 |
-| Starting with unsafe defaults | Production refuses to start without real JWT secret, encryption key, database URL, internal OIDC identity, public URLs; on Cloud Run it refuses unless `ENVIRONMENT=production` | |
+| Starting with unsafe defaults | Production refuses to start without real JWT secret, encryption key, database URL, internal OIDC identity, public URLs; on Cloud Run it refuses unless `ENVIRONMENT=production`. `JWT_SECRET` must be at least 32/48/64 bytes for HS256/HS384/HS512 in production, and an empty one refuses to start anywhere; the error never contains the value | The live secret's length is confirmed by the operator locally before this check ships, never printed or logged |
+| Forged or confused session tokens | One HMAC decoder (`decode_hmac_jwt`) with an HS256/HS384/HS512 allowlist; `alg: none`, asymmetric algorithms, key-shaped secrets (public key as HMAC secret), unsupported `crit`/`b64: false`, future `iat`, malformed time claims (401, not 500) and any `aud` are refused; expiry is exact. Regression tests pin each one ([architecture.md](../architecture.md#auth-model)) | |
 | A bad revision serving users | Candidate gets no traffic until smoke checks pass; 5/25/100% with observation; automatic restore of the previous revision | Observation probes health and reads, not error rates |
 | Abuse of internal endpoints | `/internal/*` requires a Google-signed OIDC token for `composer-tasks` | |
 

@@ -226,23 +226,34 @@ def test_session_valid_token_verifies() -> None:
     assert verify_access_token(_hs(_session_claims())).sub == "user-1"
 
 
-@pytest.mark.usefixtures("configured")
-@pytest.mark.parametrize("encoding", ["pem", "der"])
 def test_session_refuses_public_key_as_hmac_secret(
-    rsa_key: rsa.RSAPrivateKey, encoding: str
+    monkeypatch: pytest.MonkeyPatch, rsa_key: rsa.RSAPrivateKey
 ) -> None:
-    """Algorithm confusion: HS256 keyed with an RSA public key never verifies."""
-    public = _public_pem(rsa_key) if encoding == "pem" else _public_der(rsa_key)
+    """Algorithm confusion (CVE-2026-85394 shape): the session decoder is keyed
+    with the RSA public key itself and the token is a genuine HS256 MAC over
+    those bytes, so the only thing that stops it is the refusal to use an
+    asymmetric key as an HMAC secret. Review finding M-3: the previous version
+    also checked a token against an unrelated secret, which proved nothing."""
+    public = _public_pem(rsa_key)
+    monkeypatch.setenv("JWT_SECRET", public.decode())
+    monkeypatch.setenv("JWT_ALGORITHM", "HS256")
+    get_settings.cache_clear()
+    try:
+        token = _hand_hmac({"alg": "HS256", "typ": "JWT"}, _session_claims(), public)
+        with pytest.raises(TokenVerificationError, match="asymmetric key"):
+            verify_access_token(token)
+    finally:
+        get_settings.cache_clear()
+
+
+def test_pyjwt_refuses_der_public_key_as_hmac_secret(rsa_key: rsa.RSAPrivateKey) -> None:
+    """The DER form cannot be a JWT_SECRET (settings are text), so this pins the
+    library behaviour python-jose lacked: a DER key passed as raw bytes is still
+    refused, even though the token is a valid MAC over those bytes."""
+    public = _public_der(rsa_key)
     token = _hand_hmac({"alg": "HS256", "typ": "JWT"}, _session_claims(), public)
-    with pytest.raises(TokenVerificationError):
-        verify_access_token(token)
-    # Even a verifier mis-keyed with the public key itself refuses it: the
-    # CVE-2026-85394 shape python-jose accepted for DER keys.
     with pytest.raises(pyjwt.InvalidKeyError, match="asymmetric key"):
         pyjwt.decode(token, public, algorithms=["HS256"])
-    if encoding == "pem":
-        with pytest.raises(pyjwt.InvalidKeyError, match="asymmetric key"):
-            decode_hmac_jwt(token, public.decode(), ["HS256"])
 
 
 @pytest.mark.usefixtures("configured")
@@ -618,3 +629,188 @@ def test_session_refuses_unknown_crit_extension() -> None:
     )
     with pytest.raises(TokenVerificationError):
         verify_access_token(token)
+
+
+# ─── Intentional stricter-than-python-jose behaviour (architect Q10) ─────────
+# Each change PyJWT brought is a deliberate security tightening. These tests
+# pin it on every HMAC path (session decode, standalone, embedded/IEP) so a
+# future dependency change cannot silently loosen it. A refusal must surface as
+# TokenVerificationError (session decode) or AuthError (HTTP 401), never as a
+# 500. Every token is otherwise valid for the path it is sent to, so each test
+# fails if its protection is removed.
+
+
+async def _refused_on_every_path(
+    session_token: str, standalone_token: str, embedded_token: str
+) -> None:
+    with pytest.raises(TokenVerificationError):
+        verify_access_token(session_token)
+    with pytest.raises(AuthError) as standalone:
+        await _verify_standalone_jwt(standalone_token, _mock_settings())
+    assert standalone.value.status_code == 401
+    with pytest.raises(AuthError) as embedded:
+        await _verify_embedded_jwt(embedded_token, _mock_settings(mode="embedded"))
+    assert embedded.value.status_code == 401
+
+
+async def _accepted_on_every_path(claims: dict[str, Any]) -> None:
+    assert verify_access_token(_hs(claims)).sub == "user-1"
+    assert await _verify_standalone_jwt(_hs(claims), _mock_settings()) == "user-1"
+    embedded = _mock_settings(mode="embedded")
+    assert await _verify_embedded_jwt(_hs(claims, secret=_IEP_SECRET), embedded) == "user-1"
+
+
+# (2) A future `iat` is refused.
+
+
+@pytest.mark.usefixtures("configured")
+async def test_q10_future_iat_is_refused_on_every_path() -> None:
+    claims = _session_claims(iat=int(time.time()) + 3600)
+    await _refused_on_every_path(_hs(claims), _hs(claims), _hs(claims, secret=_IEP_SECRET))
+
+
+# (3) Expiry is enforced exactly at `exp` (python-jose allowed the whole second).
+
+
+@pytest.mark.usefixtures("configured")
+async def test_q10_token_expires_exactly_at_exp_on_every_path() -> None:
+    now = int(time.time())
+    at_exp = _session_claims(iat=now - 60, exp=now)
+    await _refused_on_every_path(_hs(at_exp), _hs(at_exp), _hs(at_exp, secret=_IEP_SECRET))
+    # The control: the same token a few seconds before `exp` is accepted.
+    await _accepted_on_every_path(_session_claims(iat=now - 60, exp=now + 5))
+
+
+# (4) Malformed time claims are a 401, never a 500.
+
+
+@pytest.mark.usefixtures("configured")
+@pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
+@pytest.mark.parametrize("value", ["soon", None, [1], {"t": 1}, "1e999"])
+async def test_q10_non_numeric_time_claims_are_401_on_every_path(claim: str, value: Any) -> None:
+    claims = _session_claims(**{claim: value})
+    await _refused_on_every_path(_hs(claims), _hs(claims), _hs(claims, secret=_IEP_SECRET))
+
+
+@pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
+@pytest.mark.parametrize("mode", ["standalone", "embedded"])
+def test_q10_non_numeric_time_claims_are_http_401(claim: str, mode: str) -> None:
+    """Through the real FastAPI dependency: the client sees 401, not 500."""
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.security.auth import get_current_user_id
+
+    app = FastAPI()
+
+    @app.get("/whoami")
+    async def whoami(user_id: str = Depends(get_current_user_id)) -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        return {"user_id": user_id}
+
+    settings = _mock_settings(mode=mode)
+    # No database is attached here; development skips the live-user lookup (which
+    # would otherwise fail closed with its own 401) so the control below can pass.
+    settings.environment = "development"
+    app.dependency_overrides[get_settings] = lambda: settings
+    secret = _IEP_SECRET if mode == "embedded" else _SECRET
+    token = _hs(_session_claims(**{claim: "soon"}), secret=secret)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/whoami", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
+    # The control: a well-formed token for the same mode gets past verification.
+    good = _hs(_session_claims(), secret=secret)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        ok = client.get("/whoami", headers={"Authorization": f"Bearer {good}"})
+    assert ok.status_code == 200
+    assert ok.json() == {"user_id": "user-1"}
+
+
+# (5) Unsupported `crit` extensions and RFC 7797 `b64: false` are refused.
+
+
+def _crit_token(secret: str) -> str:
+    return pyjwt.encode(_session_claims(), secret, algorithm="HS256", headers={"crit": ["exp-ext"]})
+
+
+def _b64_false_token(secret: str) -> str:
+    """An attached-payload b64:false token: a valid MAC over the raw payload."""
+    header = _segment({"alg": "HS256", "b64": False, "crit": ["b64"]})
+    payload = json.dumps(_session_claims())
+    signing_input = f"{header}.".encode() + payload.encode()
+    sig = _b64(hmac.new(secret.encode(), signing_input, hashlib.sha256).digest())
+    return f"{header}.{payload}.{sig}"
+
+
+@pytest.mark.usefixtures("configured")
+async def test_q10_unsupported_crit_header_is_refused_on_every_path() -> None:
+    await _refused_on_every_path(
+        _crit_token(_SECRET), _crit_token(_SECRET), _crit_token(_IEP_SECRET)
+    )
+
+
+@pytest.mark.usefixtures("configured")
+async def test_q10_b64_false_header_is_refused_on_every_path() -> None:
+    await _refused_on_every_path(
+        _b64_false_token(_SECRET), _b64_false_token(_SECRET), _b64_false_token(_IEP_SECRET)
+    )
+
+
+# (6) Empty and key-shaped HMAC secrets are refused. Each token is a genuine MAC
+# keyed with the very same secret, so only the key-shape refusal stops it.
+
+
+def _key_shaped_secrets(rsa_key: rsa.RSAPrivateKey) -> dict[str, str]:
+    return {
+        "pem-public": _public_pem(rsa_key).decode(),
+        "pem-private": _private_pem(rsa_key).decode(),
+        "ssh-public": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 composer@test",
+        "jwk-rsa": json.dumps(_jwk(rsa_key)),
+        "jwk-oct": json.dumps({"kty": "oct", "k": _b64(b"k" * 32)}),
+    }
+
+
+@pytest.mark.parametrize("shape", ["pem-public", "pem-private", "ssh-public", "jwk-rsa", "jwk-oct"])
+async def test_q10_key_shaped_secret_is_refused_on_every_path(
+    monkeypatch: pytest.MonkeyPatch, rsa_key: rsa.RSAPrivateKey, shape: str
+) -> None:
+    secret = _key_shaped_secrets(rsa_key)[shape]
+    token = _hand_hmac({"alg": "HS256", "typ": "JWT"}, _session_claims(), secret.encode())
+    monkeypatch.setenv("JWT_SECRET", secret)
+    monkeypatch.setenv("JWT_ALGORITHM", "HS256")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(TokenVerificationError):
+            verify_access_token(token)
+    finally:
+        get_settings.cache_clear()
+    standalone = _mock_settings()
+    standalone.jwt_secret = secret
+    with pytest.raises(AuthError):
+        await _verify_standalone_jwt(token, standalone)
+    embedded = _mock_settings(mode="embedded")
+    embedded.iep_shared_secret = secret
+    with pytest.raises(AuthError):
+        await _verify_embedded_jwt(token, embedded)
+
+
+async def test_q10_empty_secret_is_refused_on_session_and_standalone_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty JWT_SECRET also refuses to start (Q9); this pins the runtime refusal.
+    The embedded path treats an empty IEP_SHARED_SECRET as "not configured"."""
+    token = _hand_hmac({"alg": "HS256", "typ": "JWT"}, _session_claims(), b"")
+    monkeypatch.setenv("JWT_SECRET", "")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(TokenVerificationError, match="empty"):
+            verify_access_token(token)
+    finally:
+        get_settings.cache_clear()
+    settings = _mock_settings()
+    settings.jwt_secret = ""
+    with pytest.raises(AuthError):
+        await _verify_standalone_jwt(token, settings)
+    embedded = _mock_settings(mode="embedded")
+    embedded.iep_shared_secret = ""
+    with pytest.raises(AuthError):
+        await _verify_embedded_jwt(token, embedded)
