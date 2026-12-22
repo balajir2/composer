@@ -22,7 +22,12 @@ NODE_PURPOSES: dict[str, str] = {
     "agent": "multi-turn LLM agent with tools, MCP, and structured output",
     "mcp": "call tools from a configured MCP server (agent or single-call mode)",
     "http": "call an external HTTP API with method/headers/body",
-    "extract": "single-shot structured extraction into a JSON schema",
+    "extract": (
+        "pull structured data out of a document: plain-language instructions, a JSON schema for "
+        "the result and an optional example; reads long documents page by page and assembles "
+        "one result; output is {data, valid, errors, warnings, mode, pages}, so later steps use "
+        "{{<id>.data...}} and can branch on {{<id>.valid}}"
+    ),
     "transform": (
         "evaluate one safe expression (simpleeval: no statements, imports or loops) over "
         "variables / lastOutput / node_results; result goes to lastOutput and optionally a "
