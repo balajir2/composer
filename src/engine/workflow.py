@@ -419,6 +419,15 @@ class ExtractNodeData(BaseNodeData):
     json_schema: dict[str, Any] | None = Field(default=None, alias="jsonSchema")
     input_text: str | None = Field(default=None, alias="input")
     model: str | None = None
+    # ADR-0046. None = the step predates the document Extract and keeps its old
+    # prompt and output; "v2" = instructions, schema checking, long documents.
+    output_shape: Literal["v2"] | None = Field(default=None, alias="outputShape")
+    instructions: str | None = None
+    # JSON text as typed or loaded in the panel; parsed when the step runs.
+    example_output: str | None = Field(default=None, alias="exampleOutput")
+    document_mode: Literal["auto", "whole", "pages"] = Field(default="auto", alias="documentMode")
+    assembly_model: str | None = Field(default=None, alias="assemblyModel")
+    pages_per_batch: int = Field(default=3, ge=1, le=10, alias="pagesPerBatch")
 
 
 class ExtractNode(BaseModel):
