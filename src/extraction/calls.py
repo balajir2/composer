@@ -55,8 +55,9 @@ def parse_json_text(text: str) -> Any:
 
 async def ask_json(model: BaseChatModel, prompt: str) -> Reply:
     message = await model.ainvoke([HumanMessage(content=prompt)])
-    text = unwrap_message_content(message.content)
-    return Reply(parse_json_text(text), _cut_off(message))
+    if _cut_off(message):
+        return Reply(None, True)  # a cut-off reply is never usable, so it is not parsed
+    return Reply(parse_json_text(unwrap_message_content(message.content)), False)
 
 
 async def ask_strict(model: BaseChatModel, prompt: str, schema: dict[str, Any]) -> Reply:

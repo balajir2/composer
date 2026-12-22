@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage
 
 from src.extraction import calls
 from src.extraction.calls import (
+    Reply,
     ReplyNotJsonError,
     SchemaRejectedError,
     ask_json,
@@ -58,8 +59,13 @@ class _TextModel:
 
 async def test_ask_json_reads_text_blocks_and_reports_cut_off() -> None:
     reply = await ask_json(_TextModel([{"type": "text", "text": '{"a": 1}'}], "max_tokens"), "p")  # pyright: ignore[reportArgumentType]
-    assert reply.data == {"a": 1}
+    assert reply.data is None
     assert reply.truncated is True
+
+
+async def test_ask_json_cut_off_reply_is_not_parsed() -> None:
+    reply = await ask_json(_TextModel([{"type": "text", "text": '{"a": 1'}], "max_tokens"), "p")  # pyright: ignore[reportArgumentType]
+    assert reply == Reply(None, True)
 
 
 async def test_ask_strict_raises_schema_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
