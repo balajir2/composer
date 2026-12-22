@@ -11,12 +11,16 @@ import json
 import logging
 from typing import Any, cast
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
+from src.config import get_settings
 from src.engine.context import get_current_langsmith
+from src.engine.progress import emit_node_progress
 from src.engine.state import WorkflowStateDict
 from src.engine.workflow import ExtractNode
 from src.executors.base import register_executor
+from src.extraction.runner import ExtractionConfig, ExtractionFailed, run_extraction
 from src.llm import providers as _providers
 from src.llm import structured_output as _so
 from src.variable_substitution import substitute
@@ -24,6 +28,7 @@ from src.variable_substitution import substitute
 logger = logging.getLogger(__name__)
 
 DEFAULT_EXTRACT_MODEL = "anthropic/claude-haiku-4-5-20251001"
+DEFAULT_DOCUMENT_MODEL = "anthropic/claude-sonnet-5-5"
 
 
 class ExtractNodeError(RuntimeError):
@@ -53,7 +58,59 @@ class ExtractExecutor:
         input_text = substitute(template, state)
         if not input_text.strip():
             raise ExtractNodeError(f"extract node {self.node.id!r} has empty input")
+        if self.node.data.output_shape != "v2":
+            return await self._legacy(input_text)
+        return await self._document(input_text)
 
+    async def _document(self, text: str) -> dict[str, Any]:
+        data = self.node.data
+        example: Any = None
+        if data.example_output and data.example_output.strip():
+            try:
+                example = json.loads(data.example_output)
+            except json.JSONDecodeError as exc:
+                raise ExtractNodeError(
+                    f"extract node {self.node.id!r}: the example output is not valid JSON"
+                ) from exc
+        model = data.model or DEFAULT_DOCUMENT_MODEL
+        settings = get_settings()
+        config = ExtractionConfig(
+            instructions=data.instructions or "",
+            schema=data.json_schema,
+            example=example,
+            model=model,
+            assembly_model=data.assembly_model or model,
+            mode=data.document_mode,
+            pages_per_batch=data.pages_per_batch,
+            max_pages=settings.extract_max_pages,
+            concurrency=settings.extract_read_concurrency,
+        )
+        langsmith = get_current_langsmith()
+
+        def build_model(name: str) -> BaseChatModel:
+            return _providers.build_chat_model(name, langsmith_config=langsmith)
+
+        try:
+            result = await run_extraction(
+                text, config, build_model=build_model, progress=emit_node_progress
+            )
+        except ExtractionFailed as exc:
+            raise ExtractNodeError(f"extract node {self.node.id!r}: {exc}") from exc
+        output = result.as_output()
+        return {
+            "variables": {"lastOutput": output},
+            "current_node_id": self.node.id,
+            "node_results": {
+                self.node.id: {
+                    "node_id": self.node.id,
+                    "status": "completed",
+                    "input": {"input": text[:200]},
+                    "output": output,
+                }
+            },
+        }
+
+    async def _legacy(self, input_text: str) -> dict[str, Any]:
         chat_model = _providers.build_chat_model(
             self.node.data.model or DEFAULT_EXTRACT_MODEL,
             langsmith_config=get_current_langsmith(),
@@ -83,4 +140,4 @@ class ExtractExecutor:
         }
 
 
-__all__ = ["DEFAULT_EXTRACT_MODEL", "ExtractExecutor", "ExtractNodeError"]
+__all__ = ["DEFAULT_DOCUMENT_MODEL", "DEFAULT_EXTRACT_MODEL", "ExtractExecutor", "ExtractNodeError"]

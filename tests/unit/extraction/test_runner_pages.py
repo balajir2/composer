@@ -130,3 +130,11 @@ async def test_auto_picks_pages_above_the_cut_off() -> None:
         big, _config(mode="auto"), build_model=models, progress=no_progress
     )
     assert result.mode == "pages"
+
+
+async def test_a_failing_batch_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    models = _ByName(['{"ok": 1}'], fail_pages={3})
+    with caplog.at_level("WARNING", logger="src.extraction.runner"):
+        await run_extraction(_doc(4), _config(), build_model=models, progress=no_progress)
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("pages 3\u20134" in m and "failed" in m for m in messages)

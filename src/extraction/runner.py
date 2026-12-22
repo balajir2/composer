@@ -1,6 +1,7 @@
 """Run one extraction: whole document, or page by page then assemble (ADR-0046)."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -11,6 +12,8 @@ from src.extraction.calls import SchemaRejectedError, ask_json, ask_strict
 from src.extraction.pages import Page, estimate_tokens, page_range_label, split_pages
 from src.extraction.prompts import Guide, assemble_prompt, read_prompt, repair_prompt, whole_prompt
 from src.extraction.schema import check, model_copy
+
+logger = logging.getLogger(__name__)
 
 WHOLE_DOCUMENT_TOKENS = 50_000
 STRICT_FALLBACK_WARNING = "schema too large for strict mode; checked after generation instead"
@@ -137,10 +140,13 @@ async def _by_pages(run: _Run, pages: list[Page]) -> ExtractionResult:
         async with gate:
             await run.progress(f"Reading {label} of {total}")
             prompt = read_prompt(run.guide, context, batch)
-            for _attempt in range(2):
+            for attempt in range(2):
                 try:
                     reply = await ask_json(reader, prompt)
                 except Exception:  # any failure: one retry, then skip the batch
+                    logger.warning(
+                        "Extract batch %s failed (attempt %d)", label, attempt + 1, exc_info=True
+                    )
                     continue
                 if not reply.truncated:
                     return label, reply.data
