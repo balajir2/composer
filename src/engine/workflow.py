@@ -139,6 +139,10 @@ class FileTriggerNodeData(BaseNodeData):
     drive_error_folder_id: str | None = Field(
         default=None, alias="driveErrorFolderId"
     )  # google-drive only
+    # PDF only: hand the workflow every page under an "=== PAGE n OF N ===" line
+    # (blank pages included) instead of one run of text. Off by default so
+    # existing triggers keep their input unchanged.
+    page_markers: bool = Field(default=False, alias="pageMarkers")
 
 
 class FileTriggerNode(BaseModel):

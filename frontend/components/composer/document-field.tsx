@@ -27,6 +27,7 @@ export function DocumentField({
   setValue,
   registered,
   idPrefix = "f",
+  pageMarkers = false,
 }: {
   name: string;
   required: boolean;
@@ -36,6 +37,8 @@ export function DocumentField({
    *  correctly focus the file input. Defaults to "f" (WorkflowInputForm's
    *  convention); RunDraftDialog passes "draft" to match its own fields. */
   idPrefix?: string;
+  /** PDF only: keep every page under an `=== PAGE n OF N ===` line. */
+  pageMarkers?: boolean;
 }) {
   const [extracted, setExtracted] = useState<{
     filename: string;
@@ -52,7 +55,7 @@ export function DocumentField({
     }
     setIsUploading(true);
     try {
-      const result = await extractDocumentText(file);
+      const result = await extractDocumentText(file, { pageMarkers });
       setValue(result.text);
       setExtracted({
         filename: result.filename,
@@ -60,7 +63,8 @@ export function DocumentField({
         chars: result.text.length,
       });
       toast.success(
-        `Extracted ${result.text.length.toLocaleString()} chars from ${result.filename}.`
+        `Extracted ${result.text.length.toLocaleString()} chars from ${result.filename}` +
+          (pageMarkers ? " (page markers kept)." : ".")
       );
     } catch (err) {
       setValue("");

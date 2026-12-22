@@ -8,6 +8,21 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Added — PDF page markers for document inputs and file triggers (2026-12-22, opt-in)
+
+- **Why:** a PDF reached a workflow as one string. Page boundaries were gone, and on the Run-page upload blank pages were dropped too. A workflow that must say which page a fact came from (for example a course-list extractor that cites the page of every row) could not.
+- **What:** with page markers on, every page of the PDF, blank or unreadable ones included, arrives under its own `=== PAGE n OF N ===` line. `n` is the page's position in the file and `N` the page count (`src/conversion/pdf_pages.py`). It is off by default, so existing workflows see no change. Where to switch it on:
+  - a `document` Start input: "Keep PDF page markers" (`pageMarkers` on the input variable), which calls `POST /uploads/extract-text?page_markers=true`;
+  - the `file-trigger` node: `pageMarkers`, read by the Google Drive poller;
+  - `composer watch`: `--page-markers`.
+  Other file types are unaffected. `docs/designer-guide.md` describes the format.
+- **Tests:** a real three-page PDF with a blank middle page, used across the helper, the upload endpoint, the shared trigger extractor, the CLI watcher and the Drive poller. On the frontend: the upload client, the input schema, the document field and both panels.
+
+### Fixed — AI Builder chat showed the raw reply blocks instead of the answer (2026-12-22)
+
+- **Why:** since the builder's default model became `claude-sonnet-5-5`, the model answers with content blocks (a thinking block, then the text). `_extract_text` in `src/builder/builder_agent.py` passed any non-string content through `str()`, so the chat showed the Python repr of the blocks (signature included). The plan JSON was then not recognised either, so no plan card appeared.
+- **What:** the builder now takes the text blocks only, through the Agent step's `unwrap_message_content`. The thinking blocks still go back to the model during tool use, as the API requires. Two tests in `tests/unit/builder/test_builder_agent.py` replay a thinking-then-text reply for a planning turn and a build turn.
+
 ### Removed — the unimplemented `IEP_JWKS_URL` setting (2026-12-18, architect decision Q13)
 
 - **Why:** embedded mode accepted `IEP_JWKS_URL` as configuration, and the startup check even took it *instead of* `IEP_SHARED_SECRET`, but JWKS/RS256 verification was never built. A deployment configured that way started cleanly and then refused every embedded token. The setting advertised a capability that did not exist.

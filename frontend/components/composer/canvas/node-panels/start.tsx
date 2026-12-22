@@ -21,6 +21,8 @@ type InputField = {
   required: boolean;
   description?: string;
   defaultValue?: unknown;
+  // `document` only: keep PDF page markers; dropped when the type changes.
+  pageMarkers?: boolean;
 };
 
 const ALLOWED_TYPES = [
@@ -134,7 +136,15 @@ export default function StartPanel({
               <Label className="text-xs">Type</Label>
               <NativeSelect
                 value={field.type}
-                onValueChange={(v) => updateField(i, { type: v as InputField["type"] })}
+                onValueChange={(v) =>
+                  updateField(i, {
+                    type: v as InputField["type"],
+                    // pageMarkers only means something for documents.
+                    ...(v !== "document" && field.pageMarkers !== undefined
+                      ? { pageMarkers: undefined }
+                      : {}),
+                  })
+                }
                 options={TYPE_OPTIONS}
                 className="h-7 text-xs"
               />
@@ -189,6 +199,26 @@ export default function StartPanel({
                   placeholder={field.type === "json" ? '{"key": "value"}' : "leave blank for none"}
                   className="h-7 text-xs"
                 />
+              </div>
+            )}
+            {field.type === "document" && (
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id={`page-markers-${i}`}
+                    checked={field.pageMarkers === true}
+                    onChange={(e) => updateField(i, { pageMarkers: e.target.checked })}
+                    className="h-3.5 w-3.5"
+                  />
+                  <Label htmlFor={`page-markers-${i}`} className="text-xs">
+                    Keep PDF page markers
+                  </Label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  PDF only: each page arrives under an &apos;=== PAGE n OF N ===&apos; line, blank
+                  pages included, so steps can cite the page.
+                </p>
               </div>
             )}
             <div className="flex items-center gap-2">

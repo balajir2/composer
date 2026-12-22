@@ -2563,6 +2563,11 @@ export interface components {
             driveProcessedFolderId?: string | null;
             /** Driveerrorfolderid */
             driveErrorFolderId?: string | null;
+            /**
+             * Pagemarkers
+             * @default false
+             */
+            pageMarkers: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -6664,7 +6669,10 @@ export interface operations {
     };
     extract_text_uploads_extract_text_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description PDF only: keep every page, under an '=== PAGE n OF N ===' line. */
+                page_markers?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -96,6 +96,7 @@ class WatchConfig:
     error_path: str
     target_input_variable: str
     poll_interval_seconds: int
+    page_markers: bool = False  # PDF only; see src/conversion/pdf_pages.py
 
 
 async def _trigger_workflow(*, config: WatchConfig, input_payload: dict[str, str]) -> None:
@@ -122,7 +123,7 @@ async def claim_file(provider: FileStorageProvider, ref: FileRef, config: WatchC
     slug = config.external_slug
     try:
         raw = await provider.read_file(ref)
-        text = extract_text(ref.name, raw)
+        text = extract_text(ref.name, raw, page_markers=config.page_markers)
         await _trigger_workflow(config=config, input_payload={config.target_input_variable: text})
     except WorkflowNotRunnableError as exc:
         # The workflow is unfinished, not the file: leave it in place so it is picked

@@ -106,6 +106,24 @@ export default function FileTriggerPanel({
               onChange={onChange}
             />
           )}
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="ft-page-markers"
+                checked={data.pageMarkers === true}
+                onChange={(e) => onChange({ pageMarkers: e.target.checked })}
+                className="h-3.5 w-3.5"
+              />
+              <Label htmlFor="ft-page-markers" className="text-xs">
+                Keep PDF page markers
+              </Label>
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              PDF only: each page arrives under an &apos;=== PAGE n OF N ===&apos; line, blank pages
+              included, so steps can cite the page.
+            </p>
+          </div>
           <div className="space-y-1">
             <Label htmlFor="ft-target-var" className="text-xs">
               Target Start input variable

@@ -450,6 +450,7 @@ Visual-only, like `note` — never executes; `graph_builder` skips it when build
 | `errorPath` | Folder a file is moved to if extraction or the trigger call fails. |
 | `targetInputVariable` | Name of the Start node's input variable the extracted file text populates. |
 | `pollIntervalSeconds` | How often the CLI polls `sourcePath`, in seconds (default 30). |
+| `pageMarkers` | Optional, PDF only. When on, the PDF's text keeps every page under an `=== PAGE n OF N ===` line (see [Document uploads](#document-uploads)). For `local`, pass `--page-markers` to `composer watch`. |
 
 Dropping a `file-trigger` node on the canvas documents intent — by itself it does nothing at run time. To make it live: publish the workflow (see [Publishing workflows](#publishing-workflows)) and run `composer watch --api-url <backend> --slug <externalSlug> --api-key ck_... --source <sourcePath> --dest <destPath> --error <errorPath> --target-var <targetInputVariable> --interval <pollIntervalSeconds>` from a machine that can see those folders. The CLI polls `sourcePath`; a file must appear unchanged across two consecutive polls before it's claimed (guards against reading a file that's still being copied). Once claimed, it extracts plain text (`.txt` / `.md` / `.markdown` / `.pdf` / `.docx`) and calls `POST /api/run/{slug}` — the same external-invoke endpoint any other production trigger uses — with `{targetInputVariable: <extracted text>}` as input. On success the file moves to `destPath`; on extraction or trigger failure it moves to `errorPath` instead, and the loop moves on to the next file. If the workflow cannot run yet (HTTP 422), the file stays in place and the CLI backs off for that workflow: it skips its files for a window that starts at the poll interval and doubles on each consecutive 422, up to 15 minutes, then retries, so a workflow you fix in the Designer is picked up within 15 minutes. `local` is a genuinely local process — it has to run on whatever machine can see the folder, since the hosted backend has no visibility into your local disk.
 
@@ -461,6 +462,7 @@ Dropping a `file-trigger` node on the canvas documents intent — by itself it d
 | `connectionId` | The OAuth connection created via the panel's "Connect Google Drive" flow. |
 | `driveFolderId` | The watched Drive folder (picked via the Google Picker). |
 | `targetInputVariable` | Same meaning as the local mode. |
+| `pageMarkers` | Same meaning as the local mode; the server-side poller reads it from the node. |
 | `driveProcessedFolderId` / `driveErrorFolderId` | Optional. When set, a successfully- or unsuccessfully-processed file is also visibly relocated there (mirroring `destPath`/`errorPath`'s visible-move behavior) in addition to the permanent claim marker below. Leave unset and processed files just stay in place with no visible sign they were handled — still safely never reprocessed, just not visually moved. |
 
 A Cloud-Scheduler-triggered `POST /internal/poll-file-triggers` endpoint polls every production workflow's Drive file-trigger node on a flat 5-minute cadence (`pollIntervalSeconds` is meaningful for the local/CLI case only — Drive triggers don't use it). Claim tracking uses a Drive `appProperties` marker on each file rather than a move, so a file is never reprocessed even without a processed-folder configured.
@@ -574,6 +576,20 @@ The endpoint URL is shown on the canvas top bar (and on the Settings page) once 
 Start node inputs with `type: "document"` render as a file picker on the run form. Supported: `.txt`, `.md`, `.markdown`, `.pdf`, `.docx`, plus `.rst` and `.log`. Hard cap **10 MB**.
 
 On select, the file is sent to `POST /uploads/extract-text` which extracts plain text in-memory and returns it. The form stashes the text as the input variable's value — downstream nodes see a regular string and reference it as `{{<variable_name>}}` like any other text input.
+
+**PDF page markers (opt-in).** Tick **Keep PDF page markers** on a `document` input (it stores `pageMarkers: true` on the input variable) and a PDF arrives with every page, blank or unreadable ones included, under its own line:
+
+```
+=== PAGE 1 OF 4 ===
+<text of page 1>
+
+=== PAGE 2 OF 4 ===
+
+=== PAGE 3 OF 4 ===
+<text of page 3>
+```
+
+`n` is the page's position in the file (page 1 is the first page, whatever the footer prints) and `N` is the file's page count, so a step that must cite where something came from can do so. The upload request is `POST /uploads/extract-text?page_markers=true`. Off, the text is joined as before and blank pages are left out. Other file types are unaffected. A caller of `POST /api/run/{slug}` that sends its own text can use the same format.
 
 No persistent storage. The file's bytes are gone after extraction. For workflows that need to keep the source around, hook up an HTTP node to fetch from your own storage.
 

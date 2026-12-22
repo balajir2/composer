@@ -369,3 +369,39 @@ async def test_backoff_logs_entering_and_recovering_without_file_contents(
     assert len([m for m in msgs if "backing off" in m]) == 1
     assert len([m for m in msgs if "recovered" in m]) == 1
     assert not any("content" in m for m in msgs)
+
+
+async def test_claim_sends_page_marked_pdf_text_when_the_flag_is_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from src.cli.main import _build_parser  # pyright: ignore[reportPrivateUsage]
+    from src.cli.watch import claim_file
+    from src.storage_providers.local import LocalFilesystemProvider
+    from tests.unit.conversion.test_pdf_pages import three_page_pdf_with_blank_middle
+
+    args = _build_parser().parse_args(
+        [
+            *("watch", "--api-url", "u", "--slug", "s", "--api-key", "k", "--source", "a"),
+            *("--dest", "b", "--error", "c", "--target-var", "v", "--page-markers"),
+        ]
+    )
+    assert args.page_markers is True
+
+    source, dest, error = tmp_path / "in", tmp_path / "done", tmp_path / "error"
+    source.mkdir()
+    (source / "course.pdf").write_bytes(three_page_pdf_with_blank_middle())
+    config = replace(_trigger_config(source, dest, error), page_markers=True)
+    provider = LocalFilesystemProvider()
+    await provider.list_new_files(str(source))
+    ref = (await provider.list_new_files(str(source)))[0]
+    post_mock = AsyncMock(return_value=None)
+    monkeypatch.setattr("src.cli.watch._trigger_workflow", post_mock)
+
+    await claim_file(provider, ref, config)
+
+    await_args = post_mock.await_args
+    assert await_args is not None
+    sent = await_args.kwargs["input_payload"]["requirements_doc"]
+    assert sent.startswith("=== PAGE 1 OF 3 ===")

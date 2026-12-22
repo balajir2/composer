@@ -77,6 +77,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--error", required=True, help="Destination folder on failed claim")
     p_watch.add_argument("--target-var", required=True, help="Start input variable to populate")
     p_watch.add_argument("--interval", type=int, default=30, help="Poll interval in seconds")
+    p_watch.add_argument(
+        "--page-markers",
+        action="store_true",
+        help="PDF only: send every page under an '=== PAGE n OF N ===' line",
+    )
 
     return parser
 
@@ -121,6 +126,7 @@ def main(argv: list[str] | None = None) -> NoReturn:
             error_path=args.error,
             target_input_variable=args.target_var,
             poll_interval_seconds=args.interval,
+            page_markers=args.page_markers,
         )
         with contextlib.suppress(KeyboardInterrupt):
             _run(run_watch_loop(config))
