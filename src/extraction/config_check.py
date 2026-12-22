@@ -1,0 +1,57 @@
+"""Problems with upgraded Extract steps' settings, for save warnings and the run gate."""
+
+import json
+from typing import NamedTuple
+
+from src.engine.workflow import ExtractNode, Workflow
+from src.extraction.schema import check, schema_problem
+
+
+class ExtractConfigProblem(NamedTuple):
+    node_id: str
+    message: str
+    # True: running refuses the canvas. False: advice only.
+    blocking: bool
+
+
+def find_extract_config_problems(workflow: Workflow) -> list[ExtractConfigProblem]:
+    """Bad schema or example on upgraded (`outputShape == "v2"`) Extract steps."""
+    problems: list[ExtractConfigProblem] = []
+    for node in workflow.nodes:
+        if not isinstance(node, ExtractNode) or node.data.output_shape != "v2":
+            continue
+        name = node.data.label or node.id
+        schema = node.data.json_schema
+        bad_schema = schema_problem(schema) if schema else None
+        if bad_schema:
+            problems.append(
+                ExtractConfigProblem(
+                    node.id,
+                    f'Step "{name}": the output schema is not a valid JSON Schema: {bad_schema}',
+                    True,
+                )
+            )
+        text = node.data.example_output
+        if not text or not text.strip():
+            continue
+        try:
+            example = json.loads(text)
+        except json.JSONDecodeError:
+            problems.append(
+                ExtractConfigProblem(
+                    node.id, f'Step "{name}": the example output is not valid JSON.', True
+                )
+            )
+            continue
+        if schema and not bad_schema and check(example, schema):
+            problems.append(
+                ExtractConfigProblem(
+                    node.id,
+                    f'Step "{name}": the example output does not match the output schema.',
+                    False,
+                )
+            )
+    return problems
+
+
+__all__ = ["ExtractConfigProblem", "find_extract_config_problems"]
