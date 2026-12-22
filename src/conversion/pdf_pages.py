@@ -9,8 +9,11 @@ page that yielded nothing is still visibly there.
 """
 
 import io
+import re
 
 PAGE_MARKER = "=== PAGE {page} OF {count} ==="
+# Matches one marker line written by PAGE_MARKER; group 1 is the page number.
+PAGE_MARKER_PATTERN = re.compile(r"^=== PAGE (\d+) OF \d+ ===$", re.MULTILINE)
 
 
 def pdf_text_with_page_markers(data: bytes) -> str:
@@ -32,4 +35,4 @@ def pdf_text_with_page_markers(data: bytes) -> str:
     return "\n\n".join(parts)
 
 
-__all__ = ["PAGE_MARKER", "pdf_text_with_page_markers"]
+__all__ = ["PAGE_MARKER", "PAGE_MARKER_PATTERN", "pdf_text_with_page_markers"]
