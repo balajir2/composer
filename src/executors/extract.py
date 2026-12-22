@@ -19,6 +19,7 @@ from src.engine.context import get_current_langsmith
 from src.engine.progress import emit_node_progress
 from src.engine.state import WorkflowStateDict
 from src.engine.workflow import ExtractNode
+from src.executors.agent import ensure_model_available
 from src.executors.base import register_executor
 from src.extraction.runner import ExtractionConfig, ExtractionFailed, run_extraction
 from src.llm import providers as _providers
@@ -86,6 +87,12 @@ class ExtractExecutor:
             concurrency=settings.extract_read_concurrency,
         )
         langsmith = get_current_langsmith()
+
+        # Refuse an admin-disabled model up front, as the Agent step does; otherwise it
+        # fails inside every page batch. The legacy path does not check (unchanged).
+        await ensure_model_available(config.model)
+        if config.assembly_model != config.model:
+            await ensure_model_available(config.assembly_model)
 
         def build_model(name: str) -> BaseChatModel:
             return _providers.build_chat_model(name, langsmith_config=langsmith)

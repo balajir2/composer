@@ -83,6 +83,10 @@ async def _ensure_model_available(model_string: str) -> None:
         )
 
 
+# Public name for other executors (the upgraded Extract step) that pre-flight a model.
+ensure_model_available = _ensure_model_available
+
+
 @register_executor("agent")
 class AgentExecutor:
     def __init__(self, node: AgentNode) -> None:

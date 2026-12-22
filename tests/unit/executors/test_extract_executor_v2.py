@@ -6,6 +6,7 @@ from src.engine.progress import emit_node_progress
 from src.engine.state import initial_state
 from src.engine.workflow import ExtractNode
 from src.executors import extract as extract_mod
+from src.executors.agent import ModelUnavailableError
 from src.executors.extract import ExtractExecutor, ExtractNodeError
 from src.extraction.runner import ExtractionConfig, ExtractionFailed, ExtractionResult
 
@@ -98,3 +99,62 @@ async def test_progress_callable_is_emit_node_progress(captured: dict[str, Any])
     state["variables"]["lastOutput"] = "doc"
     await ExtractExecutor(_node()).arun(state)
     assert captured["kw"]["progress"] is emit_node_progress
+
+
+@pytest.fixture
+def availability(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record each model checked; models named 'bad/...' are unavailable."""
+    checked: list[str] = []
+
+    async def _ensure(model_string: str) -> None:
+        checked.append(model_string)
+        if model_string.startswith("bad/"):
+            raise ModelUnavailableError(f"Model {model_string!r} is marked unavailable")
+
+    monkeypatch.setattr(extract_mod, "ensure_model_available", _ensure)
+    return checked
+
+
+async def test_v2_unavailable_model_is_refused_before_running(
+    captured: dict[str, Any], availability: list[str]
+) -> None:
+    ex = ExtractExecutor(_node(input="doc", model="bad/m"))
+    with pytest.raises(ModelUnavailableError):
+        await ex.arun(initial_state())
+    assert "config" not in captured  # run_extraction never called
+
+
+async def test_v2_unavailable_assembly_model_is_refused_before_running(
+    captured: dict[str, Any], availability: list[str]
+) -> None:
+    ex = ExtractExecutor(_node(input="doc", model="ok/m", assemblyModel="bad/a"))
+    with pytest.raises(ModelUnavailableError):
+        await ex.arun(initial_state())
+    assert availability == ["ok/m", "bad/a"]
+    assert "config" not in captured
+
+
+async def test_v2_available_models_run(captured: dict[str, Any], availability: list[str]) -> None:
+    ex = ExtractExecutor(_node(input="doc", model="ok/m"))
+    await ex.arun(initial_state())
+    assert availability == ["ok/m"]  # same assembly model: checked once
+    assert "config" in captured
+
+
+async def test_legacy_path_never_checks_availability(
+    monkeypatch: pytest.MonkeyPatch, availability: list[str]
+) -> None:
+    async def _legacy(self: ExtractExecutor, text: str) -> dict[str, Any]:
+        return {}
+
+    monkeypatch.setattr(ExtractExecutor, "_legacy", _legacy)
+    node = ExtractNode.model_validate(
+        {
+            "id": "e",
+            "type": "extract",
+            "position": {"x": 0, "y": 0},
+            "data": {"label": "E", "input": "doc", "model": "bad/m"},
+        }
+    )
+    await ExtractExecutor(node).arun(initial_state())
+    assert availability == []
