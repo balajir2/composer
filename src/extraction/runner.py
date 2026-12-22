@@ -1,5 +1,6 @@
 """Run one extraction: whole document, or page by page then assemble (ADR-0046)."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -7,8 +8,8 @@ from typing import Any, Literal
 from langchain_core.language_models import BaseChatModel
 
 from src.extraction.calls import SchemaRejectedError, ask_json, ask_strict
-from src.extraction.pages import Page, estimate_tokens, split_pages
-from src.extraction.prompts import Guide, repair_prompt, whole_prompt
+from src.extraction.pages import Page, estimate_tokens, page_range_label, split_pages
+from src.extraction.prompts import Guide, assemble_prompt, read_prompt, repair_prompt, whole_prompt
 from src.extraction.schema import check, model_copy
 
 WHOLE_DOCUMENT_TOKENS = 50_000
@@ -121,7 +122,43 @@ async def _whole(run: _Run, text: str, total: int) -> ExtractionResult:
 
 
 async def _by_pages(run: _Run, pages: list[Page]) -> ExtractionResult:
-    raise NotImplementedError  # Task 8
+    if not pages:
+        raise ExtractionFailed("the document is empty")
+    size = run.config.pages_per_batch
+    batches = [pages[i : i + size] for i in range(0, len(pages), size)]
+    gate = asyncio.Semaphore(run.config.concurrency)
+    total = len(pages)
+    reader = run.build_model(run.config.model)
+
+    async def read(index: int, batch: list[Page]) -> tuple[str, Any] | None:
+        start = index * size
+        context = pages[start - 1] if start > 0 else None
+        label = page_range_label(batch)
+        async with gate:
+            await run.progress(f"Reading {label} of {total}")
+            prompt = read_prompt(run.guide, context, batch)
+            for _attempt in range(2):
+                try:
+                    reply = await ask_json(reader, prompt)
+                except Exception:  # any failure: one retry, then skip the batch
+                    continue
+                if not reply.truncated:
+                    return label, reply.data
+        run.warnings.append(f"{label} could not be read")
+        return None
+
+    results = await asyncio.gather(*(read(i, b) for i, b in enumerate(batches)))
+    fragments = [r for r in results if r is not None]
+    if not fragments:
+        raise ExtractionFailed("none of the document's pages could be read")
+    read_count = sum(len(b) for b, r in zip(batches, results, strict=True) if r is not None)
+
+    await run.progress("Assembling")
+    too_large = "result too large to assemble in one pass"
+    model = run.config.assembly_model
+    data = await run.final(model, assemble_prompt(run.guide, fragments), too_large)
+    data, errors = await run.checked(model, data, too_large)
+    return ExtractionResult(data, not errors, errors, run.warnings, "pages", total, read_count)
 
 
 __all__ = [
