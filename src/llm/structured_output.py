@@ -4,10 +4,12 @@ See ADR-0008; spec §6.
 """
 
 import json
-from typing import Any, cast
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
+
+from src.llm.messages import unwrap_message_content
 
 
 def anthropic_model_name(chat_model: Any) -> str | None:
@@ -24,7 +26,9 @@ def anthropic_model_name(chat_model: Any) -> str | None:
     return None
 
 
-def build_structured_model(chat_model: BaseChatModel, schema: Any) -> Any:
+def build_structured_model(
+    chat_model: BaseChatModel, schema: Any, *, include_raw: bool = False
+) -> Any:
     """Build the schema-bound runnable, choosing the method per model.
 
     Claude models that reject forced `tool_choice` (Sonnet 5.5, Opus 5.5,
@@ -34,6 +38,7 @@ def build_structured_model(chat_model: BaseChatModel, schema: Any) -> Any:
     method (forced tool call for Claude 4.x, the provider default elsewhere).
     See ADR-0042.
     """
+    extra: dict[str, Any] = {"include_raw": True} if include_raw else {}
     name = anthropic_model_name(chat_model)
     if name is not None:
         # Private, but it is the library's own source of truth for this list.
@@ -42,8 +47,8 @@ def build_structured_model(chat_model: BaseChatModel, schema: Any) -> Any:
         )
 
         if not _supports_forced_tool_choice(name):
-            return chat_model.with_structured_output(schema, method="json_schema")
-    return chat_model.with_structured_output(schema)
+            return chat_model.with_structured_output(schema, method="json_schema", **extra)
+    return chat_model.with_structured_output(schema, **extra)
 
 
 async def structured_invoke(
@@ -85,20 +90,14 @@ async def structured_invoke(
             pass
 
     response = await chat_model.ainvoke(messages)
-    content = cast(
-        "str | list[Any]",
-        response.content  # pyright: ignore[reportUnknownMemberType]
-        if hasattr(response, "content")
-        else str(response),
-    )
+    raw_content: Any = getattr(response, "content", None)
+    text = unwrap_message_content(raw_content) if raw_content is not None else str(response)
     if json_mode:
-        if isinstance(content, str):
-            try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                return content
-        return content
-    return content if isinstance(content, str) else str(content)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+    return text
 
 
 __all__ = ["anthropic_model_name", "build_structured_model", "structured_invoke"]

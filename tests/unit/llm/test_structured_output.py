@@ -1,5 +1,6 @@
 """Tests for the structured-output wrapper shared by Agent + Extract."""
 
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -201,3 +202,32 @@ def test_selection_sees_through_with_config_wrapper(monkeypatch: pytest.MonkeyPa
     wrapped = _anthropic(monkeypatch, "claude-sonnet-5-5").with_config({"tags": ["composer"]})
     assert anthropic_model_name(wrapped) == "claude-sonnet-5-5"
     assert anthropic_model_name(MagicMock(spec=BaseChatModel)) is None
+
+
+class _BlocksModel:
+    """A Claude 5.x-like model: JSON mode unsupported, reply is thinking + text blocks."""
+
+    def with_structured_output(self, *_a: Any, **_kw: Any) -> Any:
+        raise NotImplementedError
+
+    async def ainvoke(self, *_a: Any, **_kw: Any) -> AIMessage:
+        return AIMessage(
+            content=[
+                {"type": "thinking", "thinking": "", "signature": "sig"},
+                {"type": "text", "text": '{"total": 120}'},
+            ]
+        )
+
+
+async def test_json_mode_flattens_thinking_then_text_reply() -> None:
+    result = await structured_invoke(_BlocksModel(), [], json_mode=True)  # pyright: ignore[reportArgumentType]
+    assert result == {"total": 120}
+
+
+async def test_json_mode_returns_text_when_reply_is_not_json() -> None:
+    class _Prose(_BlocksModel):
+        async def ainvoke(self, *_a: Any, **_kw: Any) -> AIMessage:
+            return AIMessage(content=[{"type": "text", "text": "no json here"}])
+
+    result = await structured_invoke(_Prose(), [], json_mode=True)  # pyright: ignore[reportArgumentType]
+    assert result == "no json here"
