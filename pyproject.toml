@@ -60,6 +60,8 @@ dependencies = [
     # Document generation (file-write node — Markdown -> DOCX/PDF)
     "markdown-it-py>=4.3.0",
     "xhtml2pdf>=0.2.28",
+    "jsonschema>=4.23,<5",
+    "rfc3339-validator>=0.1.4",
 ]
 
 [project.optional-dependencies]
