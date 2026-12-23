@@ -138,3 +138,99 @@ async def test_a_failing_batch_is_logged(caplog: pytest.LogCaptureFixture) -> No
         await run_extraction(_doc(4), _config(), build_model=models, progress=no_progress)
     messages = [r.getMessage() for r in caplog.records]
     assert any("pages 3\u20134" in m and "failed" in m for m in messages)
+
+
+class _StatusError(Exception):
+    def __init__(self, status_code: int, message: str = "boom") -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class _Scripted:
+    """A reader that plays one scripted outcome per call (an exception or a reply text)."""
+
+    def __init__(self, outcomes: list[Any], *, stop: str = "end_turn") -> None:
+        self.outcomes = list(outcomes)
+        self.calls = 0
+        self.stop = stop
+        self.assembler = ScriptedModel(['{"merged": true}'])
+
+    def __call__(self, name: str) -> Any:
+        return self.assembler if name == "assemble" else self
+
+    async def ainvoke(self, messages: Any, *_a: Any, **_kw: Any) -> AIMessage:
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        stop = "max_tokens" if outcome == "CUT" else self.stop
+        return AIMessage(
+            content=[{"type": "text", "text": "{}" if outcome == "CUT" else outcome}],
+            response_metadata={"stop_reason": stop},
+        )
+
+
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "RETRY_WAIT_SECONDS", 0)
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+async def test_a_non_transient_error_fails_at_once_with_the_reason(status: int) -> None:
+    models = _Scripted([_StatusError(status, "key revoked")] * 4)
+    with pytest.raises(ExtractionFailed, match=r"the model call failed: _StatusError: key revoked"):
+        await run_extraction(
+            _doc(2), _config(pages_per_batch=1), build_model=models, progress=no_progress
+        )
+    assert models.calls <= 2  # no second attempt per batch
+
+
+async def test_a_cut_off_batch_is_not_retried_and_is_skipped() -> None:
+    models = _Scripted(["CUT", '{"ok": 1}'])
+    result = await run_extraction(
+        _doc(2), _config(pages_per_batch=1, concurrency=1), build_model=models, progress=no_progress
+    )
+    assert models.calls == 2  # one per batch, no retry of the cut-off one
+    assert any("too long; try fewer pages per batch" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize("status", [429, 529])
+async def test_busy_provider_is_waited_for_and_retried_once(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(runner.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(runner, "RETRY_WAIT_SECONDS", 2)
+    models = _Scripted([_StatusError(status), '{"ok": 1}'])
+    result = await run_extraction(
+        _doc(1), _config(pages_per_batch=1), build_model=models, progress=no_progress
+    )
+    assert waits == [2] and models.calls == 2 and result.pages_read == 1
+
+
+async def test_connection_errors_are_waited_for_and_retried() -> None:
+    models = _Scripted([ConnectionError("reset"), '{"ok": 1}'])
+    result = await run_extraction(
+        _doc(1), _config(pages_per_batch=1), build_model=models, progress=no_progress
+    )
+    assert models.calls == 2 and result.pages_read == 1
+
+
+async def test_when_every_batch_fails_the_last_error_is_named() -> None:
+    models = _Scripted([RuntimeError("provider error")] * 2)
+    with pytest.raises(ExtractionFailed, match=r"last error: RuntimeError: provider error"):
+        await run_extraction(
+            _doc(1), _config(pages_per_batch=1), build_model=models, progress=no_progress
+        )
+
+
+async def test_a_skipped_batch_makes_the_result_invalid() -> None:
+    models = _ByName(['{"ok": 1}'], fail_pages={3})
+    result = await run_extraction(_doc(4), _config(), build_model=models, progress=no_progress)
+    assert result.valid is False and result.pages_read < result.pages_total
+    assert any("pages 3\u20134 could not be read" in e["message"] for e in result.errors)
+    assert result.as_output()["valid"] is False

@@ -8,14 +8,18 @@ from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
 
-from src.extraction.calls import SchemaRejectedError, ask_json, ask_strict
+from src.extraction.calls import ReplyNotJsonError, SchemaRejectedError, ask_json, ask_strict
 from src.extraction.pages import Page, estimate_tokens, page_range_label, split_pages
 from src.extraction.prompts import Guide, assemble_prompt, read_prompt, repair_prompt, whole_prompt
-from src.extraction.schema import SchemaUnusableError, check, model_copy, schema_problem
+from src.extraction.schema import MAX_ERRORS, SchemaUnusableError, check, model_copy, schema_problem
 
 logger = logging.getLogger(__name__)
 
 WHOLE_DOCUMENT_TOKENS = 50_000
+RETRY_WAIT_SECONDS = 2
+_NON_TRANSIENT_STATUSES = frozenset({400, 401, 403, 404})
+_BUSY_STATUSES = frozenset({429, 529})
+_MESSAGE_CHARS = 300
 STRICT_FALLBACK_WARNING = "schema too large for strict mode; checked after generation instead"
 
 ModelFactory = Callable[[str], BaseChatModel]
@@ -76,15 +80,18 @@ class _Run:
         """A call whose reply must follow the schema: strict when possible, else JSON."""
         model = self.build_model(model_name)
         schema = self.config.schema
-        if schema is not None and self.strict_ok:
-            try:
-                reply = await ask_strict(model, prompt, model_copy(schema))
-            except SchemaRejectedError:
-                self.strict_ok = False
-                self.warnings.append(STRICT_FALLBACK_WARNING)
+        try:
+            if schema is not None and self.strict_ok:
+                try:
+                    reply = await ask_strict(model, prompt, model_copy(schema))
+                except SchemaRejectedError:
+                    self.strict_ok = False
+                    self.warnings.append(STRICT_FALLBACK_WARNING)
+                    reply = await ask_json(model, prompt)
+            else:
                 reply = await ask_json(model, prompt)
-        else:
-            reply = await ask_json(model, prompt)
+        except ReplyNotJsonError as exc:
+            raise ExtractionFailed("the model's reply was not JSON") from exc
         if reply.truncated:
             raise ExtractionFailed(too_large)
         return reply.data
@@ -140,6 +147,8 @@ async def _by_pages(run: _Run, pages: list[Page]) -> ExtractionResult:
     total = len(pages)
     reader = run.build_model(run.config.model)
 
+    last_error: list[str] = []
+
     async def read(index: int, batch: list[Page]) -> tuple[str, Any] | None:
         start = index * size
         context = pages[start - 1] if start > 0 else None
@@ -150,28 +159,53 @@ async def _by_pages(run: _Run, pages: list[Page]) -> ExtractionResult:
             for attempt in range(2):
                 try:
                     reply = await ask_json(reader, prompt)
-                except Exception:  # any failure: one retry, then skip the batch
+                except Exception as exc:  # any failure: one retry, then skip the batch
                     logger.warning(
                         "Extract batch %s failed (attempt %d)", label, attempt + 1, exc_info=True
                     )
+                    detail = f"{type(exc).__name__}: {str(exc)[:_MESSAGE_CHARS]}"
+                    if getattr(exc, "status_code", None) in _NON_TRANSIENT_STATUSES:
+                        raise ExtractionFailed(f"the model call failed: {detail}") from exc
+                    last_error.append(detail)
+                    if attempt == 0 and _is_busy(exc):
+                        await asyncio.sleep(RETRY_WAIT_SECONDS)
                     continue
-                if not reply.truncated:
-                    return label, reply.data
+                if reply.truncated:  # the same prompt would be cut off again
+                    run.warnings.append(
+                        f"{label} could not be read "
+                        "(the reply was too long; try fewer pages per batch)"
+                    )
+                    return None
+                return label, reply.data
         run.warnings.append(f"{label} could not be read")
         return None
 
     results = await asyncio.gather(*(read(i, b) for i, b in enumerate(batches)))
     fragments = [r for r in results if r is not None]
     if not fragments:
-        raise ExtractionFailed("none of the document's pages could be read")
+        reason = f" (last error: {last_error[-1]})" if last_error else ""
+        raise ExtractionFailed(f"none of the document's pages could be read{reason}")
     read_count = sum(len(b) for b, r in zip(batches, results, strict=True) if r is not None)
+    skipped = [
+        {"path": "/", "message": f"{page_range_label(b)} could not be read"}
+        for b, r in zip(batches, results, strict=True)
+        if r is None
+    ]
 
     await run.progress("Assembling")
     too_large = "result too large to assemble in one pass"
     model = run.config.assembly_model
     data = await run.final(model, assemble_prompt(run.guide, fragments), too_large)
     data, errors = await run.checked(model, data, too_large)
+    errors = [*errors, *skipped][:MAX_ERRORS]  # unread pages mean the data is incomplete
     return ExtractionResult(data, not errors, errors, run.warnings, "pages", total, read_count)
+
+
+def _is_busy(exc: BaseException) -> bool:
+    """A rate limit, an overloaded provider, or a dropped connection: worth a short wait."""
+    if getattr(exc, "status_code", None) in _BUSY_STATUSES:
+        return True
+    return isinstance(exc, ConnectionError | TimeoutError) or "Connection" in type(exc).__name__
 
 
 __all__ = [

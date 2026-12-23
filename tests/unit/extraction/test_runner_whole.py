@@ -134,3 +134,9 @@ async def test_unusable_schema_fails_before_any_model_call() -> None:
             "text", _config(schema=schema), build_model=factory(model), progress=no_progress
         )
     assert model.prompts == []
+
+
+async def test_a_reply_without_json_fails_with_a_plain_message(json_only: None) -> None:
+    model = ScriptedModel(["I could not find anything."])
+    with pytest.raises(ExtractionFailed, match="the model's reply was not JSON"):
+        await run_extraction("text", _config(), build_model=factory(model), progress=no_progress)
