@@ -2233,7 +2233,7 @@ wheels = [
 
 [[package]]
 name = "svglib"
-version = "2.4.0"
+version = "2.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cssselect2" },
@@ -2242,9 +2242,9 @@ dependencies = [
     { name = "reportlab" },
     { name = "tinycss2" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3b/28/a6ee60efe99f951231e3e07436f98508d491eb47b9bb21318bd419c02b52/svglib-2.4.0.tar.gz", hash = "sha256:90f58628ca7e6d48b40f638ad0dab472f2994f823eb33a623c8fa28e434ce574", size = 1393162, upload-time = "2026-11-04T20:25:35.936Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/c6/e9bf7aa646297a3f2c78fd28ac9b7361974cea965df45d80f9b2dcd47116/svglib-2.6.0.tar.gz", hash = "sha256:5b8cb5ccde74b19eb5879dafe26e0046a71bef64571f4665618009fdf3757a29", size = 1465961, upload-time = "2026-12-16T20:23:27.079Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/17/1c/2e8b399682f171ecbe9a9bd0551c71229a43564b175ad2abfa541772dad3/svglib-2.4.0-py3-none-any.whl", hash = "sha256:0c69c9a7ce14d375f70fed2572f8db7ff4bd7e714be9e6476e392c8703bde97a", size = 55754, upload-time = "2026-11-04T20:25:34.3Z" },
+    { url = "https://files.pythonhosted.org/packages/32/08/49d8bc199d2cffe5367d12ef578a35055505a585f80f0ebd660afe590dc7/svglib-2.6.0-py3-none-any.whl", hash = "sha256:94efdde21adf3dd6c6782f57261e8aa58eca0a411930c712a07f9982b9ca350b", size = 80008, upload-time = "2026-12-16T20:23:25.809Z" },
 ]
 
 [[package]]
