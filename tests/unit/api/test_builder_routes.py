@@ -125,7 +125,8 @@ def test_workflow_session_is_closed_before_the_llm_turn_and_persist_uses_a_fresh
 
     async def _turn(**kwargs: Any) -> Any:
         events.append("net:llm_turn")
-        return [], "ok", kwargs["workflow"]
+        changed = kwargs["workflow"].model_copy(update={"description": "changed"})
+        return [], "ok", changed  # a turn that changed the workflow is saved
 
     monkeypatch.setattr(workflows_repo, "get", _get)
     monkeypatch.setattr(workflows_repo, "update", _update)
@@ -427,3 +428,52 @@ def test_non_list_nodes_and_edges_open_as_an_empty_canvas() -> None:
     wf = _to_engine_workflow(make_workflow(nodes={"unexpected": "dict"}, edges="oops"))  # type: ignore[arg-type]
     assert wf.nodes == []
     assert wf.edges == []
+
+
+def test_a_turn_that_changes_nothing_saves_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A question to the builder returns the workflow untouched; the route must not
+    write it (2026-12-23: a question re-saved a re-laid-out canvas)."""
+    wf = make_workflow(
+        user_id="dev",
+        nodes=[
+            {"id": "s", "type": "start", "position": {"x": 3, "y": 4}, "data": {"label": "S"}},
+            {"id": "e", "type": "end", "position": {"x": 100, "y": 0}, "data": {"label": "E"}},
+        ],
+        edges=[{"id": "e1", "source": "s", "target": "e"}],
+    )
+    client = _make_client(monkeypatch, wf)
+    update = AsyncMock(return_value=wf)
+    monkeypatch.setattr(workflows_repo, "update", update)
+
+    class _Policy:
+        options: ClassVar[list[Any]] = []
+        default = "x/y"
+
+        def resolve(self, _model: str | None) -> str:
+            return "x/y"
+
+    async def _policy(_session: Any) -> Any:
+        return _Policy()
+
+    async def _catalog(_session: Any) -> list[Any]:
+        return []
+
+    async def _turn(**kwargs: Any) -> Any:
+        return [], "It ends right after it starts.", kwargs["workflow"]
+
+    def _build(_model: str) -> object:
+        return object()
+
+    monkeypatch.setattr(builder_mod, "load_policy", _policy)
+    monkeypatch.setattr(builder_mod, "enabled_model_catalog", _catalog)
+    monkeypatch.setattr(builder_mod, "build_chat_model", _build)
+    monkeypatch.setattr(builder_mod, "run_builder_turn", _turn)
+
+    resp = client.post("/builder/w1/message", json={"message": "What does this do?"})
+
+    assert resp.status_code == 200, resp.text
+    update.assert_not_awaited()
+    body = resp.json()
+    assert body["reply"] == "It ends right after it starts."
+    start = next(n for n in body["workflow"]["nodes"] if n["id"] == "s")
+    assert start["position"] == {"x": 3, "y": 4}

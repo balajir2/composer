@@ -69,6 +69,14 @@ def _node_dumps(workflow: Workflow) -> dict[str, dict[str, Any]]:
     return {n.id: n.model_dump(by_alias=True, exclude={"position"}) for n in workflow.nodes}
 
 
+def _draft_state(draft: Draft) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Everything a tool can change in the draft, for spotting a turn that changed nothing."""
+    return (
+        {i: n.model_dump(by_alias=True) for i, n in draft.nodes.items()},
+        {i: e.model_dump(by_alias=True) for i, e in draft.edges.items()},
+    )
+
+
 def _turn_issues(
     workflow: Workflow,
     ctx: BuilderContext,
@@ -354,7 +362,13 @@ async def run_builder_turn(
     for edge in workflow.edges:
         ctx.draft.edges[edge.id] = edge
     before = _node_dumps(workflow)
+    untouched = _draft_state(ctx.draft)
     reply = await _tool_loop(model, ctx, session, model_catalog)
+    if _draft_state(ctx.draft) == untouched:
+        # A question or chat reply: the tools changed nothing, so the canvas is
+        # left exactly as it was (no layout pass, no repair round, nothing saved).
+        session.messages.append(AIMessage(content=reply or _EMPTY_REPLY))
+        return [*ctx.events], reply, workflow
     normalize_orchestration(ctx.draft)
     updated = _draft_to_workflow(workflow, ctx.draft)
     issues = _turn_issues(updated, ctx, model_catalog, before)
