@@ -2497,6 +2497,25 @@ export interface components {
             input?: string | null;
             /** Model */
             model?: string | null;
+            /** Outputshape */
+            outputShape?: "v2" | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Exampleoutput */
+            exampleOutput?: string | null;
+            /**
+             * Documentmode
+             * @default auto
+             * @enum {string}
+             */
+            documentMode: "auto" | "whole" | "pages";
+            /** Assemblymodel */
+            assemblyModel?: string | null;
+            /**
+             * Pagesperbatch
+             * @default 3
+             */
+            pagesPerBatch: number;
         };
         /** FailureCodeRow */
         FailureCodeRow: {
@@ -4194,13 +4213,18 @@ export interface components {
              * @default missing_branch
              * @enum {string}
              */
-            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes" | "loop_repeats";
+            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes" | "loop_repeats" | "extract_config";
             /** Nodeid */
             nodeId: string;
             /** Branch */
             branch?: string | null;
             /** Message */
             message: string;
+            /**
+             * Blocking
+             * @default true
+             */
+            blocking: boolean;
         };
     };
     responses: never;

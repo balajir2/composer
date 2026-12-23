@@ -1,6 +1,29 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ExtractPanel from "./extract";
+
+vi.mock("@/lib/api/llm-models", () => ({ listEnabledLlmModels: vi.fn().mockResolvedValue([]) }));
+
+function wrap(children: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+}
+
+const ALLOWED_KEYS = new Set([
+  "input",
+  "inputVariable",
+  "schema",
+  "jsonSchema",
+  "model",
+  "outputShape",
+  "instructions",
+  "exampleOutput",
+  "documentMode",
+  "assemblyModel",
+  "pagesPerBatch",
+  "label",
+]);
 
 describe("ExtractPanel", () => {
   it("editing the input field calls onChange with input, not inputVariable", () => {
@@ -50,5 +73,94 @@ describe("ExtractPanel", () => {
         schema: undefined,
       })
     );
+  });
+
+  it("an old step shows the upgrade banner and the three old fields", () => {
+    const onChange = vi.fn();
+    render(wrap(<ExtractPanel data={{}} onChange={onChange} currentNodeId="ex-1" />));
+    expect(screen.getByText(/This step uses the old output/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Input/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Output schema/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Model \(optional\)/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Instructions")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(onChange).toHaveBeenCalledWith({ outputShape: "v2" });
+  });
+
+  it("an upgraded step shows the new fields and no banner", () => {
+    render(
+      wrap(<ExtractPanel data={{ outputShape: "v2" }} onChange={vi.fn()} currentNodeId="ex-1" />)
+    );
+    expect(screen.queryByText(/This step uses the old output/)).toBeNull();
+    for (const l of ["Document", "Instructions", "Example output (optional)", "Long documents"]) {
+      expect(screen.getByLabelText(l)).toBeInTheDocument();
+    }
+    expect(screen.getByLabelText(/Output schema/)).toBeInTheDocument();
+    expect(screen.getByText("Results are better with instructions.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["auto", true],
+    ["pages", true],
+    ["whole", false],
+  ])("Advanced section for documentMode %s: %s", (mode, shown) => {
+    render(
+      wrap(
+        <ExtractPanel
+          data={{ outputShape: "v2", documentMode: mode }}
+          onChange={vi.fn()}
+          currentNodeId="ex-1"
+        />
+      )
+    );
+    expect(screen.queryByText("Advanced") !== null).toBe(shown);
+  });
+
+  it("bad example JSON shows an error but still stores the text", () => {
+    const onChange = vi.fn();
+    render(
+      wrap(
+        <ExtractPanel
+          data={{ outputShape: "v2", exampleOutput: "{nope" }}
+          onChange={onChange}
+          currentNodeId="ex-1"
+        />
+      )
+    );
+    expect(screen.getByText("Invalid JSON.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Example output (optional)"), {
+      target: { value: "{nope2" },
+    });
+    expect(onChange).toHaveBeenCalledWith({ exampleOutput: "{nope2" });
+  });
+
+  it("loading instructions from a file writes them", async () => {
+    const onChange = vi.fn();
+    render(
+      wrap(<ExtractPanel data={{ outputShape: "v2" }} onChange={onChange} currentNodeId="ex-1" />)
+    );
+    fireEvent.change(screen.getByLabelText("Load instructions from file"), {
+      target: { files: [new File(["Skip footers."], "i.md")] },
+    });
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ instructions: "Skip footers." }));
+  });
+
+  it("clamps pages per batch and never writes a key the backend forbids", () => {
+    const onChange = vi.fn();
+    render(
+      wrap(<ExtractPanel data={{ outputShape: "v2" }} onChange={onChange} currentNodeId="ex-1" />)
+    );
+    fireEvent.change(screen.getByLabelText("Pages per batch"), { target: { value: "50" } });
+    expect(onChange).toHaveBeenCalledWith({ pagesPerBatch: 10 });
+    fireEvent.change(screen.getByLabelText("Long documents"), { target: { value: "pages" } });
+    fireEvent.change(screen.getByLabelText("Instructions"), { target: { value: "x" } });
+    fireEvent.change(screen.getByLabelText("Document"), { target: { value: "{{a}}" } });
+    fireEvent.change(screen.getByLabelText(/Output schema/), { target: { value: '{"a":1}' } });
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "anthropic" } });
+    fireEvent.change(screen.getByLabelText("Assembly model"), { target: { value: "openai" } });
+    for (const [patch] of onChange.mock.calls) {
+      for (const key of Object.keys(patch)) expect(ALLOWED_KEYS.has(key)).toBe(true);
+    }
+    expect(onChange.mock.calls.length).toBeGreaterThan(5);
   });
 });
