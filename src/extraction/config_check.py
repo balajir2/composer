@@ -4,7 +4,7 @@ import json
 from typing import NamedTuple
 
 from src.engine.workflow import ExtractNode, Workflow
-from src.extraction.schema import check, schema_problem
+from src.extraction.schema import SchemaUnusableError, check, schema_problem
 
 
 class ExtractConfigProblem(NamedTuple):
@@ -43,7 +43,18 @@ def find_extract_config_problems(workflow: Workflow) -> list[ExtractConfigProble
                 )
             )
             continue
-        if schema and not bad_schema and check(example, schema):
+        if not schema or bad_schema:
+            continue
+        try:
+            mismatch = bool(check(example, schema))
+        except SchemaUnusableError as exc:
+            problems.append(
+                ExtractConfigProblem(
+                    node.id, f'Step "{name}": the output schema cannot be used: {exc}', True
+                )
+            )
+            continue
+        if mismatch:
             problems.append(
                 ExtractConfigProblem(
                     node.id,

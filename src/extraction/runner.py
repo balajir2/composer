@@ -11,7 +11,7 @@ from langchain_core.language_models import BaseChatModel
 from src.extraction.calls import SchemaRejectedError, ask_json, ask_strict
 from src.extraction.pages import Page, estimate_tokens, page_range_label, split_pages
 from src.extraction.prompts import Guide, assemble_prompt, read_prompt, repair_prompt, whole_prompt
-from src.extraction.schema import check, model_copy
+from src.extraction.schema import SchemaUnusableError, check, model_copy, schema_problem
 
 logger = logging.getLogger(__name__)
 
@@ -95,16 +95,23 @@ class _Run:
         schema = self.config.schema
         if schema is None:
             return data, []
-        errors = check(data, schema)
-        if not errors:
-            return data, []
-        retried = await self.final(model_name, repair_prompt(self.guide, data, errors), too_large)
-        return retried, check(retried, schema)
+        try:
+            errors = check(data, schema)
+            if not errors:
+                return data, []
+            retried = await self.final(
+                model_name, repair_prompt(self.guide, data, errors), too_large
+            )
+            return retried, check(retried, schema)
+        except SchemaUnusableError as exc:
+            raise ExtractionFailed(f"the output schema cannot be used: {exc}") from exc
 
 
 async def run_extraction(
     text: str, config: ExtractionConfig, *, build_model: ModelFactory, progress: Progress
 ) -> ExtractionResult:
+    if config.schema is not None and (problem := schema_problem(config.schema)):
+        raise ExtractionFailed(f"the output schema cannot be used: {problem}")
     pages = split_pages(text)
     if len(pages) > config.max_pages:
         raise ExtractionFailed(f"document has {len(pages)} pages; the limit is {config.max_pages}")

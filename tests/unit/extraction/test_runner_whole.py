@@ -124,3 +124,13 @@ async def test_auto_picks_whole_below_the_cut_off(json_only: None) -> None:
         "short", _config(mode="auto"), build_model=factory(model), progress=no_progress
     )
     assert result.mode == "whole"
+
+
+async def test_unusable_schema_fails_before_any_model_call() -> None:
+    model = ScriptedModel([])
+    schema = {"type": "object", "properties": {"a": {"$ref": "#/$defs/missing"}}}
+    with pytest.raises(ExtractionFailed, match="cannot be used"):
+        await run_extraction(
+            "text", _config(schema=schema), build_model=factory(model), progress=no_progress
+        )
+    assert model.prompts == []

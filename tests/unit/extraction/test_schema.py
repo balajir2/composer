@@ -2,7 +2,15 @@
 
 from typing import Any
 
-from src.extraction.schema import check, model_copy, schema_problem
+import pytest
+
+from src.extraction.schema import (
+    SchemaUnusableError,
+    _unsafe_pattern,  # pyright: ignore[reportPrivateUsage]
+    check,
+    model_copy,
+    schema_problem,
+)
 
 INVOICE: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -91,3 +99,60 @@ def test_check_caps_errors_at_fifty() -> None:
 def test_schema_problem_reports_an_invalid_schema() -> None:
     assert schema_problem({"type": "strnig"}) is not None
     assert schema_problem(INVOICE) is None
+
+
+# --- unresolvable references and unsafe patterns -------------------------------------------
+
+DANGLING: dict[str, Any] = {
+    "type": "object",
+    "properties": {"a": {"$ref": "#/$defs/missing"}},
+}
+
+
+def test_dangling_local_ref_is_a_problem() -> None:
+    problem = schema_problem(DANGLING)
+    assert problem and "#/$defs/missing" in problem and "points to nothing" in problem
+
+
+def test_remote_ref_is_a_problem() -> None:
+    problem = schema_problem({"properties": {"a": {"$ref": "https://example.com/x.json"}}})
+    assert problem and "inside the schema" in problem
+
+
+def test_good_local_ref_is_fine() -> None:
+    schema = {
+        "properties": {"a": {"$ref": "#/$defs/n"}},
+        "$defs": {"n": {"type": "string"}},
+    }
+    assert schema_problem(schema) is None
+
+
+def test_check_with_dangling_ref_raises_schema_unusable() -> None:
+    with pytest.raises(SchemaUnusableError):
+        check({"a": 1}, DANGLING)
+
+
+@pytest.mark.parametrize("pattern", [r"^(a+)+$", r"(a*)*", r"(a|ab)*", r"([a-z]+\s?)+$", "(["])
+def test_unsafe_patterns_are_problems(pattern: str) -> None:
+    schema = {"type": "string", "pattern": pattern}
+    assert _unsafe_pattern(pattern)
+    problem = schema_problem(schema)
+    assert problem and pattern in problem
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [r"^INV-[0-9]+$", r"^[A-Z]{2}-[0-9]{4}$", r"^(INV|CRN)-[0-9]+$", r"([A-Z]{2}-)?[0-9]+"],
+)
+def test_safe_patterns_are_fine(pattern: str) -> None:
+    assert _unsafe_pattern(pattern) is None
+    assert schema_problem({"type": "string", "pattern": pattern}) is None
+
+
+def test_pattern_properties_keys_are_checked() -> None:
+    assert schema_problem({"patternProperties": {"^(a+)+$": {"type": "string"}}})
+
+
+def test_a_property_named_pattern_is_not_a_keyword() -> None:
+    schema = {"type": "object", "properties": {"pattern": {"type": "string"}}}
+    assert schema_problem(schema) is None

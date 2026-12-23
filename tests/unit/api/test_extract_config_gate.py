@@ -61,3 +61,10 @@ def test_unknown_variable_warning_does_not_block() -> None:
     wf = make_workflow(instructions="use {{nope}}")
     warnings = _unknown_variable_warnings(_row(wf, is_production=True))
     assert warnings and all(w.blocking is False for w in warnings)
+
+
+def test_dangling_ref_does_not_break_runnable_warnings() -> None:
+    schema = {"type": "object", "properties": {"a": {"$ref": "#/$defs/missing"}}}
+    row = _row(make_workflow(jsonSchema=schema, exampleOutput='{"a": 1}'))
+    (w,) = runnable_warnings(row)
+    assert w.blocking and w.code == "extract_config"

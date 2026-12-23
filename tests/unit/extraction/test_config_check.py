@@ -1,3 +1,4 @@
+import time
 from typing import Any
 
 from src.engine.workflow import ExtractNode, Workflow
@@ -64,3 +65,21 @@ def test_old_steps_are_not_checked() -> None:
 def test_good_settings_have_no_problems() -> None:
     wf = make_workflow(jsonSchema={"type": "object"}, exampleOutput='{"n": 1}')
     assert find_extract_config_problems(wf) == []
+
+
+def test_dangling_ref_with_example_is_one_blocking_problem_not_an_exception() -> None:
+    schema = {"type": "object", "properties": {"a": {"$ref": "#/$defs/missing"}}}
+    (problem,) = find_extract_config_problems(
+        make_workflow(jsonSchema=schema, exampleOutput='{"a": 1}')
+    )
+    assert problem.blocking and "points to nothing" in problem.message
+
+
+def test_catastrophic_pattern_is_refused_quickly() -> None:
+    schema = {"type": "object", "properties": {"s": {"type": "string", "pattern": "^(a+)+$"}}}
+    started = time.monotonic()
+    (problem,) = find_extract_config_problems(
+        make_workflow(jsonSchema=schema, exampleOutput='{"s": "' + "a" * 35 + '!"}')
+    )
+    assert time.monotonic() - started < 2
+    assert problem.blocking and "very slow" in problem.message
