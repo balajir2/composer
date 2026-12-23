@@ -375,3 +375,55 @@ them before embedded mode is used for real:
 - no active-user check for embedded callers;
 - no user rows, so an embedded caller can never be an administrator;
 - the shared HMAC secret means rotating it needs coordinated redeploys of Composer and the host platform.
+
+## 🔴 Admin "delete user" that also removes what the user owned
+
+Admins can only **deactivate** a user (`POST /admin/users/{id}/deactivate`, `src/api/admin_users.py`); there is no
+delete. On 2026-12-18 the owner asked for the 16 inactive users and their abandoned workflows to be removed, and it
+was done by hand with SQL in one checked transaction (backup of every deleted row kept outside the repo).
+
+Doing it by hand was needed because most tables that point at a user have no foreign key. Only `api_keys.user_id`
+and `workflow_assignments.user_id` cascade (and `workflow_assignments.assigned_by_id` is set to null). Deleting just the
+`users` row leaves these behind as orphans with no owner:
+
+- `workflows.user_id` (and through them their executions, approvals and assignments);
+- `mcp_servers.user_id` and `mcp_oauth_tokens.user_id` (the clean-up also found 5 tokens whose MCP server had
+  already been deleted);
+- `cloud_storage_connections.user_id`, `workflow_executions.user_id`, `approvals.approver_user_id`,
+  `execution_attempts.actor_user_id`.
+
+Questions to answer before building it:
+
+1. **What counts as abandoned?** Delete every workflow the user owns, or keep the ones that are production
+   (`is_production`), public, invoked externally (`external_slug`), assigned to other users, or that have run history,
+   and hand them to another owner instead?
+2. **Shared MCP servers** (`is_shared`): other users fall back to the creator's token. Delete, reassign, or refuse
+   the delete while one exists?
+3. **Run history and Insights:** keep the user's executions and `llm_usage` with the user removed (anonymised) for
+   audit and cost history, or delete them?
+4. **Hard or soft delete?** Should deletion be allowed only for a user who is already deactivated, with a preview
+   ("this will delete N workflows, M servers…") and a typed confirmation?
+
+Implementation notes: one transaction in a repository function, with a preview endpoint and a delete endpoint; add the
+missing foreign keys (or explicit clean-up) in an Alembic revision so a later user delete cannot leave orphans again;
+regression tests that delete a user owning each kind of row and assert nothing points at the missing user.
+
+## 🔴 Extract step for documents: follow-ups (ADR-0046, 2026-12-22)
+
+Left out of the first version on purpose; each is a separate piece of work.
+
+- **Merging in stages.** The assembly call returns one reply, so a merged result larger than one model reply cannot be
+  produced. Merge in stages (groups of partial results, then the groups) for those documents.
+- **OCR for scanned PDFs.** A PDF with no text layer reads as empty pages; the step cannot extract from it.
+- **Live-linked instruction and schema files.** *Load from file* copies the text into the workflow. Linking a file
+  (for example on Google Drive) so edits flow through without re-loading is not built.
+- **Default models of other steps.** Extract now defaults to Claude Sonnet 5.5; Agent, Guardrails, Jira and MCP still
+  default to Haiku 4.5.
+- **Saving Extract progress between batches.** A run that is retried after a failure reads every page again; saving
+  finished batches would let it resume.
+- **Flag an upgraded Extract step with no instructions or schema.** An empty step saves and runs; a save warning
+  would catch it earlier.
+- **Designer canvas test for dropping an Extract step.** Add a test that dropping an Extract step from the palette
+  creates an upgraded step.
+- **Design B: File Write JSON, CSV and Excel output and a Google Drive destination.** File Write writes `md`, `docx`,
+  `pdf` and `html` to a local folder only, so extracted data is saved as JSON text inside a Markdown file.
