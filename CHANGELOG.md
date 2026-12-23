@@ -14,6 +14,10 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 - **What:** the Extract step takes instructions, optional example output and any standard JSON Schema (each can be loaded from a file). Long documents are read page by page and assembled into one result; results are checked against the schema and flagged (`valid: false`, `errors`) when they do not match, so an If / Else can route them. The run view shows live progress ("Reading pages 31-33 of 107", "Assembling"). Limits: `EXTRACT_MAX_PAGES` (500) and `EXTRACT_READ_CONCURRENCY` (4). Extract steps saved earlier keep their old behaviour until upgraded from the panel. New dependencies: `jsonschema` and `rfc3339-validator`.
 - **Also:** save warnings now say whether they block running (`blocking` on each warning); an invalid Extract schema or example is `extract_config` and refuses run, publish, promote, invoke and resume with 422. An upgraded Extract step refuses an admin-disabled model before running. The AI Builder knows the document Extract step.
 
+### Fixed — a JSON schema without a top-level `title` failed every Claude call (2026-12-23)
+
+- An Extract step's or Agent step's JSON schema without a top-level `title` failed before any request with `ValueError: Unsupported function … must have a top-level 'title' key`: LangChain names the structured-output function after the title. The model now gets a copy titled `structured_output` when the schema has none; the schema itself, and the check of results against it, are unchanged. Found by the post-deploy smoke test of the document Extract step, whose own schema placeholder has no title.
+
 ### Fixed — `structured_invoke` JSON mode returned reply blocks (2026-12-22)
 
 - `structured_invoke`'s JSON mode returned Claude 5.x reply blocks instead of the parsed JSON. This also affects old Extract steps and Agent JSON output when Claude replies in content blocks: they now return the parsed JSON.
