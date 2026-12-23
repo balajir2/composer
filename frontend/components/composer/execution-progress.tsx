@@ -11,6 +11,7 @@ type NodeStatus = {
   status: "running" | "completed" | "failed";
   output?: unknown;
   error?: string;
+  progress?: string;
 };
 
 const TERMINAL_STATES = new Set(["completed", "failed", "canceled"]);
@@ -66,6 +67,12 @@ export function ExecutionProgress({
           )
         );
       }
+      if (ev.type === "node_progress") {
+        const e = ev as unknown as { nodeId: string; message: string };
+        setNodes((prev) =>
+          prev.map((n) => (n.nodeId === e.nodeId ? { ...n, progress: e.message } : n))
+        );
+      }
       if (ev.type === "node_failed") {
         const e = ev as unknown as { nodeId: string; error?: string };
         setNodes((prev) =>
@@ -92,6 +99,9 @@ export function ExecutionProgress({
           >
             <div>
               <div className="font-medium">{n.nodeName}</div>
+              {n.status === "running" && n.progress && (
+                <div className="text-xs text-muted-foreground">{n.progress}</div>
+              )}
               {n.error && <div className="text-xs text-destructive">{n.error}</div>}
             </div>
             <Badge variant={n.status === "failed" ? "destructive" : "secondary"}>{n.status}</Badge>
