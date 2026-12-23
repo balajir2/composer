@@ -34,9 +34,10 @@ import io
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel
 
+from src.conversion.pdf_pages import pdf_text_with_page_markers
 from src.security.auth import get_current_user_id
 from src.security.rate_limit import (
     RateLimiterProtocol,
@@ -131,11 +132,15 @@ def _extract_text_docx(data: bytes) -> str:
     return "\n\n".join(parts)
 
 
-def _dispatch_extractor(filename: str, data: bytes) -> str:
-    """Route to the right extractor based on the file extension."""
+def _dispatch_extractor(filename: str, data: bytes, *, page_markers: bool = False) -> str:
+    """Route to the right extractor based on the file extension.
+
+    `page_markers` affects PDFs only: every page, blank ones included, is
+    returned under an `=== PAGE n OF N ===` line (src/conversion/pdf_pages.py).
+    """
     name_lower = filename.lower()
     if name_lower.endswith(_PDF_EXT):
-        return _extract_text_pdf(data)
+        return pdf_text_with_page_markers(data) if page_markers else _extract_text_pdf(data)
     if name_lower.endswith(_DOCX_EXT):
         return _extract_text_docx(data)
     if any(name_lower.endswith(ext) for ext in _TEXT_EXTS):
@@ -153,6 +158,10 @@ def _dispatch_extractor(filename: str, data: bytes) -> str:
 @router.post("/extract-text", response_model=UploadExtractResponse)
 async def extract_text(
     file: UploadFile = File(...),
+    page_markers: bool = Query(
+        default=False,
+        description="PDF only: keep every page, under an '=== PAGE n OF N ===' line.",
+    ),
     user_id: str = Depends(get_current_user_id),
     limiter: RateLimiterProtocol = Depends(get_rate_limiter),
 ) -> UploadExtractResponse:  # pyright: ignore[reportUnusedFunction]
@@ -208,7 +217,7 @@ async def extract_text(
         )
 
     try:
-        text = _dispatch_extractor(file.filename, data)
+        text = _dispatch_extractor(file.filename, data, page_markers=page_markers)
     except HTTPException:
         raise
     except Exception as exc:

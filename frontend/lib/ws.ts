@@ -6,6 +6,7 @@ export type ComposerEvent = {
     | "node_started"
     | "node_completed"
     | "node_failed"
+    | "node_progress"
     | "workflow_completed"
     | "approval_required";
   executionId: string;

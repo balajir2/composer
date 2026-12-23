@@ -681,7 +681,7 @@ async def poll_file_triggers(  # pyright: ignore[reportUnusedFunction]
             for ref in refs:
                 try:
                     raw = await provider.read_file(ref)
-                    text = extract_text(ref.name, raw)
+                    text = extract_text(ref.name, raw, page_markers=node.data.page_markers)
 
                     # Input-size cap (P1-2 review, Important #3): every
                     # other execution-creating entry point

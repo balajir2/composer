@@ -103,6 +103,7 @@ from src.executors import (
 )
 from src.executors._eval import EvalError, evaluate
 from src.executors.base import build_executor
+from src.extraction.config_check import find_extract_config_problems
 
 
 class WorkflowValidationError(ValueError):
@@ -1140,14 +1141,19 @@ def validate_workflow_runnable(workflow: Workflow) -> None:
     blocking barrier problems (`collect_barrier_refusals`: a step whose
     parallel and alternative inputs cannot be waited for). A path that can
     finish without reaching a waiting step is only a warning
-    (`find_barrier_problems`): the step just does not run then. NOT part of
+    (`find_barrier_problems`): the step just does not run then. An upgraded
+    Extract step with an invalid schema or example text is refused too. NOT part of
     validate_workflow_shape: that one runs on every canvas save, and a
     half-built canvas must save.
     """
     violations = collect_workflow_violations(workflow)
     if violations:
         raise WorkflowValidationError(violations[0])
-    problems = [*collect_missing_branches(workflow), *collect_barrier_refusals(workflow)]
+    problems = [
+        *collect_missing_branches(workflow),
+        *collect_barrier_refusals(workflow),
+        *(p.message for p in find_extract_config_problems(workflow) if p.blocking),
+    ]
     if problems:
         raise WorkflowValidationError(" ".join(problems))
 

@@ -334,6 +334,15 @@ class Settings(BaseSettings):
 
     # ─── Size caps (Phase 8) ──────────────────────
     max_workflow_nodes: int = Field(default=100, description="Max nodes per workflow.")
+    # ADR-0046: the Extract step's page cap is sized to the execution attempt
+    # budget (EXECUTION_MAX_RUNTIME_SECONDS): 500 pages at 4 parallel reads is
+    # about 15 minutes. Raise the two together.
+    extract_max_pages: int = Field(
+        default=500, ge=1, description="Max pages one Extract run reads."
+    )
+    extract_read_concurrency: int = Field(
+        default=4, ge=1, le=16, description="Extract page batches read at the same time."
+    )
     max_workflow_edges: int = Field(default=200, description="Max edges per workflow.")
     max_execution_input_bytes: int = Field(
         default=1_000_000,

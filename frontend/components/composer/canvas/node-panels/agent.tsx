@@ -10,15 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { getCatalog, type CatalogTool } from "@/lib/api/catalog";
 import { listEnabledLlmModels } from "@/lib/api/llm-models";
 import { PromptField } from "../prompt-field";
-
-const PROVIDER_OPTIONS = [
-  { value: "anthropic", label: "Anthropic" },
-  { value: "openai", label: "OpenAI" },
-  { value: "google", label: "Google" },
-  { value: "groq", label: "Groq" },
-  { value: "deepseek", label: "DeepSeek" },
-  { value: "qwen", label: "Qwen" },
-];
+import { PROVIDER_OPTIONS, providerFromModel } from "./model-picker";
 
 const OUTPUT_FORMAT_OPTIONS = [
   // Stored value stays "text" for backend compatibility (agent.py checks
@@ -51,22 +43,6 @@ const BUILTIN_QUALIFIED: Record<string, string> = {
 function qualifiedFor(tool: CatalogTool): string | null {
   if (tool.kind === "builtin") return BUILTIN_QUALIFIED[tool.id] ?? null;
   return null; // MCP tools are selected via mcpServerIds, not selectedTools
-}
-
-// `data.provider` is frontend-only UI state — it's never persisted on
-// AgentNodeData (src/engine/workflow.py has no `provider` field, only the
-// combined `model` string the executor reads directly). Templates and
-// pre-Provider-dropdown saves set `model` (e.g.
-// "anthropic/claude-haiku-4-5-20251001") without ever setting `provider`,
-// so a freshly-opened node with a perfectly valid, already-configured model
-// showed an empty "Select provider" placeholder — nothing was actually
-// wrong, but it looked unconfigured. Derive the initial provider from the
-// stored model's "<provider>/<modelId>" prefix so the dropdown reflects
-// what will actually run.
-function providerFromModel(model: string | undefined): string {
-  if (!model) return "";
-  const idx = model.indexOf("/");
-  return idx === -1 ? "" : model.slice(0, idx);
 }
 
 export default function AgentPanel({

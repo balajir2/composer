@@ -94,6 +94,7 @@ export function WorkflowInputForm({ workflow }: { workflow: Workflow }) {
                   required={f.required}
                   setValue={(v) => form.setValue(f.name, v)}
                   registered={form.register(f.name)}
+                  pageMarkers={f.pageMarkers}
                 />
               ) : f.type === "date" ? (
                 <DatePickerInput

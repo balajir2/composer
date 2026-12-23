@@ -179,6 +179,7 @@ export function RunDraftDialog({
                   setValue={(v) => form.setValue(f.name, v)}
                   registered={form.register(f.name)}
                   idPrefix="draft"
+                  pageMarkers={f.pageMarkers}
                 />
               ) : f.type === "boolean" ? (
                 <input

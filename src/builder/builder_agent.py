@@ -28,6 +28,7 @@ from src.engine.graph_builder import (
     find_missing_branches,
 )
 from src.engine.workflow import Workflow, WorkflowEdge
+from src.executors.agent import unwrap_message_content
 
 MAX_TOOL_ITERATIONS = 12
 MAX_REPAIR_ROUNDS = 2
@@ -153,8 +154,8 @@ def _try_parse_plan(text: str) -> dict[str, Any] | None:
 
 
 def _extract_text(response: Any) -> str:
-    content = getattr(response, "content", "") if hasattr(response, "content") else ""
-    return content if isinstance(content, str) else str(content)
+    # Claude 5.x replies arrive as content blocks (thinking + text); keep the text only.
+    return unwrap_message_content(getattr(response, "content", ""))
 
 
 async def _tool_loop(

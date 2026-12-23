@@ -10,6 +10,8 @@ type StartField = {
   type: "text" | "number" | "json" | "boolean" | "document" | "date" | "datetime";
   required: boolean;
   default?: unknown;
+  // `document` only: keep PDF page markers ("=== PAGE n OF N ===").
+  pageMarkers?: boolean;
 };
 
 type Workflow = {
@@ -24,6 +26,7 @@ type RawVariable = {
   required?: unknown;
   default?: unknown;
   defaultValue?: unknown;
+  pageMarkers?: unknown;
 };
 
 function normalizeField(raw: RawVariable): StartField {
@@ -48,6 +51,7 @@ function normalizeField(raw: RawVariable): StartField {
     type,
     required: Boolean(raw.required),
     default: raw.defaultValue ?? raw.default,
+    pageMarkers: raw.pageMarkers === true,
   };
 }
 

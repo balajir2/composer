@@ -254,6 +254,57 @@ async def test_plan_wrapped_in_code_fence_still_becomes_a_plan_card() -> None:
     ]
 
 
+def _thinking_then_text(text: str) -> AIMessage:
+    """A Claude 5.x reply: a (display-omitted) thinking block, then the answer."""
+    return AIMessage(
+        content=[
+            {"type": "thinking", "thinking": "", "signature": "CAQSiBMKEAgkGAI4AUII"},
+            {"type": "text", "text": text},
+        ]
+    )
+
+
+async def test_plan_after_a_thinking_block_still_becomes_a_plan_card() -> None:
+    # Regression: claude-sonnet-5-5 returns content blocks, and the builder
+    # stringified the list, so the chat showed the Python repr of the blocks.
+    session = BuildSession(workflow_id="w1")
+    plan = '{"stages":[{"id":"s1","summary":"Take the website URL as a start input."}]}'
+    events, _reply, _wf = await run_builder_turn(
+        model=cast("BaseChatModel", _ToolCallingModel([_thinking_then_text(plan)])),
+        workflow_id="w1",
+        workflow=_empty_workflow(),
+        session=session,
+        message="scrape a website into JSON",
+        execution_id=None,
+        sessionmaker=None,
+        user_id="u1",
+    )
+    assert [e for e in events if e.get("type") == "plan"] == [
+        {
+            "type": "plan",
+            "stages": [{"id": "s1", "summary": "Take the website URL as a start input."}],
+        }
+    ]
+
+
+async def test_chat_reply_after_a_thinking_block_shows_only_the_text() -> None:
+    session = BuildSession(workflow_id="w1")
+    session.pending_plan = {"stages": [{"id": "s1", "summary": "x"}]}
+    _events, reply, _wf = await run_builder_turn(
+        model=cast("BaseChatModel", _ToolCallingModel([_thinking_then_text("Done.")])),
+        workflow_id="w1",
+        workflow=_empty_workflow(),
+        session=session,
+        message="approve",
+        execution_id=None,
+        sessionmaker=None,
+        user_id="u1",
+    )
+    assert reply.startswith("Done.")
+    assert "signature" not in reply
+    assert "thinking" not in reply
+
+
 class _ToolCallingModel:
     """Replays scripted AIMessages so the real tool loop runs end to end.
 

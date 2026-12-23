@@ -493,3 +493,42 @@ def test_poll_endpoint_fails_closed_without_a_database(monkeypatch: pytest.Monke
 
     assert resp.status_code == 503
     assert resp.json() == {"detail": "database unavailable"}
+
+
+def test_poll_endpoint_sends_page_marked_pdf_text_when_the_node_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.storage_providers.base import FileRef
+    from tests.unit.conversion.test_pdf_pages import three_page_pdf_with_blank_middle
+
+    workflow = _workflow_with_drive_trigger()
+    nodes = workflow.nodes
+    nodes[0]["data"]["pageMarkers"] = True
+    client = _client_with_mock_db()
+    _set_production(AsyncMock(return_value=[workflow]))
+    _patch_connection(monkeypatch, "user1")
+    fake_provider = MagicMock()
+    fake_provider.list_new_files = AsyncMock(
+        return_value=[
+            FileRef(identifier="f1", name="course.pdf", size_bytes=1, modified_at=datetime.now(UTC))
+        ]
+    )
+    fake_provider.read_file = AsyncMock(return_value=three_page_pdf_with_blank_middle())
+    fake_provider.move_file = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        "src.api.internal.GoogleDriveProvider", MagicMock(return_value=fake_provider)
+    )
+    monkeypatch.setattr(
+        "src.api.internal.get_valid_drive_access_token", AsyncMock(return_value="at-1")
+    )
+    start = AsyncMock(return_value=SimpleNamespace(id="exec1"))
+    monkeypatch.setattr("src.engine.langgraph_executor.LangGraphExecutor.start_execution", start)
+    monkeypatch.setattr("src.api.internal.enqueue_execution", AsyncMock(return_value=None))
+
+    resp = client.post("/internal/poll-file-triggers")
+
+    assert resp.json() == {"triggered": 1, "failed": 0}
+    assert start.await_args is not None
+    sent: str = start.await_args.kwargs["input"]["file_content"]
+    assert sent.startswith("=== PAGE 1 OF 3 ===")
+    assert "\n\n=== PAGE 2 OF 3 ===\n\n" in sent

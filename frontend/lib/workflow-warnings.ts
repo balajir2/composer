@@ -4,11 +4,12 @@ import type { components } from "@/lib/api/generated/schema";
 export type WorkflowWarning = components["schemas"]["WorkflowWarning"];
 
 /**
- * Warning codes the server also enforces at run, publish and resume: a canvas with one of
- * these saves but cannot run yet. Other codes only advise: `unknown_variable`,
- * `join_lane_escapes` (a parallel path can finish without reaching a step that waits for
- * it, which then does not run) and `loop_repeats` (a step or End that a loop reaches once
- * per iteration).
+ * Fallback for a warning that does not say whether it blocks: codes the server also
+ * enforces at run, publish and resume (a canvas with one saves but cannot run yet). The
+ * server marks each warning `blocking` or not; `extract_config` can be either. Other codes
+ * only advise: `unknown_variable`, `join_lane_escapes` (a parallel path can finish without
+ * reaching a step that waits for it, which then does not run) and `loop_repeats` (a step
+ * or End that a loop reaches once per iteration).
  */
 const BLOCKING_CODES: ReadonlySet<WorkflowWarning["code"]> = new Set([
   "missing_branch",
@@ -16,7 +17,7 @@ const BLOCKING_CODES: ReadonlySet<WorkflowWarning["code"]> = new Set([
 ]);
 
 export function blocksRun(warning: WorkflowWarning): boolean {
-  return BLOCKING_CODES.has(warning.code);
+  return warning.blocking ?? BLOCKING_CODES.has(warning.code);
 }
 
 /** Messages per node id, for badging the offending node on the canvas. */
