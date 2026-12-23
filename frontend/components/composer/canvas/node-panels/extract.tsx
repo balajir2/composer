@@ -16,6 +16,59 @@ function stringifySchema(schema: unknown): string {
   return "";
 }
 
+const SCHEMA_PLACEHOLDER = JSON.stringify(
+  {
+    type: "object",
+    properties: { invoice_number: { type: "string" }, total: { type: "number" } },
+    required: ["invoice_number"],
+  },
+  null,
+  2
+);
+
+const DEFAULT_PAGES_PER_BATCH = 3;
+
+function PagesPerBatchInput({
+  value,
+  onCommit,
+}: {
+  value: number | undefined;
+  onCommit: (n: number) => void;
+}) {
+  const stored = value ?? DEFAULT_PAGES_PER_BATCH;
+  const [text, setText] = useState(String(stored));
+  const [syncedStored, setSyncedStored] = useState(stored);
+  if (syncedStored !== stored) {
+    setSyncedStored(stored);
+    setText(String(stored));
+  }
+
+  function commit() {
+    const n = Math.round(Number(text));
+    const clamped =
+      text.trim() === "" || !Number.isFinite(n)
+        ? DEFAULT_PAGES_PER_BATCH
+        : Math.min(10, Math.max(1, n));
+    setText(String(clamped));
+    onCommit(clamped);
+  }
+
+  return (
+    <Input
+      id="extract-pages-per-batch"
+      type="number"
+      min={1}
+      max={10}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+      }}
+    />
+  );
+}
+
 function parseExample(text: string): string | null {
   if (!text.trim()) return null;
   try {
@@ -125,7 +178,7 @@ export default function ExtractPanel({
         value={schemaText}
         onChange={(e) => handleSchemaChange(e.target.value)}
         rows={6}
-        placeholder='{"name": "string", "age": "number"}'
+        placeholder={SCHEMA_PLACEHOLDER}
         className="font-mono text-xs"
         aria-invalid={schemaError !== null}
       />
@@ -217,6 +270,7 @@ export default function ExtractPanel({
       </div>
 
       <ModelPicker
+        key={`model-${currentNodeId}`}
         id="extract-model"
         label="Model"
         value={(data.model as string) ?? ""}
@@ -242,6 +296,7 @@ export default function ExtractPanel({
           <summary className="cursor-pointer font-medium">Advanced</summary>
           <div className="mt-3 space-y-4">
             <ModelPicker
+              key={`assembly-${currentNodeId}`}
               id="extract-assembly-model"
               label="Assembly model"
               value={(data.assemblyModel as string) ?? ""}
@@ -250,16 +305,9 @@ export default function ExtractPanel({
             />
             <div className="space-y-2">
               <Label htmlFor="extract-pages-per-batch">Pages per batch</Label>
-              <Input
-                id="extract-pages-per-batch"
-                type="number"
-                min={1}
-                max={10}
-                value={(data.pagesPerBatch as number | undefined) ?? 3}
-                onChange={(e) => {
-                  const n = Math.round(Number(e.target.value));
-                  if (Number.isFinite(n)) onChange({ pagesPerBatch: Math.min(10, Math.max(1, n)) });
-                }}
+              <PagesPerBatchInput
+                value={data.pagesPerBatch as number | undefined}
+                onCommit={(n) => onChange({ pagesPerBatch: n })}
               />
             </div>
           </div>

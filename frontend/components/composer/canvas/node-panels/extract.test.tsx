@@ -150,7 +150,9 @@ describe("ExtractPanel", () => {
     render(
       wrap(<ExtractPanel data={{ outputShape: "v2" }} onChange={onChange} currentNodeId="ex-1" />)
     );
-    fireEvent.change(screen.getByLabelText("Pages per batch"), { target: { value: "50" } });
+    const pages = screen.getByLabelText("Pages per batch");
+    fireEvent.change(pages, { target: { value: "50" } });
+    fireEvent.blur(pages);
     expect(onChange).toHaveBeenCalledWith({ pagesPerBatch: 10 });
     fireEvent.change(screen.getByLabelText("Long documents"), { target: { value: "pages" } });
     fireEvent.change(screen.getByLabelText("Instructions"), { target: { value: "x" } });
@@ -162,5 +164,57 @@ describe("ExtractPanel", () => {
       for (const key of Object.keys(patch)) expect(ALLOWED_KEYS.has(key)).toBe(true);
     }
     expect(onChange.mock.calls.length).toBeGreaterThan(5);
+  });
+
+  it("the schema placeholder is a real JSON Schema", () => {
+    render(wrap(<ExtractPanel data={{}} onChange={vi.fn()} currentNodeId="ex-1" />));
+    const placeholder = screen.getByLabelText(/Output schema/).getAttribute("placeholder") ?? "";
+    expect(JSON.parse(placeholder).type).toBe("object");
+  });
+
+  it("pages per batch can be cleared and retyped; it commits clamped on blur or Enter", () => {
+    const onChange = vi.fn();
+    render(
+      wrap(<ExtractPanel data={{ outputShape: "v2" }} onChange={onChange} currentNodeId="ex-1" />)
+    );
+    const pages = screen.getByLabelText("Pages per batch") as HTMLInputElement;
+    fireEvent.change(pages, { target: { value: "" } });
+    expect(pages.value).toBe("");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(pages, { target: { value: "7" } });
+    fireEvent.blur(pages);
+    expect(onChange).toHaveBeenLastCalledWith({ pagesPerBatch: 7 });
+    fireEvent.change(pages, { target: { value: "25" } });
+    fireEvent.blur(pages);
+    expect(onChange).toHaveBeenLastCalledWith({ pagesPerBatch: 10 });
+    fireEvent.change(pages, { target: { value: "" } });
+    fireEvent.blur(pages);
+    expect(onChange).toHaveBeenLastCalledWith({ pagesPerBatch: 3 });
+    fireEvent.change(pages, { target: { value: "5" } });
+    fireEvent.keyDown(pages, { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith({ pagesPerBatch: 5 });
+  });
+
+  it("the model provider follows the step when the selected step changes", () => {
+    const { rerender } = render(
+      wrap(
+        <ExtractPanel
+          data={{ outputShape: "v2", model: "openai/gpt-x" }}
+          onChange={vi.fn()}
+          currentNodeId="ex-1"
+        />
+      )
+    );
+    expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("openai");
+    rerender(
+      wrap(
+        <ExtractPanel
+          data={{ outputShape: "v2", model: "anthropic/claude-sonnet-5-5" }}
+          onChange={vi.fn()}
+          currentNodeId="ex-2"
+        />
+      )
+    );
+    expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("anthropic");
   });
 });
