@@ -270,15 +270,46 @@ Useful for initialising loop counters / accumulator lists, or passing a literal 
 
 #### `extract`
 
-LLM-driven structured extraction from messy text. Like `agent` with `outputFormat=JSON` but optimised for the "give me the entities" use case.
+The step for pulling structured data out of a document: an invoice, a contract, a long table. Give it plain-language instructions and a JSON Schema describing what you want, and it returns one result that has been checked against that schema. It reads a long document in parts and merges them, so the document does not have to fit in one model call.
 
 | Field | Purpose |
 |---|---|
-| `input` | Source text (Mustache references upstream output) |
-| `jsonSchema` | Schema the extracted JSON must match |
-| `model` | Optional model override (defaults to Haiku) |
+| **Document** | The text to read, a template. Defaults to `{{lastOutput}}`; point it at a `document` input such as `{{document}}`. |
+| **Instructions** | Rules in plain language, such as "skip header rows" or "copy codes exactly as printed". *Load from file* accepts `.md` and `.txt`. |
+| **Output schema** | Any standard JSON Schema (2020-12), including `$ref`, `format` and lists of types. *Load from file* accepts `.json`. |
+| **Example output** | Optional. One small example of a good result, as JSON. It shows the model the shape and style you expect. *Load from file* accepts `.json`. |
+| **Model** | The model that reads. Empty means Claude Sonnet 5.5. |
+| **Long documents** | **Automatic** (default), **Whole document** or **Page by page**. See below. |
+| **Advanced** | Shown for Automatic and Page by page only. **Assembly model** (defaults to Model) merges the parts; **Pages per batch** is 1 to 10, default 3. |
 
-Common pattern: `http` fetches a JSON API → `extract` pulls a few specific fields → `agent` writes a narrative.
+**Load from file** reads the file in your browser and puts its text in the box. The text is saved inside the workflow: nothing is uploaded separately, so later changes to the file on disk do not change the workflow until you load it again. Files over 1 MB are refused.
+
+**What it returns.**
+
+| Field | Meaning |
+|---|---|
+| `data` | The extracted result, in the shape of your schema. |
+| `valid` | `true` when `data` matches the schema. `false` when it still does not after one retry. |
+| `errors` | When `valid` is `false`, a list of `{path, message}` items (at most 50). |
+| `warnings` | Things worth knowing, such as a skipped batch or "schema too large for strict mode; checked after generation instead". |
+| `mode` | How the document was read: whole document or page by page. |
+| `pages` | `{total, read}`. `read` is lower than `total` when a batch failed and was skipped. |
+
+Later steps use `{{extract_1.data.invoice_number}}` (with your step's alias in place of `extract_1`). A result that does not match the schema is still passed on, so you decide what happens to it: put an If / Else on `{{extract_1.valid}}` and send the invalid ones to a review folder (see [Extract data from a document](how-to/extract-data-from-a-document.md)).
+
+**Long documents.**
+
+- **Automatic** reads the whole document in one call when it is under about 50,000 estimated tokens (roughly 40 dense pages) and page by page otherwise.
+- **Whole document** always uses one call.
+- **Page by page** always reads in batches, then makes one more call that merges everything into one result.
+
+Pages come from PDF page markers: tick **Keep PDF page markers** on the document input or the File Trigger (see [Document uploads](#document-uploads)). Without markers, the text is cut into sections of about 3,000 characters and warnings say "section 12" instead of "page 12". In page-by-page mode, batches are read in parallel (4 at a time by default) and each batch also sees the previous page as context. A batch that fails twice is skipped with a warning. The run view shows progress as it goes ("Reading pages 31-33 of 107", then "Assembling"). A run reads at most 500 pages.
+
+**Schema notes.** The model works from a simplified copy of your schema (references inlined, keywords it cannot enforce such as `format`, `pattern` and length limits dropped). Your full schema is enforced afterwards on the result. If Claude refuses the schema as too large for its strict mode, the step switches to a looser mode, adds a warning and still checks the result.
+
+**Save warnings.** A schema that is not valid JSON Schema, or example text that is not JSON, shows a warning on the node and blocks running and publishing until you fix it. An example that does not match the schema is only advice and does not block. An admin-disabled Model or Assembly model refuses the run, as for the Agent step.
+
+**Extract steps from before this feature.** An Extract step saved earlier keeps its old behaviour and output exactly. Its panel shows an **Upgrade** banner. After upgrading, other steps that used its output need `.data` added (`{{extract_1.name}}` becomes `{{extract_1.data.name}}`); the save warning about unknown variables lists each one. New Extract steps, from the palette or the AI Builder, start upgraded.
 
 #### `note`
 

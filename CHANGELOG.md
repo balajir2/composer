@@ -8,6 +8,16 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Added — Extract step for documents (2026-12-22, ADR-0046)
+
+- **Why:** a designer could not build "pull structured data out of a document". The Extract step had no place for rules, rejected real-world JSON Schemas, and sent a long document to the model in one call.
+- **What:** the Extract step takes instructions, optional example output and any standard JSON Schema (each can be loaded from a file). Long documents are read page by page and assembled into one result; results are checked against the schema and flagged (`valid: false`, `errors`) when they do not match, so an If / Else can route them. The run view shows live progress ("Reading pages 31-33 of 107", "Assembling"). Limits: `EXTRACT_MAX_PAGES` (500) and `EXTRACT_READ_CONCURRENCY` (4). Extract steps saved earlier keep their old behaviour until upgraded from the panel. New dependencies: `jsonschema` and `rfc3339-validator`.
+- **Also:** save warnings now say whether they block running (`blocking` on each warning); an invalid Extract schema or example is `extract_config` and refuses run, publish, promote, invoke and resume with 422. An upgraded Extract step refuses an admin-disabled model before running. The AI Builder knows the document Extract step.
+
+### Fixed — `structured_invoke` JSON mode returned reply blocks (2026-12-22)
+
+- `structured_invoke`'s JSON mode returned Claude 5.x reply blocks instead of the parsed JSON.
+
 ### Added — PDF page markers for document inputs and file triggers (2026-12-22, opt-in)
 
 - **Why:** a PDF reached a workflow as one string. Page boundaries were gone, and on the Run-page upload blank pages were dropped too. A workflow that must say which page a fact came from (for example a course-list extractor that cites the page of every row) could not.
