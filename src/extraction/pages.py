@@ -30,6 +30,10 @@ def split_pages(text: str, *, section_chars: int = SECTION_CHARS) -> list[Page]:
         for i, mark in enumerate(marks):
             end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
             pages.append(Page(int(mark.group(1)), "page", text[mark.end() : end].strip()))
+        before = text[: marks[0].start()].strip()
+        if before:  # text ahead of the first marker belongs with the first page
+            first = pages[0]
+            pages[0] = Page(first.number, first.kind, f"{before}\n\n{first.text}".strip())
         return pages
     return [
         Page(i, "section", chunk) for i, chunk in enumerate(_sections(text, section_chars), start=1)

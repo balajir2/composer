@@ -251,7 +251,9 @@ def _simplify(node: Any, defs: dict[str, Any], seen: frozenset[str]) -> Any:
 
 
 def _closed(node: dict[str, Any]) -> dict[str, Any]:
-    if node.get("type") == "object" and "additionalProperties" not in node:
+    # Only objects with named properties are closed: a free-form object (no
+    # `properties`) would otherwise be forced to `{}` by strict structured output.
+    if node.get("type") == "object" and "properties" in node and "additionalProperties" not in node:
         return {**node, "additionalProperties": False}
     return node
 

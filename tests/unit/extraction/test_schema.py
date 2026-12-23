@@ -156,3 +156,10 @@ def test_pattern_properties_keys_are_checked() -> None:
 def test_a_property_named_pattern_is_not_a_keyword() -> None:
     schema = {"type": "object", "properties": {"pattern": {"type": "string"}}}
     assert schema_problem(schema) is None
+
+
+def test_free_form_objects_stay_open_in_the_model_copy() -> None:
+    schema = {"type": "object", "properties": {"extra": {"type": "object"}}}
+    copy = model_copy(schema)
+    assert copy["additionalProperties"] is False
+    assert "additionalProperties" not in copy["properties"]["extra"]

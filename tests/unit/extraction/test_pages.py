@@ -51,3 +51,15 @@ def test_real_pdf_marker_output_round_trips() -> None:
     pages = split_pages(pdf_text_with_page_markers(three_page_pdf_with_blank_middle()))
     assert [p.number for p in pages] == [1, 2, 3]
     assert pages[1].text == ""
+
+
+def test_text_before_the_first_marker_joins_the_first_page() -> None:
+    text = "Cover note\n\n" + _marked("alpha", "beta")
+    pages = split_pages(text)
+    assert [p.number for p in pages] == [1, 2]
+    assert pages[0].text == "Cover note\n\nalpha"
+
+
+def test_blank_text_before_the_first_marker_adds_nothing() -> None:
+    pages = split_pages("  \n" + _marked("alpha"))
+    assert pages[0].text == "alpha"
