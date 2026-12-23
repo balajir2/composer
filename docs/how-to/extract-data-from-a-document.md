@@ -87,7 +87,7 @@ Add an **If / Else** after Extract with this condition (it is true when the resu
 {{extract_1.valid}}
 ```
 
-Use your step's alias in place of `extract_1` (the Name field in snake_case). Extract passes a result on even when it still does not match the schema after one retry, with `valid` set to `false` and the reasons in `{{extract_1.errors}}`. The If / Else is where you decide what happens to it.
+Use your step's alias in place of `extract_1` (the Name field in snake_case). Extract passes a result on even when it still does not match the schema after one retry, with `valid` set to `false` and the reasons in `{{extract_1.errors}}`. `valid` is also `false` when some pages could not be read, so a partly read document is never treated as complete. The If / Else is where you decide what happens to it.
 
 ## 4. Write the results
 
@@ -106,6 +106,6 @@ A run reads up to 500 pages. Scanned PDFs without a text layer cannot be read ye
 
 ## If you have an older Extract step
 
-An Extract step saved before this feature keeps its old behaviour. Its panel shows an **Upgrade** banner. After upgrading, other steps need `.data` added (`{{extract_1.name}}` becomes `{{extract_1.data.name}}`); the save warning about unknown variables lists each reference to change.
+An Extract step saved before this feature keeps its old behaviour, apart from a fix: when Claude replies in content blocks, the step now returns the parsed JSON instead of the raw blocks. Its panel shows an **Upgrade** banner. After upgrading, other steps need `.data` added (`{{extract_1.name}}` becomes `{{extract_1.data.name}}`); the save warning about unknown variables lists each reference to change.
 
 See also: [Extract in the Designer guide](../designer-guide.md#extract).

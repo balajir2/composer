@@ -276,7 +276,7 @@ The step for pulling structured data out of a document: an invoice, a contract, 
 |---|---|
 | **Document** | The text to read, a template. Defaults to `{{lastOutput}}`; point it at a `document` input such as `{{document}}`. |
 | **Instructions** | Rules in plain language, such as "skip header rows" or "copy codes exactly as printed". *Load from file* accepts `.md` and `.txt`. |
-| **Output schema** | Any standard JSON Schema (2020-12), including `$ref`, `format` and lists of types. *Load from file* accepts `.json`. |
+| **Output schema** | Any standard JSON Schema (2020-12), including `$ref`, `format` and lists of types. A `$ref` must point inside the schema (`#/...`); references to other files or web addresses are not supported. A pattern with a repeat inside a repeat (such as `^(a+)+$`) is refused because it could make checking very slow. *Load from file* accepts `.json`. |
 | **Example output** | Optional. One small example of a good result, as JSON. It shows the model the shape and style you expect. *Load from file* accepts `.json`. |
 | **Model** | The model that reads. Empty means Claude Sonnet 5.5. |
 | **Long documents** | **Automatic** (default), **Whole document** or **Page by page**. See below. |
@@ -289,7 +289,7 @@ The step for pulling structured data out of a document: an invoice, a contract, 
 | Field | Meaning |
 |---|---|
 | `data` | The extracted result, in the shape of your schema. |
-| `valid` | `true` when `data` matches the schema. `false` when it still does not after one retry. |
+| `valid` | `true` when `data` matches the schema and every page was read. `false` when it still does not match after one retry, or when a batch of pages could not be read. |
 | `errors` | When `valid` is `false`, a list of `{path, message}` items (at most 50). |
 | `warnings` | Things worth knowing, such as a skipped batch or "schema too large for strict mode; checked after generation instead". |
 | `mode` | How the document was read: whole document or page by page. |
@@ -307,9 +307,9 @@ Pages come from PDF page markers: tick **Keep PDF page markers** on the document
 
 **Schema notes.** The model works from a simplified copy of your schema (references inlined, keywords it cannot enforce such as `format`, `pattern` and length limits dropped). Your full schema is enforced afterwards on the result. If Claude refuses the schema as too large for its strict mode, the step switches to a looser mode, adds a warning and still checks the result.
 
-**Save warnings.** A schema that is not valid JSON Schema, or example text that is not JSON, shows a warning on the node and blocks running and publishing until you fix it. An example that does not match the schema is only advice and does not block. An admin-disabled Model or Assembly model refuses the run, as for the Agent step.
+**Save warnings.** A schema that is not valid JSON Schema (including a `$ref` that points nowhere or a pattern with a repeat inside a repeat), or example text that is not JSON, shows a warning on the node and blocks running and publishing until you fix it. An example that does not match the schema is only advice and does not block. An admin-disabled Model or Assembly model refuses the run, as for the Agent step.
 
-**Extract steps from before this feature.** An Extract step saved earlier keeps its old behaviour and output exactly. Its panel shows an **Upgrade** banner. After upgrading, other steps that used its output need `.data` added (`{{extract_1.name}}` becomes `{{extract_1.data.name}}`); the save warning about unknown variables lists each one. New Extract steps, from the palette or the AI Builder, start upgraded.
+**Extract steps from before this feature.** An Extract step saved earlier keeps its old behaviour and output exactly, apart from a fix: when Claude replies in content blocks, the step now returns the parsed JSON instead of the raw blocks. Its panel shows an **Upgrade** banner. After upgrading, other steps that used its output need `.data` added (`{{extract_1.name}}` becomes `{{extract_1.data.name}}`); the save warning about unknown variables lists each one. New Extract steps, from the palette or the AI Builder, start upgraded.
 
 #### `note`
 

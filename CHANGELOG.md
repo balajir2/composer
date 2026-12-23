@@ -16,7 +16,7 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ### Fixed — `structured_invoke` JSON mode returned reply blocks (2026-12-22)
 
-- `structured_invoke`'s JSON mode returned Claude 5.x reply blocks instead of the parsed JSON.
+- `structured_invoke`'s JSON mode returned Claude 5.x reply blocks instead of the parsed JSON. This also affects old Extract steps and Agent JSON output when Claude replies in content blocks: they now return the parsed JSON.
 
 ### Added — PDF page markers for document inputs and file triggers (2026-12-22, opt-in)
 
