@@ -4,7 +4,7 @@ See ADR-0008; spec §6.
 """
 
 import json
-from typing import Any
+from typing import Any, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
@@ -26,6 +26,25 @@ def anthropic_model_name(chat_model: Any) -> str | None:
     return None
 
 
+DEFAULT_SCHEMA_TITLE = "structured_output"
+
+
+def _with_title(schema: Any) -> Any:
+    """A dict schema with a top-level title; other schemas unchanged.
+
+    LangChain turns a dict schema into a function named after its `title` and
+    refuses one without ("Unsupported function"), before any request is sent.
+    Users write schemas without a title, so the model gets a titled copy; the
+    caller's schema is not modified.
+    """
+    if not isinstance(schema, dict):
+        return schema
+    as_dict = cast("dict[str, Any]", schema)
+    if as_dict.get("title"):
+        return as_dict
+    return {**as_dict, "title": DEFAULT_SCHEMA_TITLE}
+
+
 def build_structured_model(
     chat_model: BaseChatModel, schema: Any, *, include_raw: bool = False
 ) -> Any:
@@ -39,6 +58,7 @@ def build_structured_model(
     See ADR-0042.
     """
     extra: dict[str, Any] = {"include_raw": True} if include_raw else {}
+    schema = _with_title(schema)
     name = anthropic_model_name(chat_model)
     if name is not None:
         # Private, but it is the library's own source of truth for this list.
