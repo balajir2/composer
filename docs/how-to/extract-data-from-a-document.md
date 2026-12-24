@@ -7,13 +7,14 @@ The flow is **File Trigger, Extract, If / Else, File Write (good), File Write (r
 ## Before you start
 
 - You can build and publish a workflow (see the [Designer guide](../designer-guide.md)).
-- A File Trigger watches a folder, so the workflow must be published to run from it. A local folder needs the `composer watch` command running on a machine that can see it. You can also test the Extract step on its own with **Run draft** and a document upload on the Start step.
+- A File Trigger watches a folder, so the workflow must be published to run from it. A Google Drive folder is checked by the server every 15 minutes; a local folder needs the `composer watch` command running on a machine that can see it. You can also test the Extract step on its own with **Run draft** and a document upload on the Start step.
 
 ## 1. Add the File Trigger
 
-1. Drag a **File Trigger** onto the canvas and set **Source path**, **Done path** and **Error path** to three folders.
+1. Drag a **File Trigger** onto the canvas. For Google Drive, connect your account and pick the watched, processed and error folders; for a local folder, set **Source path**, **Done path** and **Error path**.
 2. Set **Target input variable** to `document`, and add a `document` input with that name to the Start step.
-3. Turn on **Keep PDF page markers**. Extract uses the markers to read the document page by page and to name the page in any warning. Without them the text is cut into sections of about 3,000 characters.
+3. Optional, Google Drive: set **File details Start input** to `file`, and add a `file` input of type JSON to the Start step. The run then gets the file's `name`, `sha256` and `sizeBytes`, used in steps 2 and 4 below.
+4. Turn on **Keep PDF page markers**. Extract uses the markers to read the document page by page and to name the page in any warning. Without them the text is cut into sections of about 3,000 characters.
 
 ## 2. Add the Extract step
 
@@ -79,6 +80,8 @@ To keep your rules in a file, use **Load from file** (`.md` or `.txt`). The text
 
 Leave **Model** empty to use Claude Sonnet 5.5, and leave **Long documents** on **Automatic**: a short invoice is read in one call, and a long document is read page by page and merged. If the schema or the example is not valid JSON, the node shows a warning and the workflow will not run or publish until you fix it.
 
+**Known values (optional).** Fields that must not come from the model, such as which file was read or when. For example `{"source.file_name": "{{file.name}}", "source.sha256": "{{file.sha256}}"}`. They are written into the result in place of the model's answer, before the schema check. A model cannot compute a checksum and will invent one, so put such fields here rather than in the instructions.
+
 ## 3. Branch on `valid`
 
 Add an **If / Else** after Extract with this condition (it is true when the result matches the schema):
@@ -91,10 +94,10 @@ Use your step's alias in place of `extract_1` (the Name field in snake_case). Ex
 
 ## 4. Write the results
 
-Both branches use a **File Write** step. Objects are written as JSON text, and File Write writes Markdown (`.md`) files, so the file holds the JSON.
+Both branches use a **File Write** step with **Format** set to **JSON (.json)**: the result is saved as an indented `.json` file, and content that is not valid JSON fails the step. Set **Provider** to **Google Drive** and pick a folder, or use **Local filesystem** with a **Destination path** for a self-hosted server (on Cloud Run the server's disk is not kept).
 
-- **True branch.** **Destination path** a "results" folder, **Filename** `{{extract_1.data.invoice_number}}`, **Content**: `{{extract_1.data}}`.
-- **False branch.** **Destination path** a "review" folder, **Filename** `needs-review-{{extract_1.data.invoice_number}}`, **Content**: `{{extract_1}}`. The whole output includes `errors` and `warnings`, so a reviewer sees what was wrong.
+- **True branch.** A "results" folder, **Filename** `{{extract_1.data.invoice_number}}` (or `{{file.name}}` to name it after the source file), **Content**: `{{extract_1.data}}`.
+- **False branch.** A "review" folder, **Filename** `needs-review-{{extract_1.data.invoice_number}}`, **Content**: `{{extract_1}}`. The whole output includes `errors` and `warnings`, so a reviewer sees what was wrong.
 
 Connect both File Write steps to **End**. An If / Else needs both of its exits connected before the workflow can run.
 
