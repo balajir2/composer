@@ -34,6 +34,7 @@ directly closing the scale-to-zero gap this subsystem exists to close.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json as _json
 import logging
 from datetime import timedelta
@@ -697,7 +698,17 @@ async def poll_file_triggers(  # pyright: ignore[reportUnusedFunction]
                     # raw text. Raising here (instead of a bespoke
                     # branch) reuses the exact per-file failure handling
                     # below — log, mark 'error', count it, move on.
-                    input_payload = {target_var: text}
+                    input_payload: dict[str, Any] = {target_var: text}
+                    # Opt-in: the file's details go to a second Start input, so
+                    # the run can name its output after the file and record which
+                    # file it read. The checksum is of the bytes read here.
+                    file_info_var = node.data.file_info_variable
+                    if file_info_var and file_info_var != target_var:
+                        input_payload[file_info_var] = {
+                            "name": ref.name,
+                            "sha256": hashlib.sha256(raw).hexdigest(),
+                            "sizeBytes": len(raw),
+                        }
                     input_size = len(
                         _json.dumps(input_payload, default=str, ensure_ascii=False).encode("utf-8")
                     )

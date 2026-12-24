@@ -136,6 +136,26 @@ export default function FileTriggerPanel({
               className="font-mono text-xs"
             />
           </div>
+          {(data.provider as string) === "google-drive" ? (
+            <div className="space-y-1">
+              <Label htmlFor="ft-file-info-var" className="text-xs">
+                File details Start input (optional)
+              </Label>
+              <Input
+                id="ft-file-info-var"
+                value={(data.fileInfoVariable as string) ?? ""}
+                onChange={(e) => onChange({ fileInfoVariable: e.target.value || undefined })}
+                placeholder="file"
+                className="font-mono text-xs"
+              />
+              <p className="text-[10px] text-muted-foreground">
+                Receives the file&apos;s name, SHA-256 and size as {"{{file.name}}"},{" "}
+                {"{{file.sha256}}"} and {"{{file.sizeBytes}}"}, so later steps can name their output
+                after the file and record which file was read. Add it to the Start step&apos;s
+                inputs as JSON.
+              </p>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

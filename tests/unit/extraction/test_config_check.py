@@ -83,3 +83,11 @@ def test_catastrophic_pattern_is_refused_quickly() -> None:
     )
     assert time.monotonic() - started < 2
     assert problem.blocking and "very slow" in problem.message
+
+
+def test_a_bad_known_value_path_blocks() -> None:
+    problems = find_extract_config_problems(
+        make_workflow(knownValues={"document..sha256": "{{file.sha256}}", "ok": "x"})
+    )
+    assert [(p.node_id, p.blocking) for p in problems] == [("x", True)]
+    assert "empty part" in problems[0].message

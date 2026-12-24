@@ -26,3 +26,27 @@ describe("FileTriggerPanel — page markers", () => {
     expect(screen.getByLabelText("Keep PDF page markers")).toBeChecked();
   });
 });
+
+describe("FileTriggerPanel file details input", () => {
+  it("is offered for Google Drive only", () => {
+    const { rerender } = render(<FileTriggerPanel data={{}} onChange={vi.fn()} />);
+    expect(screen.queryByLabelText("File details Start input (optional)")).toBeNull();
+    rerender(<FileTriggerPanel data={{ provider: "google-drive" }} onChange={vi.fn()} />);
+    expect(screen.getByLabelText("File details Start input (optional)")).toBeTruthy();
+  });
+
+  it("writes fileInfoVariable, and clears it when emptied", () => {
+    const onChange = vi.fn();
+    render(
+      <FileTriggerPanel
+        data={{ provider: "google-drive", fileInfoVariable: "file" }}
+        onChange={onChange}
+      />
+    );
+    const input = screen.getByLabelText("File details Start input (optional)");
+    fireEvent.change(input, { target: { value: "source" } });
+    expect(onChange).toHaveBeenCalledWith({ fileInfoVariable: "source" });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(onChange).toHaveBeenCalledWith({ fileInfoVariable: undefined });
+  });
+});

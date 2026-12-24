@@ -158,3 +158,35 @@ async def test_legacy_path_never_checks_availability(
     )
     await ExtractExecutor(node).arun(initial_state())
     assert availability == []
+
+
+async def test_v2_known_values_resolve_from_the_run(captured: dict[str, Any]) -> None:
+    """Exact placeholders keep the value's type; mixed text is substituted as text."""
+    state = initial_state()
+    state["variables"]["lastOutput"] = "doc"
+    state["variables"]["file"] = {"name": "syllabus.pdf", "sha256": "a" * 64, "sizeBytes": 12}
+    await ExtractExecutor(
+        _node(
+            knownValues={
+                "document.file_name": "{{file.name}}",
+                "document.size": "{{file.sizeBytes}}",
+                "document.service": "Composer ({{file.name}})",
+            }
+        )
+    ).arun(state)
+    config: ExtractionConfig = captured["config"]
+    assert config.known_values == {
+        "document.file_name": "syllabus.pdf",
+        "document.size": 12,
+        "document.service": "Composer (syllabus.pdf)",
+    }
+
+
+async def test_v2_known_value_with_nothing_behind_it_fails(captured: dict[str, Any]) -> None:
+    """A run started from the Run form has no `file` input: writing the literal
+    "{{file.sha256}}" into the result as if it were the checksum would be worse."""
+    state = initial_state()
+    state["variables"]["lastOutput"] = "doc"
+    with pytest.raises(ExtractNodeError, match=r"known value 'document\.sha256' has no value"):
+        await ExtractExecutor(_node(knownValues={"document.sha256": "{{file.sha256}}"})).arun(state)
+    assert "config" not in captured

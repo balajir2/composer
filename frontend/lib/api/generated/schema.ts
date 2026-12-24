@@ -2516,6 +2516,10 @@ export interface components {
              * @default 3
              */
             pagesPerBatch: number;
+            /** Knownvalues */
+            knownValues?: {
+                [key: string]: string;
+            } | null;
         };
         /** FailureCodeRow */
         FailureCodeRow: {
@@ -2587,6 +2591,8 @@ export interface components {
              * @default false
              */
             pageMarkers: boolean;
+            /** Fileinfovariable */
+            fileInfoVariable?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -2624,9 +2630,13 @@ export interface components {
              * @default md
              * @enum {string}
              */
-            format: "md" | "docx" | "pdf" | "html";
+            format: "md" | "docx" | "pdf" | "html" | "json";
             /** Content */
             content?: string | null;
+            /** Connectionid */
+            connectionId?: string | null;
+            /** Drivefolderid */
+            driveFolderId?: string | null;
         } & {
             [key: string]: unknown;
         };

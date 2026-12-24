@@ -87,6 +87,16 @@ def _require_db() -> async_sessionmaker[AsyncSession]:
     return sessionmaker
 
 
+def _run_user(node_id: str, state: WorkflowStateDict) -> str:
+    """The run's user, whose Drive connections are the only ones this step may use."""
+    user_id = state.get("user_id")
+    if not user_id:
+        raise MissingDriveConfigError(
+            f"download-pdf node {node_id!r}: Google Drive needs the run's user, and this run has none"
+        )
+    return user_id
+
+
 def _validate_filename(node_id: str, filename: str) -> None:
     if not filename or not filename.strip():
         raise InvalidFilenameError(f"download-pdf node {node_id!r} resolved to an empty filename")
@@ -120,7 +130,9 @@ class DownloadPdfExecutor:
                     "connectionId and driveFolderId to be set"
                 )
             db = _require_db()
-            access_token = await get_valid_drive_access_token(connection_id, db)
+            access_token = await get_valid_drive_access_token(
+                connection_id, db, owner_user_id=_run_user(self.node.id, state)
+            )
             provider: FileStorageProvider = GoogleDriveProvider(access_token)
             destination = folder_id
         else:

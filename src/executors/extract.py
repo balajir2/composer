@@ -24,7 +24,7 @@ from src.executors.base import register_executor
 from src.extraction.runner import ExtractionConfig, ExtractionFailed, run_extraction
 from src.llm import providers as _providers
 from src.llm import structured_output as _so
-from src.variable_substitution import substitute
+from src.variable_substitution import PLACEHOLDER, resolve_template, substitute
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +61,9 @@ class ExtractExecutor:
             raise ExtractNodeError(f"extract node {self.node.id!r} has empty input")
         if self.node.data.output_shape != "v2":
             return await self._legacy(input_text)
-        return await self._document(input_text)
+        return await self._document(input_text, state)
 
-    async def _document(self, text: str) -> dict[str, Any]:
+    async def _document(self, text: str, state: WorkflowStateDict) -> dict[str, Any]:
         data = self.node.data
         example: Any = None
         if data.example_output and data.example_output.strip():
@@ -85,6 +85,7 @@ class ExtractExecutor:
             pages_per_batch=data.pages_per_batch,
             max_pages=settings.extract_max_pages,
             concurrency=settings.extract_read_concurrency,
+            known_values=self._known_values(state),
         )
         langsmith = get_current_langsmith()
 
@@ -116,6 +117,20 @@ class ExtractExecutor:
                 }
             },
         }
+
+    def _known_values(self, state: WorkflowStateDict) -> dict[str, Any]:
+        known: dict[str, Any] = {}
+        for path, template in (self.node.data.known_values or {}).items():
+            value = resolve_template(template, state)
+            # A placeholder with nothing behind it would put "{{file.sha256}}" into the
+            # result as if it were the value; the point of a known value is that it is right.
+            if isinstance(value, str) and PLACEHOLDER.search(value):
+                raise ExtractNodeError(
+                    f"extract node {self.node.id!r}: known value {path!r} has no value in "
+                    f"this run ({template!r} did not resolve)"
+                )
+            known[path] = value
+        return known
 
     async def _legacy(self, input_text: str) -> dict[str, Any]:
         chat_model = _providers.build_chat_model(

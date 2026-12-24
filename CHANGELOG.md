@@ -8,6 +8,14 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Added — File Write saves JSON and writes to Google Drive; the Drive trigger passes the file's details; Extract known values (2026-12-24)
+
+- **Why:** a designer could not build "take each PDF from a Drive folder, extract it, put the JSON in another Drive folder". File Write wrote only to the server's disk, which Cloud Run does not keep, and had no JSON format; a run started by the Drive trigger did not know which file started it, so the output could not be named after it; and fields such as the file's name, checksum and processing time could only come from the model, which invented them (a test run returned "UNKNOWN" and an all-zero SHA-256).
+- **What:** File Write has a **Google Drive** destination (connection and folder picked in the panel, as on Download PDF; a file with the same name is updated in place) and a **JSON (.json)** format: the content must parse as JSON and is saved indented, otherwise the step fails without writing. The Drive File Trigger has an optional **File details Start input** (`fileInfoVariable`) that receives `{name, sha256, sizeBytes}`, the checksum computed from the bytes read. The Extract step has **Known values** (`knownValues`): result field paths mapped to values from the run, written over the model's answer before the schema check; one with nothing behind it fails the step, and a malformed path is a blocking save warning. Existing steps and triggers behave as before.
+- **Security:** Download PDF's and File Write's Google Drive destinations now use a connection only when it belongs to the run's user; another user's connection is treated as missing, and a run with no user is refused. Before, `connectionId` was a plain id in owner-editable workflow JSON, so a workflow could upload into another user's Drive (Download PDF had this gap; the Drive poller already checked). Found in review.
+- **Changed:** File Write accepts names such as `Q1..final` (names from Drive files); `.`, `..` and any `/` or `\` are still refused.
+- **Docs:** the Designer guide and architecture now give the Drive poll interval as 15 minutes (it changed on 2026-10-17) and say that a Drive file is marked processed when its run starts, not when it succeeds.
+
 ### Added — Extract step for documents (2026-12-22, ADR-0046)
 
 - **Why:** a designer could not build "pull structured data out of a document". The Extract step had no place for rules, rejected real-world JSON Schemas, and sent a long document to the model in one call.
