@@ -79,6 +79,81 @@ function parseExample(text: string): string | null {
   }
 }
 
+const KNOWN_VALUES_PLACEHOLDER = JSON.stringify(
+  { "document.file_name": "{{file.name}}", "document.sha256": "{{file.sha256}}" },
+  null,
+  2
+);
+
+/** Backend contract is dict[str, str] (ExtractNodeData.known_values): field path -> template. */
+function parseKnownValues(text: string): {
+  value?: Record<string, string> | undefined;
+  error?: string;
+} {
+  if (!text.trim()) return { value: undefined };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: "Invalid JSON." };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { error: "Known values must be a JSON object." };
+  }
+  const entries = Object.entries(parsed as Record<string, unknown>);
+  if (entries.some(([, v]) => typeof v !== "string")) {
+    return { error: 'Each value must be text, for example "{{file.sha256}}".' };
+  }
+  return { value: entries.length ? (parsed as Record<string, string>) : undefined };
+}
+
+function KnownValuesField({
+  value,
+  onChange,
+}: {
+  value: unknown;
+  onChange: (next: Record<string, string> | undefined) => void;
+}) {
+  const [text, setText] = useState(() =>
+    value && typeof value === "object" && Object.keys(value).length > 0
+      ? JSON.stringify(value, null, 2)
+      : ""
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  function handle(next: string) {
+    setText(next);
+    const parsed = parseKnownValues(next);
+    if (parsed.error) {
+      setError(parsed.error);
+      return;
+    }
+    setError(null);
+    onChange(parsed.value);
+  }
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="extract-known-values">Known values (optional)</Label>
+      <Textarea
+        id="extract-known-values"
+        value={text}
+        onChange={(e) => handle(e.target.value)}
+        rows={4}
+        placeholder={KNOWN_VALUES_PLACEHOLDER}
+        className="font-mono text-xs"
+        aria-invalid={error !== null}
+      />
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      <p className="text-[10px] text-muted-foreground">
+        Fields the run already knows, such as the file&apos;s name or checksum. Each is written into
+        the result at its path (dots for nested fields) in place of the model&apos;s answer, before
+        the schema check. A value with nothing behind it fails the step.
+      </p>
+    </div>
+  );
+}
+
 const DOCUMENT_MODE_OPTIONS = [
   { value: "auto", label: "Automatic" },
   { value: "whole", label: "Whole document" },
@@ -268,6 +343,12 @@ export default function ExtractPanel({
           onLoad={(text) => onChange({ exampleOutput: text || undefined })}
         />
       </div>
+
+      <KnownValuesField
+        key={`known-${currentNodeId}`}
+        value={data.knownValues}
+        onChange={(next) => onChange({ knownValues: next })}
+      />
 
       <ModelPicker
         key={`model-${currentNodeId}`}

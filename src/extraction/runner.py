@@ -9,6 +9,7 @@ from typing import Any, Literal
 from langchain_core.language_models import BaseChatModel
 
 from src.extraction.calls import ReplyNotJsonError, SchemaRejectedError, ask_json, ask_strict
+from src.extraction.known_values import KnownValueError, apply_known_values
 from src.extraction.pages import Page, estimate_tokens, page_range_label, split_pages
 from src.extraction.prompts import Guide, assemble_prompt, read_prompt, repair_prompt, whole_prompt
 from src.extraction.schema import MAX_ERRORS, SchemaUnusableError, check, model_copy, schema_problem
@@ -41,6 +42,8 @@ class ExtractionConfig:
     pages_per_batch: int
     max_pages: int
     concurrency: int
+    # Dotted result path -> value, set after every model reply, before the schema check.
+    known_values: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 @dataclass
@@ -96,10 +99,17 @@ class _Run:
             raise ExtractionFailed(too_large)
         return reply.data
 
+    def with_known(self, data: Any) -> Any:
+        try:
+            return apply_known_values(data, self.config.known_values)
+        except KnownValueError as exc:
+            raise ExtractionFailed(str(exc)) from exc
+
     async def checked(
         self, model_name: str, data: Any, too_large: str
     ) -> tuple[Any, list[dict[str, str]]]:
         schema = self.config.schema
+        data = self.with_known(data)
         if schema is None:
             return data, []
         try:
@@ -109,6 +119,7 @@ class _Run:
             retried = await self.final(
                 model_name, repair_prompt(self.guide, data, errors), too_large
             )
+            retried = self.with_known(retried)
             return retried, check(retried, schema)
         except SchemaUnusableError as exc:
             raise ExtractionFailed(f"the output schema cannot be used: {exc}") from exc

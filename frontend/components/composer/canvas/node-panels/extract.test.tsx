@@ -22,6 +22,7 @@ const ALLOWED_KEYS = new Set([
   "documentMode",
   "assemblyModel",
   "pagesPerBatch",
+  "knownValues",
   "label",
 ]);
 
@@ -216,5 +217,50 @@ describe("ExtractPanel", () => {
       )
     );
     expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("anthropic");
+  });
+});
+
+describe("ExtractPanel known values", () => {
+  const upgraded = { outputShape: "v2" };
+
+  it("writes a parsed object of field paths to templates", () => {
+    const onChange = vi.fn();
+    render(wrap(<ExtractPanel data={upgraded} onChange={onChange} currentNodeId="x" />));
+    fireEvent.change(screen.getByLabelText("Known values (optional)"), {
+      target: { value: '{"document.sha256": "{{file.sha256}}"}' },
+    });
+    expect(onChange).toHaveBeenCalledWith({
+      knownValues: { "document.sha256": "{{file.sha256}}" },
+    });
+  });
+
+  it("shows an error and does not save a non-text value or broken JSON", () => {
+    const onChange = vi.fn();
+    render(wrap(<ExtractPanel data={upgraded} onChange={onChange} currentNodeId="x" />));
+    const box = screen.getByLabelText("Known values (optional)");
+    fireEvent.change(box, { target: { value: '{"document.page_count": 5}' } });
+    expect(screen.getByText(/Each value must be text/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: "{" } });
+    expect(screen.getByText("Invalid JSON.")).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalledWith(
+      expect.objectContaining({ knownValues: expect.anything() })
+    );
+  });
+
+  it("clears the field when emptied and shows a saved value", () => {
+    const onChange = vi.fn();
+    render(
+      wrap(
+        <ExtractPanel
+          data={{ ...upgraded, knownValues: { file_name: "{{file.name}}" } }}
+          onChange={onChange}
+          currentNodeId="x"
+        />
+      )
+    );
+    const box = screen.getByLabelText("Known values (optional)") as HTMLTextAreaElement;
+    expect(JSON.parse(box.value)).toEqual({ file_name: "{{file.name}}" });
+    fireEvent.change(box, { target: { value: "" } });
+    expect(onChange).toHaveBeenCalledWith({ knownValues: undefined });
   });
 });

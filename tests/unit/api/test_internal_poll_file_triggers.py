@@ -532,3 +532,73 @@ def test_poll_endpoint_sends_page_marked_pdf_text_when_the_node_asks(
     sent: str = start.await_args.kwargs["input"]["file_content"]
     assert sent.startswith("=== PAGE 1 OF 3 ===")
     assert "\n\n=== PAGE 2 OF 3 ===\n\n" in sent
+
+
+def _start_with_one_file(
+    monkeypatch: pytest.MonkeyPatch, workflow: WorkflowRecord, name: str
+) -> AsyncMock:
+    from src.storage_providers.base import FileRef
+
+    _set_production(AsyncMock(return_value=[workflow]))
+    _patch_connection(monkeypatch, "user1")
+    fake_provider = MagicMock()
+    fake_provider.list_new_files = AsyncMock(
+        return_value=[
+            FileRef(identifier="f1", name=name, size_bytes=5, modified_at=datetime.now(UTC))
+        ]
+    )
+    fake_provider.read_file = AsyncMock(return_value=b"hello")
+    fake_provider.move_file = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        "src.api.internal.GoogleDriveProvider", MagicMock(return_value=fake_provider)
+    )
+    monkeypatch.setattr(
+        "src.api.internal.get_valid_drive_access_token", AsyncMock(return_value="at-1")
+    )
+    start = AsyncMock(return_value=SimpleNamespace(id="exec1"))
+    monkeypatch.setattr("src.engine.langgraph_executor.LangGraphExecutor.start_execution", start)
+    monkeypatch.setattr("src.api.internal.enqueue_execution", AsyncMock(return_value=None))
+    return start
+
+
+def test_poll_endpoint_passes_the_file_details_when_the_node_names_an_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib
+
+    workflow = _workflow_with_drive_trigger()
+    workflow.nodes[0]["data"]["fileInfoVariable"] = "file"
+    client = _client_with_mock_db()
+    start = _start_with_one_file(monkeypatch, workflow, "syllabus 2026.txt")
+
+    resp = client.post("/internal/poll-file-triggers")
+
+    assert resp.json() == {"triggered": 1, "failed": 0}
+    assert start.await_args is not None
+    assert start.await_args.kwargs["input"] == {
+        "file_content": "hello",
+        "file": {
+            "name": "syllabus 2026.txt",
+            # Of the bytes read from Drive, not of the extracted text.
+            "sha256": hashlib.sha256(b"hello").hexdigest(),
+            "sizeBytes": 5,
+        },
+    }
+
+
+def test_poll_endpoint_sends_only_the_text_without_a_file_details_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Existing triggers keep their input unchanged; a details variable equal to the
+    text variable must not overwrite the text."""
+    for file_info_variable in (None, "file_content"):
+        workflow = _workflow_with_drive_trigger()
+        if file_info_variable:
+            workflow.nodes[0]["data"]["fileInfoVariable"] = file_info_variable
+        client = _client_with_mock_db()
+        start = _start_with_one_file(monkeypatch, workflow, "notes.txt")
+
+        client.post("/internal/poll-file-triggers")
+
+        assert start.await_args is not None
+        assert start.await_args.kwargs["input"] == {"file_content": "hello"}
