@@ -425,5 +425,44 @@ Left out of the first version on purpose; each is a separate piece of work.
   would catch it earlier.
 - **Designer canvas test for dropping an Extract step.** Add a test that dropping an Extract step from the palette
   creates an upgraded step.
-- **Design B: File Write JSON, CSV and Excel output and a Google Drive destination.** File Write writes `md`, `docx`,
-  `pdf` and `html` to a local folder only, so extracted data is saved as JSON text inside a Markdown file.
+- **Design B, rest: File Write CSV and Excel output.** JSON output and the Google Drive destination shipped on
+  2026-12-24 (feat/file-write-drive-json). CSV and Excel, for tabular Extract results, are still open.
+
+## 🔴 AI steps do not know today's date (found 2026-12-24)
+
+Found in a Company Snapshot run on production: no Agent, Extract or Guardrails step is told the current date, so the
+model assumes a date from its training. With Gemini 3.5 Flash, the web-research steps searched and wrote as if it were
+early 2025: a report dated "May 2025", FY24 and 9M FY25 figures, and a patent expiry in early 2026 called "impending".
+Any research or news flow is affected, and a builder cannot see why.
+
+The fix: give every LLM step the run's date and time (UTC, plus the user's time zone if known) in its system prompt,
+and expose it as a variable such as `{{run.date}}` for instructions and templates. Ship with a regression test that the
+date reaches the model. Until then, a flow can take an "As of date" Start input and mention it in its instructions.
+
+## 🔴 An Agent step that runs out of iterations fails the whole run (found 2026-12-24)
+
+When an Agent step reaches `maxIterations` while still calling tools, the run fails with `MaxIterationsExceededError`,
+discarding everything the step and its parallel lanes had gathered. Seen in the same Company Snapshot run: a research
+step with three topics used all 6 rounds on searches. On the last round the step should instead call the model once
+with no tools and ask for its answer from what it has, and record a warning on the step. Raising the limit to 12 and
+stating a search budget in the instructions works around it.
+
+## 🔴 Gamma step returns no PowerPoint link (found 2026-12-24)
+
+In the same run, a Gamma step set to export `pptx` completed with `url` filled but `downloadUrl` empty, after the
+export wait. `src/executors/gamma_ai.py` only reads a field named `downloadUrl` from `GET /generations/{id}`. Check
+the current Gamma API response (the export link may now come back under another name, such as `exportUrl`), accept
+it, and add a test using a recorded response. An email that links `{{deck.downloadUrl}}` currently gets an empty link.
+
+## Drive file trigger and File Write follow-ups (found 2026-12-24)
+
+- **A Drive file is marked processed when its run starts, not when it succeeds.** A run that fails later (an Extract
+  that cannot read the file, a Drive write that is refused) leaves the file in the processed folder, and only History
+  shows the failure. Move the file when the run finishes instead: processed on success, error on failure. This needs
+  the poller to record which file started which execution.
+- **`composer watch` (local folders) does not pass file details.** `fileInfoVariable` works for Google Drive only; the
+  CLI reads its settings from flags, not the node. Add a `--file-info-var` flag that sends the same
+  `{name, sha256, sizeBytes}`.
+- **Output name keeps the source extension.** `filename: "{{file.name}}"` with format JSON writes
+  `syllabus.pdf.json`. Offer the name without its extension (a `stem` field in the file details) for flows that want
+  `syllabus.json`.
