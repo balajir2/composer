@@ -220,7 +220,7 @@ async def test_build_turn_applies_layout_to_generated_nodes() -> None:
     session = BuildSession(workflow_id="w1")
     session.pending_plan = {"stages": []}  # skip the planning branch
     _events, _reply, wf = await run_builder_turn(
-        model=_model(""),
+        model=cast("BaseChatModel", _ToolCallingModel(_adds_a_note(""))),
         workflow_id="w1",
         workflow=_origin_workflow(),
         session=session,
@@ -229,8 +229,9 @@ async def test_build_turn_applies_layout_to_generated_nodes() -> None:
         sessionmaker=None,
         user_id="u1",
     )
-    positions = {n.id: n.position for n in wf.nodes}
-    # All three nodes started at the origin; layout must separate them.
+    positions = {n.id: n.position for n in wf.nodes if n.id != "n"}
+    # All three nodes started at the origin; a turn that changes the workflow
+    # re-lays it out and must separate them.
     assert len({(p.x, p.y) for p in positions.values()}) == 3
     assert positions["s"].x < positions["a"].x < positions["e"].x
     assert any(p.x != 0.0 or p.y != 0.0 for p in positions.values())
@@ -397,6 +398,23 @@ def _last_feedback(model: _ToolCallingModel, idx: int = 2) -> str:
     return str([m.content for m in model.seen[idx] if isinstance(m, HumanMessage)][-1])
 
 
+def _adds_a_note(reply: str) -> list[AIMessage]:
+    """A turn that really changes the workflow (adds a Note), then replies."""
+    return [
+        AIMessage(
+            content="",
+            tool_calls=[  # pyright: ignore[reportArgumentType]
+                _call(
+                    "create_node",
+                    {"node_type": "note", "node_id": "n", "label": "N", "data": {"content": "x"}},
+                    "note",
+                )
+            ],
+        ),
+        AIMessage(content=reply),
+    ]
+
+
 async def test_model_reconnecting_visible_edges_leaves_no_duplicates() -> None:
     """2026-11-19: the model re-added edges it saw in the canvas listing."""
     script = [
@@ -427,12 +445,12 @@ async def test_model_reconnecting_visible_edges_leaves_no_duplicates() -> None:
     assert collect_workflow_violations(wf) == []
 
 
-async def test_stored_duplicates_are_gone_after_any_build_turn() -> None:
+async def test_stored_duplicates_are_gone_after_a_build_turn_that_changes_anything() -> None:
     base = _empty_workflow()
     base = base.model_copy(
         update={"edges": [*base.edges, WorkflowEdge(id="dup", source="s", target="e")]}
     )
-    _, _, _, wf = await _build([AIMessage(content="Nothing to change.")], workflow=base)
+    _, _, _, wf = await _build(_adds_a_note("Added a note."), workflow=base)
     assert [e.id for e in wf.edges] == ["e1"]
 
 
@@ -807,9 +825,9 @@ async def test_lane_escape_reaches_the_user_as_a_note_without_a_forced_repair() 
     """Before ADR-0040 a lane escape was a refusal the builder had to repair. It is advice now:
     the builder must still pass it on (parity), but not force a repair round for it."""
     model, events, _, _ = await _build(
-        [AIMessage(content="Nothing to change.")], workflow=_lane_escape_workflow()
+        _adds_a_note("Added a note."), workflow=_lane_escape_workflow()
     )
-    assert len(model.seen) == 1  # no repair round
+    assert len(model.seen) == 2  # the tool call and the reply; no repair round
     notes = [str(e["content"]) for e in events if e.get("type") == "message"]
     assert any(n.startswith("Note:") and "can finish at" in n for n in notes), notes
     assert not any("Remaining issues" in n for n in notes)
@@ -859,3 +877,67 @@ def test_loop_repeats_warning_reaches_the_builder_as_advice() -> None:
     )
     (advice,) = _turn_advice(wf)
     assert advice.startswith('End "end2" finishes once per loop iteration')
+
+
+# --- Questions leave the canvas alone (2026-12-23 production smoke test) ----
+# Asked "what does the workflow do? don't change anything", the builder answered
+# but also reported "Added to canvas" and returned a re-laid-out workflow, which
+# the route saved. A turn whose tools change nothing must return the workflow
+# untouched: no stage_applied, no layout pass, no repair round.
+
+
+def _incomplete_workflow() -> Workflow:
+    """Start -> Agent (no instructions) -> End, at hand-arranged positions."""
+    nodes: list[WorkflowNode] = [
+        StartNode(id="s", type="start", position=Position(x=7, y=9), data=StartNodeData(label="S")),
+        AgentNode(id="a", type="agent", position=Position(x=7, y=9), data=AgentNodeData(label="A")),
+        EndNode(id="e", type="end", position=Position(x=7, y=9), data=EndNodeData(label="E")),
+    ]
+    edges: list[WorkflowEdge] = [
+        WorkflowEdge(id="e1", source="s", target="a"),
+        WorkflowEdge(id="e2", source="a", target="e"),
+    ]
+    return Workflow(name="t", nodes=nodes, edges=edges)
+
+
+async def _ask(
+    workflow: Workflow, *, after_a_plan: bool
+) -> tuple[_ToolCallingModel, list[dict[str, Any]], str, Workflow]:
+    model = _ToolCallingModel([AIMessage(content="It passes the input to an agent.")] * 2)
+    session = BuildSession(workflow_id="w1")
+    if after_a_plan:
+        session.pending_plan = {"stages": []}
+    events, reply, wf = await run_builder_turn(
+        model=cast("BaseChatModel", model),
+        workflow_id="w1",
+        workflow=workflow,
+        session=session,
+        message="What does this workflow do? Don't change anything.",
+        execution_id=None,
+        sessionmaker=None,
+        user_id="u1",
+    )
+    return model, events, reply, wf
+
+
+async def test_question_on_a_new_session_does_not_touch_the_canvas() -> None:
+    workflow = _origin_workflow()
+    _, events, reply, wf = await _ask(workflow, after_a_plan=False)
+    assert reply == "It passes the input to an agent."
+    assert not any(e["type"] == "stage_applied" for e in events)
+    assert wf is workflow  # untouched: positions kept, nothing for the route to save
+
+
+async def test_question_after_a_build_does_not_touch_the_canvas() -> None:
+    workflow = _origin_workflow()
+    _, events, _, wf = await _ask(workflow, after_a_plan=True)
+    assert not any(e["type"] == "stage_applied" for e in events)
+    assert wf is workflow
+
+
+async def test_question_on_an_incomplete_workflow_starts_no_repair_round() -> None:
+    workflow = _incomplete_workflow()
+    model, events, _, wf = await _ask(workflow, after_a_plan=True)
+    assert len(model.seen) == 1  # the answer only; no repair prompt was sent
+    assert wf is workflow
+    assert all(e["type"] != "message" or "Remaining issues" not in e["content"] for e in events)
