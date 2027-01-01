@@ -17,7 +17,7 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     # Database: SQLAlchemy 2 async + Alembic on psycopg 3 (replaced Prisma Python; see
     # docs/superpowers/specs/2026-11-20-prisma-to-sqlalchemy-migration-design.md)
-    "sqlalchemy[asyncio]>=2.1.9",
+    "sqlalchemy[asyncio]>=2.1.10",
     "alembic>=1.20.1",
     "psycopg[binary]>=3.3.9",
     # Phase 5 (checkpointer): official LangGraph saver on its own psycopg pool.
