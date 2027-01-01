@@ -131,6 +131,8 @@ def make_builder_tools(ctx: BuilderContext) -> list[BaseTool]:
     def create_node(node_type: str, node_id: str, label: str, data: dict[str, Any] = {}) -> str:  # noqa: B006
         """Create a node. `data` is a dict of node-specific fields (omit label; it is passed separately)."""
         payload = {"label": label, **data}
+        if node_type == "extract":
+            payload.setdefault("outputShape", "v2")
         node, problem = _try_build_node(node_type, node_id, payload)
         if node is None:
             return f"ERROR: could not create {node_type!r} node {node_id!r}: {problem}."

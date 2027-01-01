@@ -18,11 +18,16 @@ NODE_PURPOSES: dict[str, str] = {
     "end": "workflow termination; may capture a final output",
     "note": "canvas annotation only; never executes",
     "file-trigger": "folder-watch / cloud-storage trigger config (visual only)",
-    "file-write": "write generated content to a file (md/docx/pdf/html)",
+    "file-write": "write generated content to a file (md/docx/pdf/html/json), on the server or in a Google Drive folder",
     "agent": "multi-turn LLM agent with tools, MCP, and structured output",
     "mcp": "call tools from a configured MCP server (agent or single-call mode)",
     "http": "call an external HTTP API with method/headers/body",
-    "extract": "single-shot structured extraction into a JSON schema",
+    "extract": (
+        "pull structured data out of a document: plain-language instructions, a JSON schema for "
+        "the result and an optional example; reads long documents page by page and assembles "
+        "one result; output is {data, valid, errors, warnings, mode, pages}, so later steps use "
+        "{{<id>.data...}} and can branch on {{<id>.valid}}"
+    ),
     "transform": (
         "evaluate one safe expression (simpleeval: no statements, imports or loops) over "
         "variables / lastOutput / node_results; result goes to lastOutput and optionally a "
@@ -66,6 +71,7 @@ NODE_CREDENTIALS: dict[str, list[str]] = {
     "confluence": ["confluence"],
     "file-trigger": ["google-drive"],
     "download-pdf": ["google-drive"],
+    "file-write": ["google-drive"],
 }
 
 

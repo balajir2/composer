@@ -41,6 +41,11 @@
           "file": "admin-guide.md"
         },
         {
+          "slug": "manuals/extract-data-from-a-document",
+          "title": "Extract data from a document",
+          "file": "how-to/extract-data-from-a-document.md"
+        },
+        {
           "slug": "manuals/user-training-flow",
           "title": "Setting up a user training flow",
           "file": "user-training-flow-setup.md"

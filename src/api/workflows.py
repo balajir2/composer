@@ -198,6 +198,7 @@ def _unknown_variable_warnings(row: Any) -> list["WorkflowWarning"]:
             code="unknown_variable",
             nodeId=p.node_id,
             branch=None,
+            blocking=False,
             message=(
                 f'Step "{names.get(p.node_id, p.node_id)}" uses {{{{{p.placeholder}}}}} in '
                 f"{p.field_path}, which no Start input or earlier step defines. It will run "
@@ -208,13 +209,23 @@ def _unknown_variable_warnings(row: Any) -> list["WorkflowWarning"]:
     ]
 
 
+def _runnable_warning_models(row: Any) -> list["WorkflowWarning"]:
+    return [
+        WorkflowWarning(
+            code=m.code,
+            nodeId=m.node_id,
+            branch=m.branch,
+            message=m.message,
+            blocking=m.blocking,
+        )
+        for m in runnable_warnings(row)
+    ]
+
+
 def _to_workflow_read(row: Any, *, with_warnings: bool = False) -> "WorkflowRead":
     read = WorkflowRead.model_validate(row)
     if with_warnings:
-        read.warnings = [
-            WorkflowWarning(code=m.code, nodeId=m.node_id, branch=m.branch, message=m.message)
-            for m in runnable_warnings(row)
-        ]
+        read.warnings = _runnable_warning_models(row)
         read.warnings.extend(_unknown_variable_warnings(row))
     read.nodes = _redact_jira_tokens(read.nodes)
     read.nodes = _redact_vector_db_keys(read.nodes)
@@ -367,18 +378,22 @@ class WorkflowWarning(BaseModel):
     # promote, invoke and resume refuse it). unknown_variable, join_lane_escapes (a
     # parallel path can finish without reaching a step that waits for it, which then
     # does not run) and loop_repeats (a step or End a loop reaches once per iteration)
-    # only advise.
+    # only advise. extract_config blocks when an upgraded Extract step's schema or
+    # example is invalid, and only advises when the example does not match the schema.
+    # `blocking` says which: the Designer reads it.
     code: Literal[
         "missing_branch",
         "unknown_variable",
         "join_mixed_inputs",
         "join_lane_escapes",
         "loop_repeats",
+        "extract_config",
     ] = "missing_branch"
     node_id: str = Field(alias="nodeId")
     # The unconnected branch for `missing_branch`; None for warnings about a whole step.
     branch: str | None = None
     message: str
+    blocking: bool = True
 
 
 class WorkflowRead(BaseModel):

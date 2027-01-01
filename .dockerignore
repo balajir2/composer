@@ -48,6 +48,7 @@ docs/*
 !docs/overview.md
 !docs/product-capabilities.md
 !docs/user-training-flow-setup.md
+!docs/how-to/extract-data-from-a-document.md
 !docs/operations/admin-operations.md
 !docs/operations/configuration-reference.md
 !docs/operations/disaster-recovery.md

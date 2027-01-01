@@ -844,10 +844,10 @@ class Phase2Adapter:
         return await McpExecutor(node).arun(self._state(user_id))
 
     async def run_download_pdf_to_drive(
-        self, connection_id: str, folder_id: str, *, with_db: bool = True
+        self, connection_id: str, folder_id: str, user_id: str, *, with_db: bool = True
     ) -> dict[str, Any]:
-        """DownloadPdfExecutor, google-drive provider (Drive HTTP is mocked by the test)."""
-        from src.engine.state import initial_state
+        """DownloadPdfExecutor, google-drive provider (Drive HTTP is mocked by the test),
+        run as `user_id`: a step may use only its run's user's connections."""
         from src.engine.workflow import DownloadPdfNode
         from src.executors.download_pdf import DownloadPdfExecutor
 
@@ -869,7 +869,7 @@ class Phase2Adapter:
                 },
             }
         )
-        return await DownloadPdfExecutor(node).arun(initial_state())
+        return await DownloadPdfExecutor(node).arun(self._state(user_id))
 
     # ---- internal poller ------------------------------------------------------------------------
 

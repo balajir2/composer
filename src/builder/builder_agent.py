@@ -28,6 +28,7 @@ from src.engine.graph_builder import (
     find_missing_branches,
 )
 from src.engine.workflow import Workflow, WorkflowEdge
+from src.executors.agent import unwrap_message_content
 
 MAX_TOOL_ITERATIONS = 12
 MAX_REPAIR_ROUNDS = 2
@@ -66,6 +67,14 @@ def _draft_system_messages(draft: Draft, models: ModelCatalog | None) -> list[Ba
 def _node_dumps(workflow: Workflow) -> dict[str, dict[str, Any]]:
     # Position is excluded: layout repositions every node on every build turn.
     return {n.id: n.model_dump(by_alias=True, exclude={"position"}) for n in workflow.nodes}
+
+
+def _draft_state(draft: Draft) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Everything a tool can change in the draft, for spotting a turn that changed nothing."""
+    return (
+        {i: n.model_dump(by_alias=True) for i, n in draft.nodes.items()},
+        {i: e.model_dump(by_alias=True) for i, e in draft.edges.items()},
+    )
 
 
 def _turn_issues(
@@ -153,8 +162,8 @@ def _try_parse_plan(text: str) -> dict[str, Any] | None:
 
 
 def _extract_text(response: Any) -> str:
-    content = getattr(response, "content", "") if hasattr(response, "content") else ""
-    return content if isinstance(content, str) else str(content)
+    # Claude 5.x replies arrive as content blocks (thinking + text); keep the text only.
+    return unwrap_message_content(getattr(response, "content", ""))
 
 
 async def _tool_loop(
@@ -353,7 +362,13 @@ async def run_builder_turn(
     for edge in workflow.edges:
         ctx.draft.edges[edge.id] = edge
     before = _node_dumps(workflow)
+    untouched = _draft_state(ctx.draft)
     reply = await _tool_loop(model, ctx, session, model_catalog)
+    if _draft_state(ctx.draft) == untouched:
+        # A question or chat reply: the tools changed nothing, so the canvas is
+        # left exactly as it was (no layout pass, no repair round, nothing saved).
+        session.messages.append(AIMessage(content=reply or _EMPTY_REPLY))
+        return [*ctx.events], reply, workflow
     normalize_orchestration(ctx.draft)
     updated = _draft_to_workflow(workflow, ctx.draft)
     issues = _turn_issues(updated, ctx, model_catalog, before)

@@ -403,3 +403,94 @@ The keyless, approved, canary release (ADR-0045) is live; the first such release
 - **Deploy workflow:** move "Record document dates" into its own job, so released code never runs in a job that later authenticates to Google. Pass the migrator database URL without a shell variable.
 - **Release tests not yet automated:** a real fork pull request against the secret boundary, and the previous release's code against a newly migrated schema.
 - **Release speed:** shard the backend test job; skip re-testing on `main` when the pushed tree equals a pull-request merge tree that already passed (needs a security review, because deploys trust push CI); consider a shorter observation window at 5%.
+
+## 🔴 Admin "delete user" that also removes what the user owned
+
+Admins can only **deactivate** a user (`POST /admin/users/{id}/deactivate`, `src/api/admin_users.py`); there is no
+delete. On 2026-12-18 the owner asked for the 16 inactive users and their abandoned workflows to be removed, and it
+was done by hand with SQL in one checked transaction (backup of every deleted row kept outside the repo).
+
+Doing it by hand was needed because most tables that point at a user have no foreign key. Only `api_keys.user_id`
+and `workflow_assignments.user_id` cascade (and `workflow_assignments.assigned_by_id` is set to null). Deleting just the
+`users` row leaves these behind as orphans with no owner:
+
+- `workflows.user_id` (and through them their executions, approvals and assignments);
+- `mcp_servers.user_id` and `mcp_oauth_tokens.user_id` (the clean-up also found 5 tokens whose MCP server had
+  already been deleted);
+- `cloud_storage_connections.user_id`, `workflow_executions.user_id`, `approvals.approver_user_id`,
+  `execution_attempts.actor_user_id`.
+
+Questions to answer before building it:
+
+1. **What counts as abandoned?** Delete every workflow the user owns, or keep the ones that are production
+   (`is_production`), public, invoked externally (`external_slug`), assigned to other users, or that have run history,
+   and hand them to another owner instead?
+2. **Shared MCP servers** (`is_shared`): other users fall back to the creator's token. Delete, reassign, or refuse
+   the delete while one exists?
+3. **Run history and Insights:** keep the user's executions and `llm_usage` with the user removed (anonymised) for
+   audit and cost history, or delete them?
+4. **Hard or soft delete?** Should deletion be allowed only for a user who is already deactivated, with a preview
+   ("this will delete N workflows, M servers…") and a typed confirmation?
+
+Implementation notes: one transaction in a repository function, with a preview endpoint and a delete endpoint; add the
+missing foreign keys (or explicit clean-up) in an Alembic revision so a later user delete cannot leave orphans again;
+regression tests that delete a user owning each kind of row and assert nothing points at the missing user.
+
+## 🔴 Extract step for documents: follow-ups (ADR-0046, 2026-12-22)
+
+Left out of the first version on purpose; each is a separate piece of work.
+
+- **Merging in stages.** The assembly call returns one reply, so a merged result larger than one model reply cannot be
+  produced. Merge in stages (groups of partial results, then the groups) for those documents.
+- **OCR for scanned PDFs.** A PDF with no text layer reads as empty pages; the step cannot extract from it.
+- **Live-linked instruction and schema files.** *Load from file* copies the text into the workflow. Linking a file
+  (for example on Google Drive) so edits flow through without re-loading is not built.
+- **Default models of other steps.** Extract now defaults to Claude Sonnet 5.5; Agent, Guardrails, Jira and MCP still
+  default to Haiku 4.5.
+- **Saving Extract progress between batches.** A run that is retried after a failure reads every page again; saving
+  finished batches would let it resume.
+- **Flag an upgraded Extract step with no instructions or schema.** An empty step saves and runs; a save warning
+  would catch it earlier.
+- **Designer canvas test for dropping an Extract step.** Add a test that dropping an Extract step from the palette
+  creates an upgraded step.
+- **Design B, rest: File Write CSV and Excel output.** JSON output and the Google Drive destination shipped on
+  2026-12-24 (feat/file-write-drive-json). CSV and Excel, for tabular Extract results, are still open.
+
+## 🔴 AI steps do not know today's date (found 2026-12-24)
+
+Found in a Company Snapshot run on production: no Agent, Extract or Guardrails step is told the current date, so the
+model assumes a date from its training. With Gemini 3.5 Flash, the web-research steps searched and wrote as if it were
+early 2025: a report dated "May 2025", FY24 and 9M FY25 figures, and a patent expiry in early 2026 called "impending".
+Any research or news flow is affected, and a builder cannot see why.
+
+The fix: give every LLM step the run's date and time (UTC, plus the user's time zone if known) in its system prompt,
+and expose it as a variable such as `{{run.date}}` for instructions and templates. Ship with a regression test that the
+date reaches the model. Until then, a flow can take an "As of date" Start input and mention it in its instructions.
+
+## 🔴 An Agent step that runs out of iterations fails the whole run (found 2026-12-24)
+
+When an Agent step reaches `maxIterations` while still calling tools, the run fails with `MaxIterationsExceededError`,
+discarding everything the step and its parallel lanes had gathered. Seen in the same Company Snapshot run: a research
+step with three topics used all 6 rounds on searches. On the last round the step should instead call the model once
+with no tools and ask for its answer from what it has, and record a warning on the step. Raising the limit to 12 and
+stating a search budget in the instructions works around it.
+
+## 🔴 Gamma step returns no PowerPoint link (found 2026-12-24)
+
+In the same run, a Gamma step set to export `pptx` completed with `url` filled but `downloadUrl` empty, after the
+export wait. `src/executors/gamma_ai.py` only reads a field named `downloadUrl` from `GET /generations/{id}`. Check
+the current Gamma API response (the export link may now come back under another name, such as `exportUrl`), accept
+it, and add a test using a recorded response. An email that links `{{deck.downloadUrl}}` currently gets an empty link.
+
+## Drive file trigger and File Write follow-ups (found 2026-12-24)
+
+- **A Drive file is marked processed when its run starts, not when it succeeds.** A run that fails later (an Extract
+  that cannot read the file, a Drive write that is refused) leaves the file in the processed folder, and only History
+  shows the failure. Move the file when the run finishes instead: processed on success, error on failure. This needs
+  the poller to record which file started which execution.
+- **`composer watch` (local folders) does not pass file details.** `fileInfoVariable` works for Google Drive only; the
+  CLI reads its settings from flags, not the node. Add a `--file-info-var` flag that sends the same
+  `{name, sha256, sizeBytes}`.
+- **Output name keeps the source extension.** `filename: "{{file.name}}"` with format JSON writes
+  `syllabus.pdf.json`. Offer the name without its extension (a `stem` field in the file details) for flows that want
+  `syllabus.json`.

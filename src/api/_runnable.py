@@ -7,7 +7,8 @@ execution, the external invoke, the file-trigger poller and publishing all call
 unconnected required branch or a step whose inputs cannot be waited for answers
 422 with a user-facing message instead of becoming a failed run. Some warnings
 (a parallel path that can finish without reaching a waiting step) only advise:
-the canvas runs.
+the canvas runs. An upgraded Extract step with an invalid schema or example
+text blocks; an example that does not match its schema only advises.
 """
 
 from typing import Any, Literal, NamedTuple
@@ -21,6 +22,7 @@ from src.engine.graph_builder import (
     validate_workflow_runnable,
 )
 from src.engine.workflow import Workflow
+from src.extraction.config_check import find_extract_config_problems
 
 
 def parse_stored_workflow(row: Any) -> Workflow | None:
@@ -35,7 +37,9 @@ class RunnableWarning(NamedTuple):
     """One problem with a stored canvas, shown on save."""
 
     node_id: str
-    code: Literal["missing_branch", "join_mixed_inputs", "join_lane_escapes", "loop_repeats"]
+    code: Literal[
+        "missing_branch", "join_mixed_inputs", "join_lane_escapes", "loop_repeats", "extract_config"
+    ]
     branch: str | None  # the unconnected branch for `missing_branch`, else None
     message: str
     # True: run, publish, promote, invoke and resume refuse the canvas.
@@ -60,6 +64,10 @@ def runnable_warnings(row: Any) -> list[RunnableWarning]:
         *(
             RunnableWarning(p.node_id, p.code, None, p.message, p.blocking)
             for p in find_barrier_problems(workflow)
+        ),
+        *(
+            RunnableWarning(p.node_id, "extract_config", None, p.message, p.blocking)
+            for p in find_extract_config_problems(workflow)
         ),
     ]
 

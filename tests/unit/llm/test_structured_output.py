@@ -1,5 +1,7 @@
 """Tests for the structured-output wrapper shared by Agent + Extract."""
 
+import json
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -201,3 +203,86 @@ def test_selection_sees_through_with_config_wrapper(monkeypatch: pytest.MonkeyPa
     wrapped = _anthropic(monkeypatch, "claude-sonnet-5-5").with_config({"tags": ["composer"]})
     assert anthropic_model_name(wrapped) == "claude-sonnet-5-5"
     assert anthropic_model_name(MagicMock(spec=BaseChatModel)) is None
+
+
+class _BlocksModel:
+    """A Claude 5.x-like model: JSON mode unsupported, reply is thinking + text blocks."""
+
+    def with_structured_output(self, *_a: Any, **_kw: Any) -> Any:
+        raise NotImplementedError
+
+    async def ainvoke(self, *_a: Any, **_kw: Any) -> AIMessage:
+        return AIMessage(
+            content=[
+                {"type": "thinking", "thinking": "", "signature": "sig"},
+                {"type": "text", "text": '{"total": 120}'},
+            ]
+        )
+
+
+async def test_json_mode_flattens_thinking_then_text_reply() -> None:
+    result = await structured_invoke(_BlocksModel(), [], json_mode=True)  # pyright: ignore[reportArgumentType]
+    assert result == {"total": 120}
+
+
+async def test_json_mode_returns_text_when_reply_is_not_json() -> None:
+    class _Prose(_BlocksModel):
+        async def ainvoke(self, *_a: Any, **_kw: Any) -> AIMessage:
+            return AIMessage(content=[{"type": "text", "text": "no json here"}])
+
+    result = await structured_invoke(_Prose(), [], json_mode=True)  # pyright: ignore[reportArgumentType]
+    assert result == "no json here"
+
+
+# --- Dict schemas without a top-level title -----------------------------------
+# langchain-anthropic turns a dict schema into a function and needs its `title`
+# as the name; without one it raises "Unsupported function" before any request.
+# Designer users write schemas without a title (the Extract placeholder has
+# none), and every Agent / Extract call with such a schema failed in production.
+
+_UNTITLED: dict[str, Any] = {
+    "type": "object",
+    "properties": {"invoice_number": {"type": "string"}, "total": {"type": "number"}},
+    "required": ["invoice_number", "total"],
+}
+
+
+@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-haiku-4-5-20251001"])
+@pytest.mark.parametrize("include_raw", [False, True])
+def test_untitled_dict_schema_builds_for_claude(
+    monkeypatch: pytest.MonkeyPatch, model: str, include_raw: bool
+) -> None:
+    from src.llm.structured_output import build_structured_model
+
+    chat = _anthropic(monkeypatch, model)
+    structured = build_structured_model(chat, _UNTITLED, include_raw=include_raw)
+    assert structured is not None
+
+
+def test_untitled_dict_schema_reaches_the_claude_5_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.llm.structured_output import build_structured_model
+
+    model = _anthropic(monkeypatch, "claude-sonnet-5-5")
+    kwargs = _bound_kwargs(build_structured_model(model, _UNTITLED))
+    payload = model._get_request_payload([HumanMessage("hi")], **kwargs)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    fmt = payload["output_config"]["format"]
+    assert set(fmt["schema"]["properties"]) == {"invoice_number", "total"}
+
+
+def test_untitled_dict_schema_is_not_mutated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.llm.structured_output import build_structured_model
+
+    before = json.dumps(_UNTITLED, sort_keys=True)
+    build_structured_model(_anthropic(monkeypatch, "claude-sonnet-5-5"), _UNTITLED)
+    assert json.dumps(_UNTITLED, sort_keys=True) == before
+
+
+def test_titled_dict_schema_keeps_its_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.llm.structured_output import build_structured_model
+
+    model = _anthropic(monkeypatch, "claude-haiku-4-5-20251001")
+    titled = {**_UNTITLED, "title": "Invoice"}
+    kwargs = _bound_kwargs(build_structured_model(model, titled))
+    assert kwargs.get("tool_choice") == {"type": "tool", "name": "Invoice"}

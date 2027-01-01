@@ -2497,6 +2497,29 @@ export interface components {
             input?: string | null;
             /** Model */
             model?: string | null;
+            /** Outputshape */
+            outputShape?: "v2" | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Exampleoutput */
+            exampleOutput?: string | null;
+            /**
+             * Documentmode
+             * @default auto
+             * @enum {string}
+             */
+            documentMode: "auto" | "whole" | "pages";
+            /** Assemblymodel */
+            assemblyModel?: string | null;
+            /**
+             * Pagesperbatch
+             * @default 3
+             */
+            pagesPerBatch: number;
+            /** Knownvalues */
+            knownValues?: {
+                [key: string]: string;
+            } | null;
         };
         /** FailureCodeRow */
         FailureCodeRow: {
@@ -2563,6 +2586,13 @@ export interface components {
             driveProcessedFolderId?: string | null;
             /** Driveerrorfolderid */
             driveErrorFolderId?: string | null;
+            /**
+             * Pagemarkers
+             * @default false
+             */
+            pageMarkers: boolean;
+            /** Fileinfovariable */
+            fileInfoVariable?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -2600,9 +2630,13 @@ export interface components {
              * @default md
              * @enum {string}
              */
-            format: "md" | "docx" | "pdf" | "html";
+            format: "md" | "docx" | "pdf" | "html" | "json";
             /** Content */
             content?: string | null;
+            /** Connectionid */
+            connectionId?: string | null;
+            /** Drivefolderid */
+            driveFolderId?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -4189,13 +4223,18 @@ export interface components {
              * @default missing_branch
              * @enum {string}
              */
-            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes" | "loop_repeats";
+            code: "missing_branch" | "unknown_variable" | "join_mixed_inputs" | "join_lane_escapes" | "loop_repeats" | "extract_config";
             /** Nodeid */
             nodeId: string;
             /** Branch */
             branch?: string | null;
             /** Message */
             message: string;
+            /**
+             * Blocking
+             * @default true
+             */
+            blocking: boolean;
         };
     };
     responses: never;
@@ -6664,7 +6703,10 @@ export interface operations {
     };
     extract_text_uploads_extract_text_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description PDF only: keep every page, under an '=== PAGE n OF N ===' line. */
+                page_markers?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

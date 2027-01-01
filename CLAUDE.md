@@ -65,7 +65,7 @@ Supporting docs in `docs/design/` provide historical context and product/strateg
 
 ---
 
-## Current phase status (as of 2026-12-18)
+## Current phase status (as of 2027-01-01)
 
 All ten phases of the original plan are done and Composer is live in production (backend and frontend on GCP Cloud Run, Neon Postgres), released from `main` by `deploy-gcp.yml`: keyless (Workload Identity Federation, no stored Google key), approved by the operator, then a canary with automatic rollback (ADR-0045). The Notes column records what each phase delivered *at the time*; where the platform has since changed (Prisma → SQLAlchemy, in-memory → Postgres rate limits), the later work is listed in the second table.
 
@@ -110,6 +110,10 @@ Backend phases 0–9 ≈ 10 weeks. UI phase 10 ≈ 3 weeks. Total ≈ 13 weeks.
 | Key-theft hardening (ADR-0044) | ✅ Live (PRs #76, #78, 2026-12-18) | Pre-commit and CI gitleaks; pull-request CI never receives provider keys; GCP billing hard cap; secrets runbook (`docs/operations/secrets.md`) |
 | Keyless, approved, canary releases (ADR-0045) | ✅ Live (PRs #80, #82, 2026-12-18) | GitHub OIDC + WIF, per-job identities, dedicated runtime service accounts, pinned secret versions, image digests (the runtime image, not the index), expand-only migrations with a contract-step rollback guard (`docs/operations/production-deployment.md`) |
 | Dependency security and PyJWT (PRs #81, #83, 2026-12-18) | ✅ Live | Full-tree npm audit gate with fail-closed reports and expiring, owned exceptions (policy in `docs/operations/threat-model.md`); python-jose replaced by PyJWT; startup refuses a bad `JWT_ALGORITHM`, a short `JWT_SECRET` or a set `IEP_JWKS_URL`; legacy Azure SSO removed |
+| Extract step for documents (ADR-0046) | ✅ Live (PRs #86, #87, 2026-12-23) | Instructions plus any JSON Schema; reads long documents in batches, then assembles one result; untitled schemas get a title before binding to Claude |
+| File Write to Google Drive and JSON; Drive trigger file details; Extract known values | ✅ Live (PR #89, released 2027-01-01) | Drive destination and JSON format on File Write; `fileInfoVariable` gives `{name, sha256, sizeBytes}`; `knownValues` overwrite model answers before the schema check |
+| Per-project billing caps | ✅ Live (PR #102, 2027-01-01) | `security/billing-cap/` detaches only the projects a reporting budget covers; INR 500 per project plus the INR 1,000 account cap; the function is deployed by hand, not by `deploy-gcp.yml` (`docs/operations/secrets.md`) |
+| January 2027 dependency batch | ✅ Live (PRs #101, #103, 2027-01-01) | All of Dependabot's January updates with the audit fixes; `langchain-anthropic` 1.9.3 (limit `<1.10`), zod 4, mermaid 13; `@types/node` majors ignored while the image runs Node 24 |
 | Workflow validation: required branches + Join barrier | ✅ Live (PR #57) | Warn on save, refuse (422) on run / publish / promote / invoke / resume; a Join fed by parallel paths waits for all of them and runs once |
 
 Open follow-ups live in [`docs/deferred-backlog.md`](docs/deferred-backlog.md).

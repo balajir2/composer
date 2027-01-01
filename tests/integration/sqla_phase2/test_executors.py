@@ -207,7 +207,7 @@ async def test_download_pdf_writes_to_drive_with_the_connections_token(
     token_ep = fake_endpoint(GOOGLE_TOKEN_URL)
     cid = await db.seed_connection(member.id, access="drive-valid")
 
-    delta = await adapter.run_download_pdf_to_drive(cid, "folder-1")
+    delta = await adapter.run_download_pdf_to_drive(cid, "folder-1", member.id)
     assert delta["variables"] == {"lastOutput": "drive://folder-1/report.pdf"}
     assert delta["node_results"]["dp"]["status"] == "completed"
     assert {r.headers["authorization"] for r in seen} == {"Bearer drive-valid"}
@@ -222,7 +222,7 @@ async def test_download_pdf_writes_to_drive_with_the_connections_token(
     await db.set_connection(expired, updated_at=LONG_AGO)
     token_ep.push({"access_token": "drive-new", "expires_in": 3600})
     seen.clear()
-    await adapter.run_download_pdf_to_drive(expired, "folder-2")
+    await adapter.run_download_pdf_to_drive(expired, "folder-2", member.id)
     assert {r.headers["authorization"] for r in seen} == {"Bearer drive-new"}
     row = await db.connection(expired)
     assert row is not None and decrypt(row.encrypted_access_token) == "drive-new"
@@ -234,14 +234,27 @@ async def test_download_pdf_errors_for_missing_connection_and_missing_db(
 ) -> None:  # pyright: ignore[reportUnknownParameterType]
     drive_recorder(httpx_mock)
     with pytest.raises(DriveConnectionMissingError) as exc:
-        await adapter.run_download_pdf_to_drive("no-such-connection", "folder-1")
+        await adapter.run_download_pdf_to_drive("no-such-connection", "folder-1", member.id)
     assert str(exc.value) == "No CloudStorageConnection found for id 'no-such-connection'."
     cid = await db.seed_connection(member.id)
     with pytest.raises(RuntimeError) as no_db:
-        await adapter.run_download_pdf_to_drive(cid, "folder-1", with_db=False)
+        await adapter.run_download_pdf_to_drive(cid, "folder-1", member.id, with_db=False)
     assert str(no_db.value).startswith(
         "DownloadPdfExecutor requires src.engine.context.set_current_db"
     )
+
+
+async def test_download_pdf_refuses_another_users_connection(
+    member: Member, db: Db, adapter: Phase2Adapter, httpx_mock: HTTPXMock
+) -> None:  # pyright: ignore[reportUnknownParameterType]
+    """Confused deputy, against the real database: a run by someone else naming this
+    member's connection gets the same error as a missing one, and Drive is never called."""
+    seen = drive_recorder(httpx_mock)
+    cid = await db.seed_connection(member.id, access="drive-valid")
+    with pytest.raises(DriveConnectionMissingError) as exc:
+        await adapter.run_download_pdf_to_drive(cid, "folder-1", "someone-else")
+    assert str(exc.value) == f"No CloudStorageConnection found for id {cid!r}."
+    assert seen == []
 
 
 # --------------------------------------------------------------------------- poller

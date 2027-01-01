@@ -32,7 +32,13 @@ type Session = {
  * raw with NO Content-Type header so the browser fills in the
  * boundary.  Setting Content-Type ourselves breaks the upload.
  */
-export async function extractDocumentText(file: File): Promise<ExtractDocumentTextResponse> {
+export async function extractDocumentText(
+  file: File,
+  options?: {
+    /** PDF only: keep every page under an `=== PAGE n OF N ===` line. */
+    pageMarkers?: boolean;
+  }
+): Promise<ExtractDocumentTextResponse> {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -42,11 +48,14 @@ export async function extractDocumentText(file: File): Promise<ExtractDocumentTe
     headers.set("Authorization", `Bearer ${session.accessToken}`);
   }
 
-  const response = await fetch(`${baseUrl}/uploads/extract-text`, {
-    method: "POST",
-    headers,
-    body: formData,
-  });
+  const response = await fetch(
+    `${baseUrl}/uploads/extract-text${options?.pageMarkers ? "?page_markers=true" : ""}`,
+    {
+      method: "POST",
+      headers,
+      body: formData,
+    }
+  );
 
   if (!response.ok) {
     let detail: unknown = null;

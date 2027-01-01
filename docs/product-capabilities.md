@@ -32,7 +32,7 @@ Composer currently exposes 26 node types in the Designer palette.
 | Integration | Arcade | Invokes an Arcade tool with per-user authorization when configured. |
 | Integration | Gamma AI | Generates presentations, documents, or social content through Gamma. |
 | Integration | File Trigger | Visual-only folder-watch configuration — local folder via the `composer watch` CLI, or a Google Drive folder via server-side polling — to trigger production runs. |
-| Integration | File Write | Writes generated content to a local file (Markdown, DOCX, PDF, or HTML) via a storage provider. |
+| Integration | File Write | Writes generated content to a local file or a Google Drive folder (Markdown, DOCX, PDF, HTML, or JSON) via a storage provider. |
 | Integration | Download PDF | Renders HTML or Markdown content to a PDF and writes it to a local folder or a connected Google Drive folder. |
 | Data | Vector DB | Queries or upserts content across five supported vector databases. |
 | Data | Set State | Writes a value into workflow state. |

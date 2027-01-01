@@ -270,15 +270,49 @@ Useful for initialising loop counters / accumulator lists, or passing a literal 
 
 #### `extract`
 
-LLM-driven structured extraction from messy text. Like `agent` with `outputFormat=JSON` but optimised for the "give me the entities" use case.
+The step for pulling structured data out of a document: an invoice, a contract, a long table. Give it plain-language instructions and a JSON Schema describing what you want, and it returns one result that has been checked against that schema. It reads a long document in parts and merges them, so the document does not have to fit in one model call.
 
 | Field | Purpose |
 |---|---|
-| `input` | Source text (Mustache references upstream output) |
-| `jsonSchema` | Schema the extracted JSON must match |
-| `model` | Optional model override (defaults to Haiku) |
+| **Document** | The text to read, a template. Defaults to `{{lastOutput}}`; point it at a `document` input such as `{{document}}`. |
+| **Instructions** | Rules in plain language, such as "skip header rows" or "copy codes exactly as printed". *Load from file* accepts `.md` and `.txt`. |
+| **Output schema** | Any standard JSON Schema (2020-12), including `$ref`, `format` and lists of types. A `$ref` must point inside the schema (`#/...`); references to other files or web addresses are not supported. A pattern with a repeat inside a repeat (such as `^(a+)+$`) is refused because it could make checking very slow. *Load from file* accepts `.json`. |
+| **Example output** | Optional. One small example of a good result, as JSON. It shows the model the shape and style you expect. *Load from file* accepts `.json`. |
+| **Model** | The model that reads. Empty means Claude Sonnet 5.5. |
+| **Long documents** | **Automatic** (default), **Whole document** or **Page by page**. See below. |
+| **Known values** | Optional. A JSON object of result field paths to values the run already knows, such as `{"document.sha256": "{{file.sha256}}"}`. See below. |
+| **Advanced** | Shown for Automatic and Page by page only. **Assembly model** (defaults to Model) merges the parts; **Pages per batch** is 1 to 10, default 3. |
 
-Common pattern: `http` fetches a JSON API → `extract` pulls a few specific fields → `agent` writes a narrative.
+**Load from file** reads the file in your browser and puts its text in the box. The text is saved inside the workflow: nothing is uploaded separately, so later changes to the file on disk do not change the workflow until you load it again. Files over 1 MB are refused.
+
+**What it returns.**
+
+| Field | Meaning |
+|---|---|
+| `data` | The extracted result, in the shape of your schema. |
+| `valid` | `true` when `data` matches the schema and every page was read. `false` when it still does not match after one retry, or when a batch of pages could not be read. |
+| `errors` | When `valid` is `false`, a list of `{path, message}` items (at most 50). |
+| `warnings` | Things worth knowing, such as a skipped batch or "schema too large for strict mode; checked after generation instead". |
+| `mode` | How the document was read: whole document or page by page. |
+| `pages` | `{total, read}`. `read` is lower than `total` when a batch failed and was skipped. |
+
+Later steps use `{{extract_1.data.invoice_number}}` (with your step's alias in place of `extract_1`). A result that does not match the schema is still passed on, so you decide what happens to it: put an If / Else on `{{extract_1.valid}}` and send the invalid ones to a review folder (see [Extract data from a document](how-to/extract-data-from-a-document.md)).
+
+**Long documents.**
+
+- **Automatic** reads the whole document in one call when it is under about 50,000 estimated tokens (roughly 40 dense pages) and page by page otherwise.
+- **Whole document** always uses one call.
+- **Page by page** always reads in batches, then makes one more call that merges everything into one result.
+
+Pages come from PDF page markers: tick **Keep PDF page markers** on the document input or the File Trigger (see [Document uploads](#document-uploads)). Without markers, the text is cut into sections of about 3,000 characters and warnings say "section 12" instead of "page 12". In page-by-page mode, batches are read in parallel (4 at a time by default) and each batch also sees the previous page as context. A batch that fails twice is skipped with a warning. The run view shows progress as it goes ("Reading pages 31-33 of 107", then "Assembling"). A run reads at most 500 pages.
+
+**Known values.** Some fields must not come from the model: a file's name or checksum, the time the run started. A model cannot compute a checksum and will invent one. Each entry maps a field path in the result (dots for nested fields: `document.sha256`) to a value, usually a `{{...}}` reference. After every model reply, and before the schema check, the value is written at that path in place of whatever the model put there; missing objects along the path are created. A value that is exactly one reference keeps its type (a number stays a number); other text is substituted as text. A reference with nothing behind it in the run fails the step, rather than writing `{{file.sha256}}` into the result. So does a path that runs into a list or text in the result. A path with an empty part (`document..sha256`) is a save warning that blocks running. The run's start time is `{{state.nodeResults.start.startedAt}}` (with your Start step's id in place of `start`).
+
+**Schema notes.** The model works from a simplified copy of your schema (references inlined, keywords it cannot enforce such as `format`, `pattern` and length limits dropped). Your full schema is enforced afterwards on the result. If Claude refuses the schema as too large for its strict mode, the step switches to a looser mode, adds a warning and still checks the result.
+
+**Save warnings.** A schema that is not valid JSON Schema (including a `$ref` that points nowhere or a pattern with a repeat inside a repeat), or example text that is not JSON, shows a warning on the node and blocks running and publishing until you fix it. An example that does not match the schema is only advice and does not block. An admin-disabled Model or Assembly model refuses the run, as for the Agent step.
+
+**Extract steps from before this feature.** An Extract step saved earlier keeps its old behaviour and output exactly, apart from a fix: when Claude replies in content blocks, the step now returns the parsed JSON instead of the raw blocks. Its panel shows an **Upgrade** banner. After upgrading, other steps that used its output need `.data` added (`{{extract_1.name}}` becomes `{{extract_1.data.name}}`); the save warning about unknown variables lists each one. New Extract steps, from the palette or the AI Builder, start upgraded.
 
 #### `note`
 
@@ -450,6 +484,7 @@ Visual-only, like `note` — never executes; `graph_builder` skips it when build
 | `errorPath` | Folder a file is moved to if extraction or the trigger call fails. |
 | `targetInputVariable` | Name of the Start node's input variable the extracted file text populates. |
 | `pollIntervalSeconds` | How often the CLI polls `sourcePath`, in seconds (default 30). |
+| `pageMarkers` | Optional, PDF only. When on, the PDF's text keeps every page under an `=== PAGE n OF N ===` line (see [Document uploads](#document-uploads)). For `local`, pass `--page-markers` to `composer watch`. |
 
 Dropping a `file-trigger` node on the canvas documents intent — by itself it does nothing at run time. To make it live: publish the workflow (see [Publishing workflows](#publishing-workflows)) and run `composer watch --api-url <backend> --slug <externalSlug> --api-key ck_... --source <sourcePath> --dest <destPath> --error <errorPath> --target-var <targetInputVariable> --interval <pollIntervalSeconds>` from a machine that can see those folders. The CLI polls `sourcePath`; a file must appear unchanged across two consecutive polls before it's claimed (guards against reading a file that's still being copied). Once claimed, it extracts plain text (`.txt` / `.md` / `.markdown` / `.pdf` / `.docx`) and calls `POST /api/run/{slug}` — the same external-invoke endpoint any other production trigger uses — with `{targetInputVariable: <extracted text>}` as input. On success the file moves to `destPath`; on extraction or trigger failure it moves to `errorPath` instead, and the loop moves on to the next file. If the workflow cannot run yet (HTTP 422), the file stays in place and the CLI backs off for that workflow: it skips its files for a window that starts at the poll interval and doubles on each consecutive 422, up to 15 minutes, then retries, so a workflow you fix in the Designer is picked up within 15 minutes. `local` is a genuinely local process — it has to run on whatever machine can see the folder, since the hosted backend has no visibility into your local disk.
 
@@ -461,25 +496,28 @@ Dropping a `file-trigger` node on the canvas documents intent — by itself it d
 | `connectionId` | The OAuth connection created via the panel's "Connect Google Drive" flow. |
 | `driveFolderId` | The watched Drive folder (picked via the Google Picker). |
 | `targetInputVariable` | Same meaning as the local mode. |
+| `pageMarkers` | Same meaning as the local mode; the server-side poller reads it from the node. |
+| `fileInfoVariable` | Optional. Name of a second Start input (type JSON) that receives the file's details: `{"name": "syllabus.pdf", "sha256": "<hex>", "sizeBytes": 3412434}`. The checksum is of the bytes read from Drive. Later steps can name their output after the file (`filename: "{{file.name}}"` on a `file-write`) or record which file was read (an Extract step's **Known values**). Declare it on the Start step too. Unset, only the text is passed. |
 | `driveProcessedFolderId` / `driveErrorFolderId` | Optional. When set, a successfully- or unsuccessfully-processed file is also visibly relocated there (mirroring `destPath`/`errorPath`'s visible-move behavior) in addition to the permanent claim marker below. Leave unset and processed files just stay in place with no visible sign they were handled — still safely never reprocessed, just not visually moved. |
 
-A Cloud-Scheduler-triggered `POST /internal/poll-file-triggers` endpoint polls every production workflow's Drive file-trigger node on a flat 5-minute cadence (`pollIntervalSeconds` is meaningful for the local/CLI case only — Drive triggers don't use it). Claim tracking uses a Drive `appProperties` marker on each file rather than a move, so a file is never reprocessed even without a processed-folder configured.
+A Cloud-Scheduler-triggered `POST /internal/poll-file-triggers` endpoint polls every production workflow's Drive file-trigger node every 15 minutes (`pollIntervalSeconds` is meaningful for the local/CLI case only — Drive triggers don't use it). Claim tracking uses a Drive `appProperties` marker on each file rather than a move, so a file is never reprocessed even without a processed-folder configured. A file is marked (and moved to the processed folder) when its run **starts**: a run that fails later shows in History, and the file is not moved to the error folder. The error folder is for files that could not be read or could not start a run.
 
 #### `file-write`
 
-Writes generated content to a file via a storage provider (currently `local` filesystem only). Unlike `file-trigger`, this is a real executing node — it sits mid-flow like `email` or `jira`.
+Writes generated content to a file on the server (`local`) or in a Google Drive folder (`google-drive`). On Cloud Run the server's disk does not last, so use Google Drive there. Unlike `file-trigger`, this is a real executing node — it sits mid-flow like `email` or `jira`.
 
 | Field | Purpose |
 |---|---|
 | `provider` | Storage provider name. Plain string rather than a fixed choice — an unrecognised provider raises at execution time rather than being rejected when the workflow is saved. |
-| `destinationPath` | Folder to write into (substitution applies). Rejected if it resolves to blank/empty — the node refuses to fall back to writing into the server process's current working directory. |
-| `filename` | Bare filename **without an extension** — `format` always supplies it (e.g. `filename: "{{project_name}}-BRD"` with `format: pdf` writes `<project_name>-BRD.pdf`). Defaults to `output` if left blank. Rejected if it contains `/`, `\`, or `..` — use `destinationPath`, not the filename, for a nested output directory. |
-| `format` | `md` (default) / `docx` / `pdf` / `html`. |
-| `content` | Markdown source (Mustache substitution applies) for `md`/`docx`/`pdf`; raw HTML source for `format: html` — no Markdown parsing happens in that case, `content` is written through as-is. |
+| `connectionId` / `driveFolderId` | (`google-drive` only) The Drive connection and the folder to write into, picked in the panel as on `download-pdf`. Only the run's own user's connections can be used. `destinationPath` is ignored. A file with the same name in that folder is updated in place, not duplicated. Both are required; a missing one fails the step. |
+| `destinationPath` | (`local` only) Folder to write into (substitution applies). Rejected if it resolves to blank/empty — the node refuses to fall back to writing into the server process's current working directory. |
+| `filename` | Bare filename **without an extension** — `format` always supplies it (e.g. `filename: "{{project_name}}-BRD"` with `format: pdf` writes `<project_name>-BRD.pdf`). Defaults to `output` if left blank. Rejected if it contains `/` or `\`, or is `.` or `..` (a name such as `Q1..final` is fine) — use `destinationPath`, not the filename, for a nested output directory. |
+| `format` | `md` (default) / `docx` / `pdf` / `html` / `json`. |
+| `content` | Markdown source (Mustache substitution applies) for `md`/`docx`/`pdf`; raw HTML source for `format: html` — no Markdown parsing happens in that case, `content` is written through as-is; JSON text for `format: json`, typically an Extract step's result: `{{report_kpis.data}}`. |
 
-Conversion: `md` and `html` are both written as-is (UTF-8 bytes, no conversion — `html` just skips the Markdown step `md` also skips). `docx` and `pdf` both parse the Markdown and render headings, paragraphs, bullet/numbered lists, tables, and bold/italic/inline-code onto the target format — a purpose-built renderer for structured, table-heavy documents (BRDs and similar), not a full-fidelity general-purpose Markdown converter. The PDF path blocks all external resource resolution (images and any other remote reference are refused) so rendering a workflow's Markdown can't be turned into an outbound request against attacker-chosen infrastructure; both the DOCX and PDF renderers also disable raw-HTML passthrough so bracket placeholders like `<Client Name>` render as literal text instead of silently vanishing.
+Conversion: `json` content must parse as JSON; it is written indented by two spaces, non-ASCII characters kept, and content that does not parse fails the step without writing anything. `md` and `html` are both written as-is (UTF-8 bytes, no conversion — `html` just skips the Markdown step `md` also skips). `docx` and `pdf` both parse the Markdown and render headings, paragraphs, bullet/numbered lists, tables, and bold/italic/inline-code onto the target format — a purpose-built renderer for structured, table-heavy documents (BRDs and similar), not a full-fidelity general-purpose Markdown converter. The PDF path blocks all external resource resolution (images and any other remote reference are refused) so rendering a workflow's Markdown can't be turned into an outbound request against attacker-chosen infrastructure; both the DOCX and PDF renderers also disable raw-HTML passthrough so bracket placeholders like `<Client Name>` render as literal text instead of silently vanishing.
 
-Output: `{lastOutput}` is the full path the file was written to (e.g. `/data/out/report.pdf`) — reference it downstream as `{{<node_alias>.output}}`, for example to mention the file in a follow-up email.
+Output: `{lastOutput}` is the full path the file was written to (e.g. `/data/out/report.pdf`, or `drive://<folder id>/report.json` for Google Drive) — reference it downstream as `{{<node_alias>.output}}`, for example to mention the file in a follow-up email.
 
 #### `download-pdf`
 
@@ -492,7 +530,7 @@ Renders HTML or Markdown content straight to a PDF and writes it via a storage p
 | `provider` | `local` (default) or `google-drive`. |
 | `destinationPath` | (local only) Folder to write into. Rejected if blank, same guard as `file-write`. |
 | `connectionId` / `driveFolderId` | (google-drive only) An OAuth connection created via the panel's "Connect Google Drive" flow, and the destination folder picked via the Google Picker. Both required when `provider: google-drive` — there's no default destination to fall back to. |
-| `filename` | Bare filename without an extension — `.pdf` is always appended. Defaults to `output`. Same `/`, `\`, `..` rejection as `file-write`. |
+| `filename` | Bare filename without an extension — `.pdf` is always appended. Defaults to `output`. Rejects `/`, `\` and any `..` in the name (stricter than `file-write`). |
 
 Same SSRF-blocking rendering guarantee as `file-write`'s PDF path (shared implementation, `src/conversion/_pdf_security.py`) — no external resource resolution, no raw-HTML passthrough on the Markdown path.
 
@@ -574,6 +612,20 @@ The endpoint URL is shown on the canvas top bar (and on the Settings page) once 
 Start node inputs with `type: "document"` render as a file picker on the run form. Supported: `.txt`, `.md`, `.markdown`, `.pdf`, `.docx`, plus `.rst` and `.log`. Hard cap **10 MB**.
 
 On select, the file is sent to `POST /uploads/extract-text` which extracts plain text in-memory and returns it. The form stashes the text as the input variable's value — downstream nodes see a regular string and reference it as `{{<variable_name>}}` like any other text input.
+
+**PDF page markers (opt-in).** Tick **Keep PDF page markers** on a `document` input (it stores `pageMarkers: true` on the input variable) and a PDF arrives with every page, blank or unreadable ones included, under its own line:
+
+```
+=== PAGE 1 OF 4 ===
+<text of page 1>
+
+=== PAGE 2 OF 4 ===
+
+=== PAGE 3 OF 4 ===
+<text of page 3>
+```
+
+`n` is the page's position in the file (page 1 is the first page, whatever the footer prints) and `N` is the file's page count, so a step that must cite where something came from can do so. The upload request is `POST /uploads/extract-text?page_markers=true`. Off, the text is joined as before and blank pages are left out. Other file types are unaffected. A caller of `POST /api/run/{slug}` that sends its own text can use the same format.
 
 No persistent storage. The file's bytes are gone after extraction. For workflows that need to keep the source around, hook up an HTTP node to fetch from your own storage.
 

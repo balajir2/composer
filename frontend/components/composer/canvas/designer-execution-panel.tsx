@@ -24,6 +24,7 @@ type NodeRunState = {
   input?: unknown;
   output?: unknown;
   error?: string;
+  progress?: string;
   startedAt: number;
 };
 
@@ -165,6 +166,14 @@ export function DesignerExecutionPanel({
             output: e.output,
           },
         }));
+        return;
+      }
+      if (ev.type === "node_progress") {
+        const e = ev as unknown as { nodeId: string; message: string };
+        setByNodeId((prev) => {
+          const cur = prev[e.nodeId];
+          return cur ? { ...prev, [e.nodeId]: { ...cur, progress: e.message } } : prev;
+        });
         return;
       }
       if (ev.type === "node_failed") {
@@ -341,6 +350,9 @@ export function DesignerExecutionPanel({
                     {n.status}
                   </Badge>
                 </div>
+                {n.status === "running" && n.progress && (
+                  <div className="mt-1 text-[11px] text-muted-foreground">{n.progress}</div>
+                )}
                 {n.error && (
                   <pre className="mt-1 font-mono text-[11px] wrap-break-word whitespace-pre-wrap text-destructive">
                     {n.error}

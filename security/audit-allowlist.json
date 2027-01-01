@@ -20,6 +20,26 @@
       "surface": "transitive via langsmith (trace serialization, active only with LANGCHAIN_TRACING_V2=true), langgraph-sdk and langgraph-checkpoint-postgres (paths Composer does not use)",
       "compensating_control": "LangSmith tracing stays off (LANGCHAIN_TRACING_V2 defaults to false in src/config.py); Composer never imports orjson. Upgrade as soon as orjson ships a fixed release.",
       "expires": "2027-01-15"
+    },
+    {
+      "id": "GHSA-RR9W-VMJP-9CG9",
+      "ecosystem": "pypi",
+      "package": "pillow",
+      "owner": "balajirajan@gmail.com",
+      "rationale": "CVE-2026-137940: ImageMath's integer divide and modulo guard against a zero divisor but not against INT32_MIN / -1. No fixed release exists (13.0.0, the newest, is affected). Pillow is only a transitive dependency of the PDF export stack (reportlab, svglib, xhtml2pdf); Composer never imports PIL, and none of reportlab, svglib or xhtml2pdf calls ImageMath, so no workflow data reaches the vulnerable expression evaluator.",
+      "surface": "transitive via reportlab / svglib / xhtml2pdf (PDF export); ImageMath is not used",
+      "compensating_control": "ImageMath is unreachable from Composer: no first-party import of PIL and no ImageMath call in the PDF libraries. Upgrade and remove this entry as soon as Pillow ships a fixed release.",
+      "expires": "2027-02-15"
+    },
+    {
+      "id": "GHSA-5FHC-4V76-7Q52",
+      "ecosystem": "pypi",
+      "package": "wcmatch",
+      "owner": "balajirajan@gmail.com",
+      "rationale": "CVE-2026-141598: with GLOBSTAR enabled, matching a long path against a pattern with three or more ** segments backtracks catastrophically. The fix (13.0.0) cannot be locked while Composer supports Python 3.11 (requires-python >=3.11). wcmatch arrives only through e2b, which uses it in e2b/template/utils.py for template-build file globbing; Composer never imports e2b or builds e2b templates, so no user-supplied pattern or path reaches it.",
+      "surface": "transitive via e2b-code-interpreter -> e2b (template build globbing, unused by Composer)",
+      "compensating_control": "Composer does not import e2b or call its template builder, so the glob code never runs. Remove this entry when Composer drops Python 3.11 or e2b allows wcmatch 13.",
+      "expires": "2027-02-15"
     }
   ]
 }

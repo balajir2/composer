@@ -139,6 +139,15 @@ class FileTriggerNodeData(BaseNodeData):
     drive_error_folder_id: str | None = Field(
         default=None, alias="driveErrorFolderId"
     )  # google-drive only
+    # PDF only: hand the workflow every page under an "=== PAGE n OF N ===" line
+    # (blank pages included) instead of one run of text. Off by default so
+    # existing triggers keep their input unchanged.
+    page_markers: bool = Field(default=False, alias="pageMarkers")
+    # Optional: the Start input that receives the triggering file's details,
+    # {"name", "sha256", "sizeBytes"}, so later steps can name their output
+    # after the file and record exactly which file was read. Unset = only the
+    # text is passed, as before.
+    file_info_variable: str | None = Field(default=None, alias="fileInfoVariable")
 
 
 class FileTriggerNode(BaseModel):
@@ -161,8 +170,13 @@ class FileWriteNodeData(BaseNodeData):
     provider: str = "local"
     destination_path: str | None = Field(default=None, alias="destinationPath")
     filename: str | None = None
-    format: Literal["md", "docx", "pdf", "html"] = "md"
+    # "json": content must parse as JSON; it is written indented (2 spaces).
+    format: Literal["md", "docx", "pdf", "html", "json"] = "md"
     content: str | None = None
+    # google-drive only, as on download-pdf: destinationPath is ignored and
+    # the file goes to this Drive folder through this connection.
+    connection_id: str | None = Field(default=None, alias="connectionId")
+    drive_folder_id: str | None = Field(default=None, alias="driveFolderId")
 
 
 class FileWriteNode(BaseModel):
@@ -415,6 +429,18 @@ class ExtractNodeData(BaseNodeData):
     json_schema: dict[str, Any] | None = Field(default=None, alias="jsonSchema")
     input_text: str | None = Field(default=None, alias="input")
     model: str | None = None
+    # ADR-0046. None = the step predates the document Extract and keeps its old
+    # prompt and output; "v2" = instructions, schema checking, long documents.
+    output_shape: Literal["v2"] | None = Field(default=None, alias="outputShape")
+    instructions: str | None = None
+    # JSON text as typed or loaded in the panel; parsed when the step runs.
+    example_output: str | None = Field(default=None, alias="exampleOutput")
+    document_mode: Literal["auto", "whole", "pages"] = Field(default="auto", alias="documentMode")
+    assembly_model: str | None = Field(default=None, alias="assemblyModel")
+    pages_per_batch: int = Field(default=3, ge=1, le=10, alias="pagesPerBatch")
+    # Result field path ("document.sha256") -> template ("{{file.sha256}}"): values
+    # the run already knows, written into the result instead of the model's guess.
+    known_values: dict[str, str] | None = Field(default=None, alias="knownValues")
 
 
 class ExtractNode(BaseModel):

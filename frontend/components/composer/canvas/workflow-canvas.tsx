@@ -547,7 +547,11 @@ export function WorkflowCanvas({
         id,
         type: dragData.nodeType,
         position: { x, y },
-        data: { label: dragData.label },
+        // New Extract steps start on the upgraded output (ADR-0046).
+        data:
+          dragData.nodeType === "extract"
+            ? { label: dragData.label, outputShape: "v2" }
+            : { label: dragData.label },
       };
     } else if (dragData.kind === "builtin") {
       newNode = {

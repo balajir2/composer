@@ -326,9 +326,15 @@ async def get_valid_drive_access_token(
     connection_id: str,
     sessionmaker: async_sessionmaker[AsyncSession],
     *,
+    owner_user_id: str | None = None,
     expiry_buffer_seconds: int = _EXPIRY_BUFFER_SECONDS,
 ) -> str:
     """Return a decrypted plaintext access token, refreshing if near-expiry.
+
+    `owner_user_id`: when given, a connection owned by anyone else is treated as
+    missing (same error, so its existence is not revealed). Workflow steps pass the
+    run's user: `connectionId` is a plain id in owner-editable workflow JSON, so
+    without this a workflow could use another user's Drive (confused deputy).
 
     The fast path is one short read session, closed before anything else. A refresh runs in its
     own session under an advisory lock (see ``_refresh_connection``, a documented exception to
@@ -336,7 +342,7 @@ async def get_valid_drive_access_token(
     """
     async with sessionmaker() as session:
         connection = await cloud_storage_repo.get(session, connection_id)
-    if connection is None:
+    if connection is None or (owner_user_id is not None and connection.user_id != owner_user_id):
         raise DriveConnectionMissingError(
             f"No CloudStorageConnection found for id {connection_id!r}."
         )

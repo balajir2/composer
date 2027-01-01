@@ -123,9 +123,10 @@ async def test_writes_pdf_to_google_drive(
 
     events = registered_sessionmaker.events
 
-    async def _fake_token(connection_id: str, sessionmaker: Any) -> str:
+    async def _fake_token(connection_id: str, sessionmaker: Any, *, owner_user_id: str) -> str:
         assert connection_id == "conn-1"
         assert sessionmaker is registered_sessionmaker
+        assert owner_user_id == "u1"  # only the run's user's connections
         # The helper opens (and closes) its own short sessions around its database reads.
         async with sessionmaker():
             events.append("db:get")
@@ -151,7 +152,9 @@ async def test_writes_pdf_to_google_drive(
         connectionId="conn-1",
         driveFolderId="folder-1",
     )
-    delta = await DownloadPdfExecutor(node).arun(initial_state())
+    state = initial_state()
+    state["user_id"] = "u1"
+    delta = await DownloadPdfExecutor(node).arun(state)
 
     assert len(write_calls) == 1
     dest, filename, content = write_calls[0]
@@ -232,7 +235,9 @@ async def test_drive_upload_with_real_token_helper_holds_no_session_across_netwo
     monkeypatch.setattr(download_pdf_mod, "GoogleDriveProvider", _FakeDriveProvider)
 
     node = _node(tmp_path, provider="google-drive", connectionId="conn-1", driveFolderId="f1")
-    await DownloadPdfExecutor(node).arun(initial_state())
+    state = initial_state()
+    state["user_id"] = "u1"
+    await DownloadPdfExecutor(node).arun(state)
 
     assert events == [
         "session:enter",
@@ -277,4 +282,58 @@ async def test_google_drive_missing_folder_id_raises(tmp_path: Path) -> None:
 
     node = _node(tmp_path, provider="google-drive", connectionId="conn-1")
     with pytest.raises(MissingDriveConfigError):
+        await DownloadPdfExecutor(node).arun(initial_state())
+
+
+async def test_google_drive_refuses_another_users_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registered_sessionmaker: RecordingSessionmaker
+) -> None:
+    """Confused deputy: connectionId is a plain id in owner-editable workflow JSON. A run
+    by u2 naming u1's connection must not get u1's token, through the real helper."""
+    from datetime import UTC, datetime, timedelta
+
+    import src.executors.download_pdf as download_pdf_mod
+    from src.db.repos import cloud_storage as cloud_storage_repo
+    from src.db.repos.cloud_storage import CloudStorageConnectionRecord
+    from src.engine.state import initial_state
+    from src.executors.download_pdf import DownloadPdfExecutor
+    from src.integrations.google_drive.oauth import DriveConnectionMissingError
+
+    now = datetime.now(UTC)
+
+    async def _get(_s: Any, _id: str) -> CloudStorageConnectionRecord:
+        return CloudStorageConnectionRecord(
+            id="conn-1",
+            user_id="u1",
+            provider="google-drive",
+            account_email="a@example.com",
+            encrypted_access_token="unused",
+            encrypted_refresh_token=None,
+            expires_at=now + timedelta(hours=1),
+            scope=None,
+            created_at=now,
+            updated_at=now,
+        )
+
+    class _NoDrive:
+        def __init__(self, access_token: str) -> None:
+            raise AssertionError("another user's Drive must not be reached")
+
+    monkeypatch.setattr(cloud_storage_repo, "get", _get)
+    monkeypatch.setattr(download_pdf_mod, "GoogleDriveProvider", _NoDrive)
+    node = _node(tmp_path, provider="google-drive", connectionId="conn-1", driveFolderId="f1")
+    state = initial_state()
+    state["user_id"] = "u2"
+    with pytest.raises(DriveConnectionMissingError):
+        await DownloadPdfExecutor(node).arun(state)
+
+
+async def test_google_drive_refuses_a_run_without_a_user(
+    tmp_path: Path, registered_sessionmaker: RecordingSessionmaker
+) -> None:
+    from src.engine.state import initial_state
+    from src.executors.download_pdf import DownloadPdfExecutor, MissingDriveConfigError
+
+    node = _node(tmp_path, provider="google-drive", connectionId="conn-1", driveFolderId="f1")
+    with pytest.raises(MissingDriveConfigError, match="run's user"):
         await DownloadPdfExecutor(node).arun(initial_state())

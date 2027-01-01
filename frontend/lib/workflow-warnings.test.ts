@@ -1,11 +1,16 @@
 import { describe, it, expect } from "vitest";
 import { blocksRun, warningsByNode, type WorkflowWarning } from "./workflow-warnings";
 
-const warning = (code: WorkflowWarning["code"], nodeId: string): WorkflowWarning => ({
+const warning = (
+  code: WorkflowWarning["code"],
+  nodeId: string,
+  blocking = code === "missing_branch" || code === "join_mixed_inputs"
+): WorkflowWarning => ({
   code,
   nodeId,
   branch: null,
   message: `${code} on ${nodeId}`,
+  blocking,
 });
 
 describe("blocksRun", () => {
@@ -18,6 +23,11 @@ describe("blocksRun", () => {
     "treats %s as advice only",
     (code) => expect(blocksRun(warning(code, "n"))).toBe(false)
   );
+
+  it("follows the server's blocking flag, which extract_config sets either way", () => {
+    expect(blocksRun(warning("extract_config", "n", true))).toBe(true);
+    expect(blocksRun(warning("extract_config", "n", false))).toBe(false);
+  });
 });
 
 describe("warningsByNode", () => {

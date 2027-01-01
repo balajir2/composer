@@ -168,6 +168,8 @@ Every environment variable Composer reads, with its default and purpose. The bac
 | `MAX_WORKFLOW_NODES` | `100` | Max nodes per workflow. |
 | `MAX_WORKFLOW_EDGES` | `200` | Max edges per workflow. |
 | `MAX_EXECUTION_INPUT_BYTES` | `1000000` | Max bytes for POST /executions input (JSON-serialized). |
+| `EXTRACT_MAX_PAGES` | `500` | Max pages (or sections, for text without page markers) one Extract step reads per run; more is refused. Sized to the execution attempt budget: raise it together with `EXECUTION_MAX_RUNTIME_SECONDS` (29 minutes). |
+| `EXTRACT_READ_CONCURRENCY` | `4` | How many page batches an Extract step reads at the same time (1 to 16). Higher is faster and uses more of the model provider's rate limit. |
 
 ### HTTP node (SSRF policy)
 

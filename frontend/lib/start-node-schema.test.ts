@@ -32,3 +32,23 @@ describe("startNodeSpec — date/datetime field types", () => {
     expect(schema.safeParse({ extract_timestamp: "2026-07-20T14:30:00" }).success).toBe(true);
   });
 });
+
+describe("startNodeSpec — pageMarkers", () => {
+  it("reads pageMarkers from a document input variable", () => {
+    const { fields } = startNodeSpec(
+      wf([{ name: "doc", type: "document", required: true, pageMarkers: true }])
+    );
+    expect(fields[0]?.pageMarkers).toBe(true);
+  });
+
+  it("is falsy when absent or not exactly true", () => {
+    const { fields } = startNodeSpec(
+      wf([
+        { name: "a", type: "document", required: true },
+        { name: "b", type: "document", required: true, pageMarkers: "yes" },
+      ])
+    );
+    expect(fields[0]?.pageMarkers).toBeFalsy();
+    expect(fields[1]?.pageMarkers).toBeFalsy();
+  });
+});

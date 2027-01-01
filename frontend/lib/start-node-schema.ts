@@ -10,6 +10,8 @@ type StartField = {
   type: "text" | "number" | "json" | "boolean" | "document" | "date" | "datetime";
   required: boolean;
   default?: unknown;
+  // `document` only: keep PDF page markers ("=== PAGE n OF N ===").
+  pageMarkers?: boolean;
 };
 
 type Workflow = {
@@ -24,6 +26,7 @@ type RawVariable = {
   required?: unknown;
   default?: unknown;
   defaultValue?: unknown;
+  pageMarkers?: unknown;
 };
 
 function normalizeField(raw: RawVariable): StartField {
@@ -48,6 +51,7 @@ function normalizeField(raw: RawVariable): StartField {
     type,
     required: Boolean(raw.required),
     default: raw.defaultValue ?? raw.default,
+    pageMarkers: raw.pageMarkers === true,
   };
 }
 
@@ -57,7 +61,10 @@ function normalizeField(raw: RawVariable): StartField {
  * Workflows without explicit Start-node field declarations default
  * to a single free-form JSON text field.
  */
-export function startNodeSpec(wf: Workflow): { fields: StartField[]; schema: z.ZodTypeAny } {
+/** A schema for the whole Start form: one value per declared field. */
+export type StartFormSchema = z.ZodType<Record<string, unknown>, Record<string, unknown>>;
+
+export function startNodeSpec(wf: Workflow): { fields: StartField[]; schema: StartFormSchema } {
   const startNode = wf.nodes.find((n) => n.type === "start");
   // Prefer the canonical `inputVariables` key.  Fall back to legacy `inputs`
   // so workflows saved by older builds still render correctly.

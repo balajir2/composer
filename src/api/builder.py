@@ -278,10 +278,21 @@ async def builder_message(  # pyright: ignore[reportUnusedFunction]
         model_catalog=model_catalog,
     )
 
-    _check_workflow_size_limits(updated)
-    row = await _persist(
-        sessionmaker, workflow_id, updated, existing, user_id, role, expected_updated_at=expected
-    )
+    if updated is workflow:
+        # The turn changed nothing (a question, a diagnosis, a rejected patch):
+        # saving would only bump updated_at and could 409 someone else's save.
+        row = existing
+    else:
+        _check_workflow_size_limits(updated)
+        row = await _persist(
+            sessionmaker,
+            workflow_id,
+            updated,
+            existing,
+            user_id,
+            role,
+            expected_updated_at=expected,
+        )
     validation_errors = [
         *collect_workflow_violations(updated),
         *collect_missing_branches(updated),

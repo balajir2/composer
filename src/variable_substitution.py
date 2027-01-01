@@ -14,6 +14,8 @@ from typing import Any, cast
 from src.engine.state import WorkflowStateDict
 
 _PATTERN = re.compile(r"\{\{([^}]+)\}\}")
+# Public name for callers that need to spot a placeholder left unresolved.
+PLACEHOLDER = _PATTERN
 
 # Block both JS prototype-pollution keys (OAB) and Python dunder-attacks.
 _UNSAFE_SEGMENTS: frozenset[str] = frozenset(
@@ -39,13 +41,19 @@ def substitute(template: str, state: WorkflowStateDict) -> str:
 
 
 def _resolve(path: str, state: WorkflowStateDict) -> str:
-    segments = path.split(".")
-    literal = f"{{{{{path}}}}}"  # fallback on miss
+    value = _lookup(path, state)
+    if value is None:
+        return f"{{{{{path}}}}}"  # fallback on miss
+    return value if isinstance(value, str) else json.dumps(value)
 
+
+def _lookup(path: str, state: WorkflowStateDict) -> Any:
+    """The value at `path`, or None when nothing is there."""
+    segments = path.split(".")
     # Explicit state.<root>.<rest> prefix
     if segments[0] == "state":
         if len(segments) < 3:
-            return literal
+            return None
         root_name = segments[1]
         rest = segments[2:]
         if root_name == "variables":
@@ -53,14 +61,9 @@ def _resolve(path: str, state: WorkflowStateDict) -> str:
         elif root_name == "nodeResults":
             root = state["node_results"]
         else:
-            return literal
-        value = _walk(root, rest)
-    else:
-        value = _walk(state["variables"], segments)
-
-    if value is None:
-        return literal
-    return value if isinstance(value, str) else json.dumps(value)
+            return None
+        return _walk(root, rest)
+    return _walk(state["variables"], segments)
 
 
 def _walk(root: Any, segments: list[str]) -> Any:
@@ -75,6 +78,21 @@ def _walk(root: Any, segments: list[str]) -> Any:
         if current is None:
             return None
     return current
+
+
+_SINGLE = re.compile(r"^\{\{([^}]+)\}\}$")
+
+
+def resolve_template(template: str, state: WorkflowStateDict) -> Any:
+    """Like `substitute`, but a template that is exactly one `{{path}}` keeps the
+    value's own type (a number, an object), as a JSON field needs. An unresolved
+    single placeholder stays the literal text, as in `substitute`."""
+    match = _SINGLE.match(template.strip())
+    if match:
+        value = _lookup(match.group(1).strip(), state)
+        if value is not None:
+            return value
+    return substitute(template, state)
 
 
 def substitute_in_value(value: Any, state: WorkflowStateDict) -> Any:
@@ -97,4 +115,4 @@ def substitute_in_value(value: Any, state: WorkflowStateDict) -> Any:
     return value
 
 
-__all__ = ["substitute", "substitute_in_value"]
+__all__ = ["PLACEHOLDER", "resolve_template", "substitute", "substitute_in_value"]

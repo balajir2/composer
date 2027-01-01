@@ -223,3 +223,22 @@ def test_extension_takes_priority_over_misreported_content_type(
     )
     assert resp.status_code == 200
     assert resp.json()["text"] == "# Hello"
+
+
+def test_pdf_upload_keeps_page_markers_only_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.conversion.test_pdf_pages import three_page_pdf_with_blank_middle
+
+    client = _client(monkeypatch)
+    pdf = three_page_pdf_with_blank_middle()
+    plain = client.post(
+        "/uploads/extract-text", files={"file": ("course.pdf", pdf, "application/pdf")}
+    )
+    marked = client.post(
+        "/uploads/extract-text?page_markers=true",
+        files={"file": ("course.pdf", pdf, "application/pdf")},
+    )
+    assert plain.status_code == 200 and marked.status_code == 200
+    assert "=== PAGE" not in plain.json()["text"]
+    text: str = marked.json()["text"]
+    assert text.startswith("=== PAGE 1 OF 3 ===")
+    assert "\n\n=== PAGE 2 OF 3 ===\n\n" in text  # the blank page is kept

@@ -8,6 +8,61 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — Per-project billing caps stop only their own project (2027-01-01)
+
+- **Why:** the `billing-cap` function detached every project on the billing account whenever any budget on its topic was reached, so one capped project reaching its limit would have taken all the others, Composer production included, down with it.
+- **What:** the function reads the reporting budget's project filter and detaches only those projects; a budget with no project filter (the account-wide cap) still detaches everything, and so does a budget whose scope cannot be read when it is reached. Each report now also logs the budget's scope. The decision lives in `security/billing-cap/scope.py` with unit tests. See `docs/operations/secrets.md`.
+
+### Changed — January 2027 dependency batch (2027-01-01)
+
+- **Why:** Dependabot opened eleven pull requests on 1 January (#90 to #100), and every one failed the npm tooling audit because advisories published after 24 December (js-yaml, minimatch, zod) also failed `main`. Taking them together, with the audit fixes, is one review and one deploy instead of eleven.
+- **Backend:** the Python group (FastAPI 0.170, LangGraph 1.3, LangChain 1.7 and langchain-core 1.9, langchain-openai, langchain-google-genai, LangSmith 0.18, httpx 0.29, pytest-httpx 1.0 and others), uvicorn 0.58, SQLAlchemy 2.1.10, psycopg 3.3.11, cryptography 51. **langchain-anthropic 1.9.3**, and its limit moves from `<1.8` to `<1.10`: since 1.9.1 a Claude stream that ends without a stop reason raises a retryable error instead of returning a cut-off reply as complete, and 1.9.3 reads structured output from the last text block, so a reply with text before a tool call no longer yields a stale object. The Anthropic SDK requirement and the API-version handling of ADR-0042 are unchanged.
+- **Security:** `e2b` 2.68 no longer depends on `wcmatch` (GHSA-5fhc-4v76-7q52). LangSmith, the LangGraph SDK and the Postgres checkpointer replaced `orjson`, which has three unfixed advisories, with `meteorjson`, Trail of Bits' temporary fork of it (verified: PyPI provenance from `trailofbits/meteorjson`). Whether `meteorjson` 3.13.0 carries the fix for the critical orjson serializer advisory (GHSA-x24x-6cph-g679) is not confirmed upstream; it is no worse than the `orjson` it replaces. Pillow 13.0.0 has an advisory with no fix yet (GHSA-rr9w-vmjp-9cg9).
+- **Frontend:** the npm group (Next.js 16.5, react-query, react-hook-form and others), mermaid 13 (a rewrite; `initialize` and `render` unchanged), jsdom 31, and **zod 4.6** (GHSA-mrhx-c7xc-m3w5; zod 3 has no fix). The Start-form schema is now typed as `StartFormSchema` so the form resolver accepts it under zod 4. `npm audit` reports no vulnerabilities, dev tools included.
+- **Dependabot:** `@types/node` major updates are ignored, because the frontend image runs Node 24 and the types must not offer APIs it lacks. #95 (`@types/node` 26) is not taken.
+- **CI:** `astral-sh/setup-uv` 10.4.2, `actions/setup-node` 7.2.0 and `google-github-actions/auth` 3.1.0 (#91).
+
+### Added — File Write saves JSON and writes to Google Drive; the Drive trigger passes the file's details; Extract known values (2026-12-24)
+
+- **Why:** a designer could not build "take each PDF from a Drive folder, extract it, put the JSON in another Drive folder". File Write wrote only to the server's disk, which Cloud Run does not keep, and had no JSON format; a run started by the Drive trigger did not know which file started it, so the output could not be named after it; and fields such as the file's name, checksum and processing time could only come from the model, which invented them (a test run returned "UNKNOWN" and an all-zero SHA-256).
+- **What:** File Write has a **Google Drive** destination (connection and folder picked in the panel, as on Download PDF; a file with the same name is updated in place) and a **JSON (.json)** format: the content must parse as JSON and is saved indented, otherwise the step fails without writing. The Drive File Trigger has an optional **File details Start input** (`fileInfoVariable`) that receives `{name, sha256, sizeBytes}`, the checksum computed from the bytes read. The Extract step has **Known values** (`knownValues`): result field paths mapped to values from the run, written over the model's answer before the schema check; one with nothing behind it fails the step, and a malformed path is a blocking save warning. Existing steps and triggers behave as before.
+- **Security:** Download PDF's and File Write's Google Drive destinations now use a connection only when it belongs to the run's user; another user's connection is treated as missing, and a run with no user is refused. Before, `connectionId` was a plain id in owner-editable workflow JSON, so a workflow could upload into another user's Drive (Download PDF had this gap; the Drive poller already checked). Found in review.
+- **Changed:** File Write accepts names such as `Q1..final` (names from Drive files); `.`, `..` and any `/` or `\` are still refused.
+- **Docs:** the Designer guide and architecture now give the Drive poll interval as 15 minutes (it changed on 2026-10-17) and say that a Drive file is marked processed when its run starts, not when it succeeds.
+
+### Added — Extract step for documents (2026-12-22, ADR-0046)
+
+- **Why:** a designer could not build "pull structured data out of a document". The Extract step had no place for rules, rejected real-world JSON Schemas, and sent a long document to the model in one call.
+- **What:** the Extract step takes instructions, optional example output and any standard JSON Schema (each can be loaded from a file). Long documents are read page by page and assembled into one result; results are checked against the schema and flagged (`valid: false`, `errors`) when they do not match, so an If / Else can route them. The run view shows live progress ("Reading pages 31-33 of 107", "Assembling"). Limits: `EXTRACT_MAX_PAGES` (500) and `EXTRACT_READ_CONCURRENCY` (4). Extract steps saved earlier keep their old behaviour until upgraded from the panel. New dependencies: `jsonschema` and `rfc3339-validator`.
+- **Also:** save warnings now say whether they block running (`blocking` on each warning); an invalid Extract schema or example is `extract_config` and refuses run, publish, promote, invoke and resume with 422. An upgraded Extract step refuses an admin-disabled model before running. The AI Builder knows the document Extract step.
+
+### Fixed — a question to the AI Builder redrew and re-saved the canvas (2026-12-23)
+
+- Asking the builder a question ("what does this workflow do?") answered it but also reported "Added to canvas", re-laid out every step (discarding a hand-arranged layout), could start a repair round that edited the workflow, and saved the result. A turn whose tools change nothing now returns the workflow untouched and the route does not save it, so the answer cannot bump the workflow's timestamp or cause a "workflow changed" conflict for someone else. Turns that change the workflow behave as before.
+
+### Fixed — a JSON schema without a top-level `title` failed every Claude call (2026-12-23)
+
+- An Extract step's or Agent step's JSON schema without a top-level `title` failed before any request with `ValueError: Unsupported function … must have a top-level 'title' key`: LangChain names the structured-output function after the title. The model now gets a copy titled `structured_output` when the schema has none; the schema itself, and the check of results against it, are unchanged. Found by the post-deploy smoke test of the document Extract step, whose own schema placeholder has no title.
+
+### Fixed — `structured_invoke` JSON mode returned reply blocks (2026-12-22)
+
+- `structured_invoke`'s JSON mode returned Claude 5.x reply blocks instead of the parsed JSON. This also affects old Extract steps and Agent JSON output when Claude replies in content blocks: they now return the parsed JSON.
+
+### Added — PDF page markers for document inputs and file triggers (2026-12-22, opt-in)
+
+- **Why:** a PDF reached a workflow as one string. Page boundaries were gone, and on the Run-page upload blank pages were dropped too. A workflow that must say which page a fact came from (for example a course-list extractor that cites the page of every row) could not.
+- **What:** with page markers on, every page of the PDF, blank or unreadable ones included, arrives under its own `=== PAGE n OF N ===` line. `n` is the page's position in the file and `N` the page count (`src/conversion/pdf_pages.py`). It is off by default, so existing workflows see no change. Where to switch it on:
+  - a `document` Start input: "Keep PDF page markers" (`pageMarkers` on the input variable), which calls `POST /uploads/extract-text?page_markers=true`;
+  - the `file-trigger` node: `pageMarkers`, read by the Google Drive poller;
+  - `composer watch`: `--page-markers`.
+  Other file types are unaffected. `docs/designer-guide.md` describes the format.
+- **Tests:** a real three-page PDF with a blank middle page, used across the helper, the upload endpoint, the shared trigger extractor, the CLI watcher and the Drive poller. On the frontend: the upload client, the input schema, the document field and both panels.
+
+### Fixed — AI Builder chat showed the raw reply blocks instead of the answer (2026-12-22)
+
+- **Why:** since the builder's default model became `claude-sonnet-5-5`, the model answers with content blocks (a thinking block, then the text). `_extract_text` in `src/builder/builder_agent.py` passed any non-string content through `str()`, so the chat showed the Python repr of the blocks (signature included). The plan JSON was then not recognised either, so no plan card appeared.
+- **What:** the builder now takes the text blocks only, through the Agent step's `unwrap_message_content`. The thinking blocks still go back to the model during tool use, as the API requires. Two tests in `tests/unit/builder/test_builder_agent.py` replay a thinking-then-text reply for a planning turn and a build turn.
+
 ### Removed — the unimplemented `IEP_JWKS_URL` setting (2026-12-18, architect decision Q13)
 
 - **Why:** embedded mode accepted `IEP_JWKS_URL` as configuration, and the startup check even took it *instead of* `IEP_SHARED_SECRET`, but JWKS/RS256 verification was never built. A deployment configured that way started cleanly and then refused every embedded token. The setting advertised a capability that did not exist.

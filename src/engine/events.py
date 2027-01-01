@@ -16,6 +16,7 @@ from typing import Any, Literal
 EventType = Literal[
     "workflow_started",
     "node_started",
+    "node_progress",
     "node_completed",
     "node_failed",
     "workflow_completed",

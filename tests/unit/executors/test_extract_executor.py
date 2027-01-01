@@ -115,3 +115,28 @@ async def test_extract_executor_is_registered() -> None:
     node = _extract_node(input="x", jsonSchema={"type": "object"})
     executor = build_executor(node)
     assert isinstance(executor, ExtractExecutor)
+
+
+async def test_old_steps_keep_the_old_prompt_and_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without outputShape the step behaves exactly as before ADR-0046."""
+    from src.llm import providers
+    from src.llm import structured_output as so
+
+    prompts: list[str] = []
+    models: list[str] = []
+
+    async def _fake_invoke(_model: Any, messages: Any, **_kw: Any) -> dict[str, Any]:
+        prompts.append(messages[0].content)
+        return {"title": "x"}
+
+    def _fake_build(name: str, **_kw: Any) -> object:
+        models.append(name)
+        return object()
+
+    monkeypatch.setattr(so, "structured_invoke", _fake_invoke)
+    monkeypatch.setattr(providers, "build_chat_model", _fake_build)
+    node = _extract_node(input="Hello", jsonSchema={"type": "object"})
+    delta = await ExtractExecutor(node).arun(initial_state())
+    assert prompts == ["Extract structured data from:\n\nHello"]
+    assert models == ["anthropic/claude-haiku-4-5-20251001"]
+    assert delta["variables"]["lastOutput"] == {"title": "x"}

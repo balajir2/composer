@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { PromptField } from "../prompt-field";
+import GoogleDriveConnect from "./google-drive-connect";
 
 export default function FileWritePanel({
   data,
@@ -18,6 +19,8 @@ export default function FileWritePanel({
   allNodes?: RFNode[];
   currentNodeId?: string;
 }) {
+  const provider = (data.provider as string) ?? "local";
+
   return (
     <div className="space-y-4">
       <div className="rounded-md border bg-muted/20 p-3">
@@ -29,23 +32,37 @@ export default function FileWritePanel({
             </Label>
             <NativeSelect
               id="fw-provider"
-              value={(data.provider as string) ?? "local"}
+              value={provider}
               onValueChange={(v) => onChange({ provider: v })}
-              options={[{ value: "local", label: "Local filesystem" }]}
+              options={[
+                { value: "local", label: "Local filesystem" },
+                { value: "google-drive", label: "Google Drive" },
+              ]}
             />
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="fw-dest" className="text-xs">
-              Destination path
-            </Label>
-            <Input
-              id="fw-dest"
-              value={(data.destinationPath as string) ?? ""}
-              onChange={(e) => onChange({ destinationPath: e.target.value })}
-              placeholder="/out or {{output_dir}}"
-              className="font-mono text-xs"
+          {provider === "google-drive" ? (
+            <GoogleDriveConnect
+              connectionId={data.connectionId as string | undefined}
+              driveFolderId={data.driveFolderId as string | undefined}
+              driveProcessedFolderId={undefined}
+              driveErrorFolderId={undefined}
+              showProcessedErrorFolders={false}
+              onChange={onChange}
             />
-          </div>
+          ) : (
+            <div className="space-y-1">
+              <Label htmlFor="fw-dest" className="text-xs">
+                Destination path
+              </Label>
+              <Input
+                id="fw-dest"
+                value={(data.destinationPath as string) ?? ""}
+                onChange={(e) => onChange({ destinationPath: e.target.value })}
+                placeholder="/out or {{output_dir}}"
+                className="font-mono text-xs"
+              />
+            </div>
+          )}
           <div className="space-y-1">
             <Label htmlFor="fw-filename" className="text-xs">
               Filename (no extension)
@@ -75,8 +92,15 @@ export default function FileWritePanel({
                 { value: "docx", label: "Word (.docx)" },
                 { value: "pdf", label: "PDF (.pdf)" },
                 { value: "html", label: "HTML (.html)" },
+                { value: "json", label: "JSON (.json)" },
               ]}
             />
+            {data.format === "json" ? (
+              <p className="text-[10px] text-muted-foreground">
+                The content must be valid JSON, e.g. an Extract step&apos;s
+                {" {{step_name.data}}"}. It is saved indented; anything else fails the step.
+              </p>
+            ) : null}
           </div>
         </div>
       </div>

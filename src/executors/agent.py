@@ -10,7 +10,7 @@ See spec §10; ADRs 0006-0008.
 import asyncio
 import json
 import logging
-from typing import Any, cast
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -24,6 +24,7 @@ from src.engine.state import WorkflowStateDict
 from src.engine.workflow import AgentNode
 from src.executors.base import register_executor
 from src.llm import providers as _providers
+from src.llm.messages import unwrap_message_content
 from src.llm.structured_output import structured_invoke
 from src.tools import registry as _registry
 from src.tools.base import BuildContext
@@ -38,44 +39,6 @@ ABSOLUTE_MAX_ITERATIONS = 100  # hard clamp on user-configured values
 
 class MaxIterationsExceededError(RuntimeError):
     """Raised when the agentic loop hits MAX_ITERATIONS without converging."""
-
-
-def unwrap_message_content(content: Any) -> str:
-    """Flatten LangChain `BaseMessage.content` into a clean string.
-
-    Anthropic and other providers return content blocks
-    (`[{type: "text", text: ...}, {type: "thinking", ...}, ...]`) when
-    extended thinking, signed-tool-use, or vision is in play.  The
-    pre-fix code stringified the whole list, leaking
-    ``[{'type': 'text', 'text': '...', 'extras': {...}}]`` into the
-    workflow output and forcing every external caller to parse a
-    Python repr.
-
-    Walk the list, keep only `text`-type blocks, join their text
-    (preserving order), and return.  Non-text blocks (thinking,
-    tool_use, image) are dropped because callers asked for the
-    assistant's textual answer; the metadata isn't part of that.
-    """
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in cast("list[Any]", content):
-            if isinstance(block, str):
-                parts.append(block)
-            elif isinstance(block, dict):
-                block = cast("dict[str, Any]", block)
-                if block.get("type") == "text":
-                    # Both LangChain (`type` field) and OpenAI vision
-                    # (`type: "text"`) wrap text the same way.
-                    text_value = block.get("text", "")
-                    if isinstance(text_value, str):
-                        parts.append(text_value)
-        return "\n".join(p for p in parts if p)
-    # Anything else (None, dict, etc.) — fall back to str() so we
-    # never propagate a non-string to a downstream node that's
-    # expecting text.
-    return str(content) if content is not None else ""
 
 
 class ModelUnavailableError(RuntimeError):
@@ -118,6 +81,10 @@ async def _ensure_model_available(model_string: str) -> None:
             "Update the workflow's agent node to use a different model, or "
             "re-verify the row in Admin → LLM models if the provider has restored access."
         )
+
+
+# Public name for other executors (the upgraded Extract step) that pre-flight a model.
+ensure_model_available = _ensure_model_available
 
 
 @register_executor("agent")
@@ -300,4 +267,4 @@ class AgentExecutor:
         return final_text
 
 
-__all__ = ["AgentExecutor", "MaxIterationsExceededError"]
+__all__ = ["AgentExecutor", "MaxIterationsExceededError", "unwrap_message_content"]
