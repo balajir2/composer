@@ -19,7 +19,7 @@ dependencies = [
     # docs/superpowers/specs/2026-11-20-prisma-to-sqlalchemy-migration-design.md)
     "sqlalchemy[asyncio]>=2.1.9",
     "alembic>=1.20.1",
-    "psycopg[binary]>=3.3.9",
+    "psycopg[binary]>=3.3.11",
     # Phase 5 (checkpointer): official LangGraph saver on its own psycopg pool.
     "langgraph-checkpoint>=4.3.2,<5",
     "langgraph-checkpoint-postgres>=3.2.1,<4",
