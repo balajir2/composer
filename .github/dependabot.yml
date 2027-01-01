@@ -39,3 +39,8 @@ updates:
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # Types must match the runtime: the frontend image runs Node 24
+      # (node:24-alpine), so @types/node stays on 24.x until the image moves.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
