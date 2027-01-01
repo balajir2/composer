@@ -8,6 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — Per-project billing caps stop only their own project (2027-01-01)
+
+- **Why:** the `billing-cap` function detached every project on the billing account whenever any budget on its topic was reached, so one capped project reaching its limit would have taken all the others, Composer production included, down with it.
+- **What:** the function reads the reporting budget's project filter and detaches only those projects; a budget with no project filter (the account-wide cap) still detaches everything, and so does a budget whose scope cannot be read when it is reached. Each report now also logs the budget's scope. The decision lives in `security/billing-cap/scope.py` with unit tests. See `docs/operations/secrets.md`.
+
 ### Added — File Write saves JSON and writes to Google Drive; the Drive trigger passes the file's details; Extract known values (2026-12-24)
 
 - **Why:** a designer could not build "take each PDF from a Drive folder, extract it, put the JSON in another Drive folder". File Write wrote only to the server's disk, which Cloud Run does not keep, and had no JSON format; a run started by the Drive trigger did not know which file started it, so the output could not be named after it; and fields such as the file's name, checksum and processing time could only come from the model, which invented them (a test run returned "UNKNOWN" and an all-zero SHA-256).

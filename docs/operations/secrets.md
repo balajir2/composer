@@ -30,14 +30,20 @@ The `production` environment is the approval gate and holds no secrets. Protect 
 | GitHub secret scanning and push protection | Known provider tokens pushed to GitHub; providers such as Google are notified | Repository settings → Code security |
 | Dependabot alerts and security updates | Vulnerable dependencies | Repository settings → Code security |
 | Images contain no `.env` | Secrets baked into a container | `.dockerignore`; frontend image copies only the build output |
-| Billing hard cap | Runaway spend from any project on the billing account, hours after the fact | Budget → Pub/Sub → `billing-cap` function; see below |
+| Billing hard caps | Runaway spend in one project (its own cap) or across the billing account (the account cap), hours after the fact | Budget → Pub/Sub → `billing-cap` function; see below |
 
 ## Billing hard cap
 
-A Cloud Billing budget on the billing account publishes its month-to-date cost (after credits) to a Pub/Sub topic several times a day. The `billing-cap` Cloud Function ([`security/billing-cap/`](../../security/billing-cap/)) receives each report and, once cost reaches the budget, detaches billing from every project on the account, which stops all paid services, Composer included.
+Cloud Billing budgets publish their month-to-date cost (after credits) to one Pub/Sub topic several times a day. The `billing-cap` Cloud Function ([`security/billing-cap/`](../../security/billing-cap/)) receives each report and, once cost reaches that budget, detaches billing from the projects the budget covers, which stops their paid services:
+
+- **A per-project budget** (its filter names projects) detaches only those projects. Every app project has one, at the same amount, named `Cap <amount>: <project-id>`.
+- **The account-wide budget** (no project filter, named `Hard cap INR <amount>`) detaches every project on the account, Composer included. It is set below the sum of the project caps, so it usually acts first: it bounds the total, and the project caps stop one project running away inside it.
+- **A new project** on the billing account is covered only by the account cap until it gets its own budget on the topic, and the function's service account needs `billing.projectManager` on it.
+- **If the function cannot read a budget's scope** when that budget is reached, it detaches every project. It reads the scope on every report, not only when a budget is reached, and logs `budget <name> covers <projects>`, so a missing permission shows in the log at the first report.
 
 - **It is a backstop, not a meter.** Billing data lags by hours, so a burst of abuse can run well past the budget before the cap acts. Per-request API quotas and request-count alerts are the fast protections; the cap limits the worst case.
-- **Settings.** `DRY_RUN` (`true` logs the decision and changes nothing; `false` arms the cap) and `PROTECTED_PROJECTS` (comma-separated project IDs never detached; empty means every project is cut). Each decision is logged at WARNING as `budget <name>: cost <x> of <y>`, so the figures behind it are always on record.
+- **Settings.** `DRY_RUN` (`true` logs the decision and changes nothing; `false` arms the cap) and `PROTECTED_PROJECTS` (comma-separated project IDs never detached; empty means every project is cut). Each report is logged at WARNING as `budget <name>: cost <x> of <y>` and `budget <name> covers <projects>`, so the figures and the scope behind every decision are on record.
+- **The budget month starts at 08:00 UTC** on the 1st (Google bills on Pacific time). A budget amount changed on the 1st before then is still compared with the previous month's cost.
 - **Raising the budget for a month** (for example after a fraud charge already counts against it): change the budget amount, and set it back when the next month starts.
 
 ### Restoring billing after the cap fired
