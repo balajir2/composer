@@ -8,6 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — Per-project billing caps stop only their own project (2027-01-01)
+
+- **Why:** the `billing-cap` function detached every project on the billing account whenever any budget on its topic was reached, so one capped project reaching its limit would have taken all the others, Composer production included, down with it.
+- **What:** the function reads the reporting budget's project filter and detaches only those projects; a budget with no project filter (the account-wide cap) still detaches everything, and so does a budget whose scope cannot be read when it is reached. Each report now also logs the budget's scope. The decision lives in `security/billing-cap/scope.py` with unit tests. See `docs/operations/secrets.md`.
+
 ### Changed — January 2027 dependency batch (2027-01-01)
 
 - **Why:** Dependabot opened eleven pull requests on 1 January (#90 to #100), and every one failed the npm tooling audit because advisories published after 24 December (js-yaml, minimatch, zod) also failed `main`. Taking them together, with the audit fixes, is one review and one deploy instead of eleven.

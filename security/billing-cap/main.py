@@ -1,9 +1,15 @@
-"""Hard spend cap: detach billing from every project once the budget is spent.
+"""Hard spend caps: detach billing once a budget is spent.
 
-A Cloud Billing budget publishes its current spend to a Pub/Sub topic several
-times an hour. When the reported cost reaches the budget amount, this function
-unlinks every project on the billing account, which stops all paid services.
-Billing data lags by hours, so this is a backstop, not an exact cap.
+Cloud Billing budgets publish their current spend to a Pub/Sub topic several
+times an hour. When a report's cost reaches its budget amount, this function
+detaches the projects that budget covers: only its own projects for a
+per-project budget, every project on the billing account for an account-wide
+one. Billing data lags by hours, so these are backstops, not exact caps.
+
+The budget's scope is looked up on every report, not only when it is reached,
+so a missing permission shows up in the log at once. If the lookup fails when
+a budget is reached, every project is detached: a cap that cannot tell what
+it covers must still stop spend.
 
 Environment:
   DRY_RUN             "true" (default) logs what would happen and changes nothing.
@@ -26,6 +32,9 @@ from typing import Any
 import functions_framework
 from cloudevents.http import CloudEvent
 from google.cloud import billing_v1
+from google.cloud.billing import budgets_v1
+
+from scope import budget_project_numbers, projects_to_detach
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("billing-cap")
@@ -60,27 +69,50 @@ def stop_billing(event: CloudEvent) -> None:
         currency,
         payload.get("costIntervalStart"),
     )
+    client = billing_v1.CloudBillingClient()
+    budget_name = f"billingAccounts/{account_id}/budgets/{attributes.get('budgetId', '')}"
+    try:
+        found = budgets_v1.BudgetServiceClient().get_budget(name=budget_name)
+        scope = budget_project_numbers({"projects": list(found.budget_filter.projects)})
+        log.warning("budget %s covers %s", payload.get("budgetDisplayName"), scope or "every project")
+    except Exception:
+        log.exception("could not read the scope of %s; treating it as account-wide", budget_name)
+        scope = None
     if cost < budget:
         return
 
-    client = billing_v1.CloudBillingClient()
     protected = _protected()
     linked = [
         info.project_id
         for info in client.list_project_billing_info(name=f"billingAccounts/{account_id}")
-        if info.billing_enabled and info.project_id not in protected
+        if info.billing_enabled
     ]
     if protected:
         log.info("protected, never detached: %s", sorted(protected))
-    # Detach the project this function runs in last, so the others go first.
-    own = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
-    linked.sort(key=lambda project: project == own)
+
+    def resolve(number: str) -> str:
+        return client.get_project_billing_info(name=f"projects/{number}").project_id
+
+    def detach(scope_numbers: list[str] | None) -> list[str]:
+        return projects_to_detach(
+            scope_numbers,
+            linked=linked,
+            resolve=resolve,
+            protected=frozenset(protected),
+            own=os.environ.get("GOOGLE_CLOUD_PROJECT", ""),
+        )
+
+    try:
+        targets = detach(scope)
+    except Exception:
+        log.exception("could not resolve the projects of %s; detaching every project", budget_name)
+        targets = detach(None)
 
     if _dry_run():
-        log.warning("DRY RUN: budget reached; would disable billing on %s", linked)
+        log.warning("DRY RUN: budget reached; would disable billing on %s", targets)
         return
 
-    for project in linked:
+    for project in targets:
         try:
             client.update_project_billing_info(
                 name=f"projects/{project}",
