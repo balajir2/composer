@@ -7,7 +7,7 @@
 **Audit date:** 2026-11-17
 **Audited commit:** `ac584ab` (branch `main`)
 **Scope:** backend application logic (auth, authorization, execution engine, durable-execution path, node executors, API surface), deploy configuration, and product-level missing functionality.
-**Relationship to the earlier audit:** `docs/claude-system-audit-fix-list.md` (2026-11-02) covered infrastructure and supply chain (internal-route auth, dependencies, CI, containers, headers). Those items were remediated and are not repeated here. This list covers what that audit did not look at: how the application behaves.
+**Relationship to the earlier audit:** `docs/archive/audit-history/claude-system-audit-fix-list.md` (2026-11-02) covered infrastructure and supply chain (internal-route auth, dependencies, CI, containers, headers). Those items were remediated and are not repeated here. This list covers what that audit did not look at: how the application behaves.
 
 **How this audit was done:** by reading the source. No tests were run and nothing was executed against a live database or GCP. Every item below cites the code it was read from. Items marked **Needs confirmation** depend on external platform behavior or runtime behavior that reading alone cannot settle; confirm those before changing code.
 

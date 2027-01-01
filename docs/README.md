@@ -24,7 +24,7 @@ Current guides and runbooks describe the present product. Files under `archive/`
 | **Understand what a log line may contain** | [telemetry/signal-catalog.md](telemetry/signal-catalog.md), [telemetry/privacy-and-cardinality.md](telemetry/privacy-and-cardinality.md) |
 | **See known gaps and open follow-ups** | [deferred-backlog.md](deferred-backlog.md) |
 | **See what's changed recently, and what is live in production** | [/CHANGELOG.md](../CHANGELOG.md) (the *Live in production* heading names the deployed commit) |
-| **Review the latest documentation accuracy audit (per-document checklist)** | [documentation-audit-2026-11-28.md](documentation-audit-2026-11-28.md) |
+| **Review past audits (documentation, system, the 2026-07 improvement backlog)** | [archive/audit-history/](archive/README.md); later documentation audits are summarized in their pull requests |
 
 ## By role
 

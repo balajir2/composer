@@ -1,6 +1,6 @@
 # Documentation Quality Audit Implementation Plan
 
-> **Status (2026-11-28):** Executed 2026-11-20 (result: `docs/documentation-audit-2026-11-20.md`). Superseded by the 2026-11-28 audit (`docs/documentation-audit-2026-11-28.md`); its Prisma-as-authoritative-source guidance is out of date.
+> **Status (2026-11-28):** Executed 2026-11-20 (result: `docs/archive/audit-history/documentation-audit-2026-11-20.md`). Superseded by the 2026-11-28 audit (`docs/archive/audit-history/documentation-audit-2026-11-28.md`); its Prisma-as-authoritative-source guidance is out of date.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -75,7 +75,7 @@
 ### Task 4: Verification and audit record
 
 **Files:**
-- Create: `docs/documentation-audit-2026-11-20.md`
+- Create: `docs/archive/audit-history/documentation-audit-2026-11-20.md`
 
 **Interfaces:**
 - Consumes: all corrected active documentation and verification outputs.

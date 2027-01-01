@@ -88,8 +88,8 @@ def test_referenced_assets_ship(rules: list[tuple[bool, list[str]]]) -> None:
     "path",
     [
         "docs/deferred-backlog.md",
-        "docs/documentation-audit-2026-11-28.md",
-        "docs/claude-improvement-backlog.md",
+        "docs/archive/audit-history/documentation-audit-2026-11-28.md",
+        "docs/archive/audit-history/claude-improvement-backlog.md",
         "docs/saas/anything.md",
         "docs/superpowers/plans/x.md",
         "docs/archive/design-history/x.md",

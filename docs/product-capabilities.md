@@ -133,5 +133,5 @@ For technical diligence, distinguish shipped breadth from production hardening s
 - SOC 2 certification is not currently held.
 - Commercial pricing and service commitments are proposals until contracted.
 
-See [Improvement Backlog](claude-improvement-backlog.md), [Roadmap](saas/roadmap.md), and
+See [Deferred backlog](deferred-backlog.md), [Roadmap](saas/roadmap.md), and
 [Compliance](saas/compliance.md) for the detailed status.

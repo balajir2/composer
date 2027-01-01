@@ -145,6 +145,8 @@ First build takes ~3–5 minutes; subsequent re-runs are faster.
 .\scripts\gcp-bootstrap.ps1 -SkipBuild    # only redeploy the previously-built :latest images
 ```
 
+These flags are for standing up a new environment only. Once the keyless release (Step 5) is in place, never redeploy production with this script: production releases deploy an exact image digest through `deploy-gcp.yml`, with approval, canary and automatic rollback ([production-deployment.md](production-deployment.md#deploy-flow)).
+
 ## Step 3 — Smoke test
 
 ```powershell

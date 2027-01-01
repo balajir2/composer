@@ -4,7 +4,7 @@ The HTTP node accepts a variable-substituted URL and fires the request
 server-side with no restriction, so a workflow author (or anything that
 can inject a value reaching {{...}} substitution) could otherwise target
 loopback, private-network, or cloud-metadata endpoints reachable from the
-backend. See P0-6 in docs/claude-improvement-backlog.md.
+backend. See P0-6 in docs/archive/audit-history/claude-improvement-backlog.md.
 
 `_resolve_addresses` is a module-level function (not inlined) so tests
 can monkeypatch it — real DNS resolution has no place in a hermetic unit

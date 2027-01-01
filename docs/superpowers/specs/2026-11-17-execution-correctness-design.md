@@ -6,7 +6,7 @@
 
 **Status:** Approved in discussion; awaiting review of written specification
 
-**Scope:** P0-2, P0-3, and P0-5 from `docs/claude-system-audit-fix-list-2026-11-17.md`
+**Scope:** P0-2, P0-3, and P0-5 from `docs/archive/audit-history/claude-system-audit-fix-list-2026-11-17.md`
 
 ## 1. Purpose
 

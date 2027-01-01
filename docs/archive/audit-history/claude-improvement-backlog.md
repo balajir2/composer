@@ -6,7 +6,7 @@
 > and P1-2/P1-4 are merged to `main` (`7e9a4ef`). The "Initial recommendation" order and the
 > copy-paste prompt at the bottom are obsolete. Still open from this list: P0-5 (`Credential`
 > model), the remainder of P1-5, and P2-1 through P2-4 — see `docs/deferred-backlog.md`. For the
-> newer audit, see `docs/claude-system-audit-fix-list.md`. Re-verify any item against the code
+> newer audit, see `docs/archive/audit-history/claude-system-audit-fix-list.md`. Re-verify any item against the code
 > before acting on it.
 >
 > **Update (2026-11-28):** P3-1's "stay on Prisma" outcome (ADR-0031) was superseded by ADR-0035:
@@ -1200,7 +1200,7 @@ Do not edit code until the user approves the proposed first slice.
 ## Copy-paste prompt for Claude Code
 
 ```text
-Read docs/claude-improvement-backlog.md and inspect the current Composer repository.
+Read docs/archive/audit-history/claude-improvement-backlog.md and inspect the current Composer repository.
 Follow the document's working instructions and preserve all existing worktree changes.
 
 Validate the backlog against the code rather than accepting it blindly. Report which findings

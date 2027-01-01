@@ -331,7 +331,7 @@ class WhileNode(BaseModel):
 class UserApprovalNodeData(BaseNodeData):
     # extra="forbid": see the identical comment on HttpNodeData. The
     # Designer's User Approval panel used to write `message` instead of
-    # `approvalMessage`. See P0-0 in docs/claude-improvement-backlog.md.
+    # `approvalMessage`. See P0-0 in docs/archive/audit-history/claude-improvement-backlog.md.
     # One live workflow had both keys at once (approvalMessage correctly
     # set, message a dead leftover) — cleaned up in the database as part
     # of this change, since forbid would otherwise reject a currently-
@@ -418,7 +418,7 @@ class ExtractNodeData(BaseNodeData):
     # extra="forbid": see the identical comment on HttpNodeData. The
     # Designer's Extract panel used to write `inputVariable`/`schema`
     # instead of `input`/`jsonSchema`. See P0-0 in
-    # docs/claude-improvement-backlog.md. extract_config/extract_tool
+    # docs/archive/audit-history/claude-improvement-backlog.md. extract_config/extract_tool
     # below are declared but never read by ExtractExecutor — confirmed
     # dead per the audit, kept as-is pending a separately-approved
     # cleanup rather than removed here.
@@ -459,7 +459,7 @@ class HttpNodeData(BaseNodeData):
     # e.g. the Designer's HTTP panel used to write `method`/`url` instead
     # of `httpMethod`/`httpUrl` and extra="allow" let it pass through
     # silently, leaving the real fields empty. See P0-0 in
-    # docs/claude-improvement-backlog.md.
+    # docs/archive/audit-history/claude-improvement-backlog.md.
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     http_url: str | None = Field(default=None, alias="httpUrl")
@@ -707,7 +707,7 @@ class ArcadeNodeData(BaseNodeData):
     # extra="forbid": see the identical comment on HttpNodeData above — the
     # Designer's Arcade panel used to write `toolName`/`args` instead of
     # `arcadeTool`/`arcadeInput`. See P0-0 in
-    # docs/claude-improvement-backlog.md.
+    # docs/archive/audit-history/claude-improvement-backlog.md.
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     tool: str = Field(alias="arcadeTool")
@@ -729,7 +729,7 @@ class JoinChunksNodeData(BaseNodeData):
     # extra="forbid": see the identical comment on HttpNodeData. The
     # Designer's Join Chunks panel used to write inputVariable/separator/
     # prefix/suffix instead of the canonical joinChunks*-prefixed
-    # aliases. See P0-0 in docs/claude-improvement-backlog.md.
+    # aliases. See P0-0 in docs/archive/audit-history/claude-improvement-backlog.md.
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     variable: str = Field(alias="joinChunksVariable")

@@ -19,7 +19,7 @@
 |---|---|
 | Evaluating product capabilities | [Product Capabilities](docs/product-capabilities.md) and [Overview](docs/overview.md) |
 | Building your first workflow | [Getting Started](docs/getting-started.md) and [Designer Guide](docs/designer-guide.md) |
-| Performing technical diligence | [Architecture](docs/architecture.md), [Decisions](docs/decisions.md), and [Improvement Backlog](docs/claude-improvement-backlog.md) |
+| Performing technical diligence | [Architecture](docs/architecture.md), [Decisions](docs/decisions.md), and [Deferred backlog](docs/deferred-backlog.md) |
 | Evaluating security or procurement | [Security](docs/saas/security.md), [Compliance](docs/saas/compliance.md), and [SaaS Overview](docs/saas/overview.md) |
 | Deploying or operating Composer | [Operations](docs/operations.md) |
 
