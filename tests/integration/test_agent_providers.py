@@ -32,8 +32,8 @@ async def _poll_until_terminal(
     "provider,model,key_env",
     [
         ("anthropic", "anthropic/claude-haiku-4-5-20251001", "ANTHROPIC_API_KEY"),
-        ("openai", "openai/gpt-5-nano", "OPENAI_API_KEY"),
-        ("google", "google/gemini-2.5-flash", "GOOGLE_API_KEY"),
+        ("openai", "openai/gpt-6-luna", "OPENAI_API_KEY"),
+        ("google", "google/gemini-3.5-flash-lite", "GOOGLE_API_KEY"),
         ("groq", "groq/openai/gpt-oss-120b", "GROQ_API_KEY"),
     ],
 )

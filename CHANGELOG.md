@@ -8,6 +8,11 @@ Composer is deployed continuously: every merge to `main` runs `.github/workflows
 
 ## [Unreleased]
 
+### Changed — Live LLM tests use current models and keys from `live-providers` (2027-01-01)
+
+- **Why:** the live provider smoke failed on OpenAI and Gemini. First their repository keys from 2026-04-20 were rejected; with new keys, the models were: OpenAI shut `gpt-5-nano` down on 2026-12-11 (replacement `gpt-6-luna`), and Google no longer serves `gemini-2.5-flash` to new keys (it suggests `gemini-3.5-flash-lite`).
+- **What:** `test_agent_providers.py` uses `openai/gpt-6-luna` and `google/gemini-3.5-flash-lite`. The four LLM test keys (Anthropic, OpenAI, Google, Groq) are new low-quota keys in the `live-providers` environment, and their repository copies are deleted; `docs/operations/secrets.md` records it. The tool keys (Tavily, Firecrawl, Serper, Browserless, LangSmith, Picker) are still repository secrets.
+
 ### Changed — Per-project billing caps stop only their own project (2027-01-01)
 
 - **Why:** the `billing-cap` function detached every project on the billing account whenever any budget on its topic was reached, so one capped project reaching its limit would have taken all the others, Composer production included, down with it.
